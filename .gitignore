@@ -63,3 +63,6 @@ build/
 
 # 反代证书与私钥，禁止提交
 deploy/openresty/certs/
+
+# deploy.sh 导出的镜像包
+images/

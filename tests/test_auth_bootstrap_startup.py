@@ -56,6 +56,16 @@ def test_app_lifespan_bootstraps_admin(monkeypatch):
         """
         return None
 
+    async def noop_initialize_postgres(*args, **kwargs):
+        """测试不连接真实 PostgreSQL。
+
+        Args:
+            *args: 连接参数。
+            **kwargs: 扩展参数。
+        """
+        return None
+
+    monkeypatch.setattr(lifespan_module, "initialize_postgres", noop_initialize_postgres)
     monkeypatch.setattr(lifespan_module, "validate_runtime_settings", lambda: None)
     monkeypatch.setattr(lifespan_module, "setup_observability", lambda: None)
     monkeypatch.setattr(lifespan_module, "init_agent_env", fake_init_agent_env)

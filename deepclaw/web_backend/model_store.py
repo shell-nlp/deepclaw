@@ -8,7 +8,11 @@ from sqlalchemy import JSON, text, update
 from sqlmodel import Field, SQLModel, select
 
 from deepclaw.model_config import apply_active_model_config, load_initial_model_state, remove_imported_model_file
-from deepclaw.utils.db import build_async_sessionmaker, create_async_engine_from_url
+from deepclaw.utils.db import (
+    build_async_sessionmaker,
+    create_async_engine_from_url,
+    uses_managed_postgres,
+)
 from deepclaw.web_backend.db import resolve_metadata_db_url
 
 
@@ -34,6 +38,7 @@ class ModelCatalogStore:
         Args:
             db_url: 统一元数据数据库的连接地址。
         """
+        self.db_url = db_url
         self.engine = create_async_engine_from_url(db_url)
         self.sessions = build_async_sessionmaker(self.engine)
         self.revision = 0
@@ -55,7 +60,8 @@ class ModelCatalogStore:
                     await session.exec(text("BEGIN IMMEDIATE"))
                 else:
                     await session.exec(text("SELECT pg_advisory_xact_lock(1938317041)"))
-                await connection.run_sync(ModelCatalog.__table__.create, checkfirst=True)
+                if not uses_managed_postgres(self.db_url):
+                    await connection.run_sync(ModelCatalog.__table__.create, checkfirst=True)
                 row = (await session.exec(select(ModelCatalog).where(ModelCatalog.id == 1))).first()
                 if row is None:
                     row = ModelCatalog(configuration=await asyncio.to_thread(load_initial_model_state))

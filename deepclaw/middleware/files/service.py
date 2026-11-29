@@ -24,7 +24,11 @@ from deepclaw.common.object_storage.base import ObjectStorage
 from deepclaw.middleware.files.formats import extract_document
 from deepclaw.middleware.files.query import build_file_summary
 from deepclaw.settings import settings
-from deepclaw.utils.db import build_async_sessionmaker, create_async_engine_from_url
+from deepclaw.utils.db import (
+    build_async_sessionmaker,
+    create_async_engine_from_url,
+    uses_managed_postgres,
+)
 from deepclaw.web_backend.db import resolve_metadata_db_url
 
 BUCKET = "chat-files"
@@ -133,6 +137,7 @@ class FileService:
             db_url: 统一元数据库地址。
             storage: 对象存储实例。
         """
+        self.db_url = db_url
         self.engine = create_async_engine_from_url(db_url)
         self.sessions = build_async_sessionmaker(self.engine)
         self.storage = storage
@@ -150,12 +155,13 @@ class FileService:
         async with self._lock:
             if self._initialized:
                 return
-            async with self.engine.begin() as connection:
-                if connection.dialect.name == "postgresql":
-                    await connection.execute(text("SELECT pg_advisory_xact_lock(44587231)"))
-                elif connection.dialect.name == "sqlite":
-                    await connection.exec_driver_sql("BEGIN IMMEDIATE")
-                await connection.run_sync(_ensure_tables)
+            if not uses_managed_postgres(self.db_url):
+                async with self.engine.begin() as connection:
+                    if connection.dialect.name == "postgresql":
+                        await connection.execute(text("SELECT pg_advisory_xact_lock(44587231)"))
+                    elif connection.dialect.name == "sqlite":
+                        await connection.exec_driver_sql("BEGIN IMMEDIATE")
+                    await connection.run_sync(_ensure_tables)
             self._initialized = True
 
     async def save(self, owner: str, name: str, data: bytes) -> ChatFile:

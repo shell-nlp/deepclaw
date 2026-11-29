@@ -118,6 +118,8 @@ def run() -> None:
         daemon=True,
     ).start()
     server.run()
+    if settings.PG_DATABASE_MANAGED_MIGRATIONS and not server.started:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

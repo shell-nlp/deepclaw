@@ -3,6 +3,7 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 
 import styles from '../ChatInterface.module.css'
+import file_icon from './shared/FileFormatIcon.module.css'
 import { InterruptPanel } from './interrupt/InterruptPanel'
 import type { InterruptEditedAction } from './interrupt/utils'
 import { AssistantMessageBody } from './cards/AssistantMessageBody'
@@ -370,6 +371,7 @@ export function ChatView({
           {(draftFiles.length > 0 || uploadingFiles) && <div className={styles.composerImages}>
             {draftFiles.map((file) => (
               <span key={file.file_id} className={styles.composerFile} title={file.name}>
+                <span className={file_icon.icon} data-file-format={(file.extension || file.name).replace(/^\./, '').slice(0, 5).toUpperCase()} aria-hidden="true" />
                 <span>{file.name}{file.reused && ' · 已复用'}</span>
                 <button type="button" disabled={uploadingFiles} aria-label={'移除 ' + file.name}
                   onClick={() => onDraftFilesChange(draftFiles.filter((item) => item.file_id !== file.file_id))}>×</button>

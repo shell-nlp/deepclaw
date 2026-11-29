@@ -35,6 +35,9 @@ from deepclaw.web_backend.common.agui_runs import (
     get_agui_runs_path,
 )
 from deepclaw.web_backend.knowledge_bases.service import get_knowledge_base_manager
+from deepclaw.utils.db import postgres_conninfo
+from deepclaw.web_backend.postgres_bootstrap import initialize_postgres
+from deepclaw.web_backend.postgres_migrate import check_postgres_version, repair_dev_checkpoints
 from deepclaw.web_backend.sqlite_migration import migrate_sqlite_metadata
 
 
@@ -111,8 +114,11 @@ async def init_agent_env(app: FastAPI) -> None:
     if settings.PG_DATABASE_URL:
         from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
+        database_conninfo = postgres_conninfo(settings.PG_DATABASE_URL)
+        if not settings.PG_DATABASE_MANAGED_MIGRATIONS:
+            await asyncio.to_thread(repair_dev_checkpoints, database_conninfo)
         checkpointer_pool = AsyncConnectionPool(
-            settings.PG_DATABASE_URL,
+            database_conninfo,
             min_size=1,
             max_size=10,
             kwargs={
@@ -125,7 +131,8 @@ async def init_agent_env(app: FastAPI) -> None:
         )
         await checkpointer_pool.open(wait=True)
         checkpointer = AsyncPostgresSaver(checkpointer_pool)
-        await checkpointer.setup()
+        if not settings.PG_DATABASE_MANAGED_MIGRATIONS:
+            await checkpointer.setup()
 
         app.state.agent_checkpointer_pool = checkpointer_pool
         app.state.checkpointer = checkpointer
@@ -134,7 +141,7 @@ async def init_agent_env(app: FastAPI) -> None:
         from langgraph.store.postgres.aio import AsyncPostgresStore
 
         store_ctx = AsyncPostgresStore.from_conn_string(
-            settings.PG_DATABASE_URL,
+            database_conninfo,
             pool_config={
                 "min_size": 1,
                 "max_size": 10,
@@ -142,7 +149,8 @@ async def init_agent_env(app: FastAPI) -> None:
             },
         )
         store = await store_ctx.__aenter__()
-        await store.setup()
+        if not settings.PG_DATABASE_MANAGED_MIGRATIONS:
+            await store.setup()
         app.state.langgraph_store_ctx = store_ctx
         app.state.store = store
         logger.info("使用 AsyncPostgresStore 作为长期记忆")
@@ -235,6 +243,25 @@ async def watch_rbac_revision() -> None:
             logger.warning("策略版本轮询失败: {}", exc)
 
 
+def _bootstrap_postgres(database_url: str, schema_name: str | None, enable_vector_store: bool) -> None:
+    """在独立事件循环中初始化数据库，避免 Windows 默认循环无法驱动异步 psycopg。
+
+    Args:
+        database_url: 带有目标库名的 PostgreSQL 连接串。
+        schema_name: 可选的应用 schema。
+        enable_vector_store: 是否初始化向量检索扩展。
+    """
+    import sys
+
+    loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
+    with asyncio.Runner(loop_factory=loop_factory) as runner:
+        runner.run(initialize_postgres(
+            database_url,
+            schema_name,
+            enable_vector_store=enable_vector_store,
+        ))
+
+
 @asynccontextmanager
 async def app_lifespan(app: FastAPI):
     """管理应用启动初始化与关闭清理。
@@ -242,7 +269,17 @@ async def app_lifespan(app: FastAPI):
     Args:
         app: 当前 FastAPI 应用。
     """
-    await asyncio.to_thread(migrate_sqlite_metadata, Path(HOME_PATH))
+    if settings.PG_DATABASE_MANAGED_MIGRATIONS:
+        await asyncio.to_thread(check_postgres_version)
+    elif settings.PG_DATABASE_URL:
+        await asyncio.to_thread(
+            _bootstrap_postgres,
+            settings.PG_DATABASE_URL,
+            settings.PG_DATABASE_SCHEMA,
+            settings.VECTOR_STORE_BACKEND == "pgsql",
+        )
+    if not settings.PG_DATABASE_MANAGED_MIGRATIONS:
+        await asyncio.to_thread(migrate_sqlite_metadata, Path(HOME_PATH))
     model_store = get_model_catalog_store()
     await model_store.initialize()
     validate_runtime_settings()

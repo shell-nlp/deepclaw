@@ -16,6 +16,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Json
 
 from deepclaw.common.vector_store.base import AbstractVectorStore
+from deepclaw.utils.db import postgres_conninfo, uses_managed_postgres
 
 
 class PgVectorStore(AbstractVectorStore):
@@ -63,8 +64,16 @@ class PgVectorStore(AbstractVectorStore):
 
     def _connect(self):
         """建立并返回与 PostgreSQL 的连接，自动注册 pgvector 类型。"""
-        conn = psycopg.connect(self.database_url, autocommit=True, row_factory=dict_row)
-        register_vector(conn)
+        conn = psycopg.connect(
+            postgres_conninfo(self.database_url, include_public=True),
+            autocommit=True,
+            row_factory=dict_row,
+        )
+        try:
+            register_vector(conn)
+        except Exception:
+            conn.close()
+            raise
         return conn
 
     def _qualified_table_name(self) -> str:
@@ -228,8 +237,6 @@ class PgVectorStore(AbstractVectorStore):
                 self.embedding_dimensions = self._probe_embedding_dimension()
         dimensions = self.embedding_dimensions
         sql = f"""
-        CREATE EXTENSION IF NOT EXISTS vector;
-        CREATE EXTENSION IF NOT EXISTS pg_search;
         CREATE TABLE IF NOT EXISTS {self._qualified_table_name()} (
             id text NOT NULL,
             index_name text NOT NULL,
@@ -243,6 +250,8 @@ class PgVectorStore(AbstractVectorStore):
         ) PARTITION BY LIST (index_name);
         """
         with self._connect() as conn, conn.cursor() as cur:
+            if not uses_managed_postgres(self.database_url):
+                cur.execute("CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_search;")
             cur.execute(sql)
         if not self._dimension_verified:
             self._ensure_column_dimension(dimensions)

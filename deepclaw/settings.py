@@ -43,6 +43,8 @@ class Settings(BaseSettings):
 
     # postgres数据库配置
     PG_DATABASE_URL: str | None = None
+    PG_DATABASE_SCHEMA: str | None = Field(default=None, pattern=r"^([a-z_][a-z0-9_]{0,62})?$")
+    PG_DATABASE_MANAGED_MIGRATIONS: bool = False
     SQLITE_DB_PATH: str | None = None
     # 默认 sqlite：单文件 sqlite-vec，无需任何中间件；也可选 pgsql / elasticsearch / none
     VECTOR_STORE_BACKEND: Literal["elasticsearch", "pgsql", "sqlite", "none"] = "sqlite"

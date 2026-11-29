@@ -59,6 +59,17 @@ def _load_app_module(monkeypatch):
             """
 
     monkeypatch.setattr(lifespan_module, "get_knowledge_base_manager", UploadManagerSpy)
+
+    async def noop_initialize_postgres(*args, **kwargs):
+        """测试不连接真实 PostgreSQL。
+
+        Args:
+            *args: 连接参数。
+            **kwargs: 扩展参数。
+        """
+        return None
+
+    monkeypatch.setattr(lifespan_module, "initialize_postgres", noop_initialize_postgres)
     return app_module, lifespan_module
 
 
@@ -198,6 +209,9 @@ def test_init_agent_env_uses_checked_postgres_connection_pools(monkeypatch):
     monkeypatch.setitem(sys.modules, "langgraph.store.postgres.aio", store_module)
     monkeypatch.setattr(lifespan_module, "AsyncConnectionPool", FakeCheckpointerPool)
     monkeypatch.setattr(lifespan_module.settings, "PG_DATABASE_URL", "postgresql://example")
+    monkeypatch.setattr(lifespan_module.settings, "PG_DATABASE_SCHEMA", "app")
+    repaired_databases = []
+    monkeypatch.setattr(lifespan_module, "repair_dev_checkpoints", repaired_databases.append)
 
     app = lifespan_module.FastAPI()
 
@@ -205,7 +219,8 @@ def test_init_agent_env_uses_checked_postgres_connection_pools(monkeypatch):
 
     checkpointer_pool = app.state.agent_checkpointer_pool
     assert isinstance(checkpointer_pool, FakeCheckpointerPool)
-    assert checkpointer_pool.args == ("postgresql://example",)
+    assert checkpointer_pool.args == ('host=example options=-csearch_path="app"',)
+    assert repaired_databases == list(checkpointer_pool.args)
     assert checkpointer_pool.kwargs["check"] is FakeCheckpointerPool.check_connection
     assert checkpointer_pool.open_calls == [True]
     assert app.state.checkpointer.pool is checkpointer_pool

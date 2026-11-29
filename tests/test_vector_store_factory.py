@@ -50,6 +50,7 @@ def test_create_default_vector_store_uses_configured_pgsql_backend(monkeypatch):
             ES_URSR=None,
             ES_PWD=None,
             PG_DATABASE_URL="postgresql://admin:admin@localhost:55432/deepclaw",
+            PG_DATABASE_SCHEMA=None,
         ),
     )
 
@@ -67,6 +68,7 @@ def test_create_default_vector_store_uses_configured_pgsql_backend(monkeypatch):
         "database_url": "postgresql://admin:admin@localhost:55432/deepclaw",
         "embedding_model": "emb",
         "embedding_dimensions": 1536,
+        "schema_name": "public",
     }
 
 def test_create_default_vector_store_rejects_disabled_backend(monkeypatch):

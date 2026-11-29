@@ -216,58 +216,50 @@ async def grep_file(
 @tool
 async def write_file(
     runtime: ToolRuntime,
-    name: str,
+    name: str | None = None,
     format: Literal["md", "xlsx", "docx"] = "md",
     content: str | None = None,
     sheets: list[SheetRequest] | None = None,
+    source_file_id: str | None = None,
 ) -> str:
-    """生成供用户下载的 Markdown、多 Sheet Excel 或 Word。回复中使用返回的 download_url 作为 Markdown 下载链接。
+    """用正文或表格生成文件，或将已有 Markdown 导出为 Word。回复中使用返回的 download_url 作为 Markdown 下载链接。
 
     Args:
         runtime: 框架注入的运行时。
-        name: 生成的文件名，可省略后缀。
+        name: 生成的文件名，可省略后缀。导出已有文件时可省略，默认沿用源文件名。
         format: Markdown 使用 md，Excel 使用 xlsx，Word 使用 docx。
         content: Markdown 正文，用于 md 和 docx。
         sheets: Excel 工作表与数据行，日期单元格使用 {"date": "2026-11-25"}。
+        source_file_id: 已有 Markdown 的文件 ID，仅用于 docx。content、sheets、source_file_id 三选一。
     """
     try:
-        owner = await _owner(runtime, "write")
-        if format == "md" and content is not None and sheets is None:
+        actions = ("read", "write") if source_file_id is not None else ("write",)
+        owner = await _owner(runtime, *actions)
+        if sum(value is not None for value in (content, sheets, source_file_id)) != 1:
+            return "请在 content、sheets、source_file_id 中只提供一项。"
+        service = get_file_service()
+        if source_file_id is not None:
+            if format != "docx":
+                return "使用 source_file_id 导出 Markdown 时，请将 format 设为 docx。"
+            source = await service.get(owner, source_file_id)
+            if source.extension != ".md":
+                return "当前支持将 Markdown 导出为 Word。"
+            parsed = await service.parsed(source)
+            content = "\n".join(parsed["lines"])
+            name = name or source.name[:-3] + ".docx"
+        if name is None:
+            return "生成新文件时请提供 name。"
+
+        if format == "md" and content is not None:
             data = content.encode("utf-8")
-        elif format == "docx" and content is not None and sheets is None:
+        elif format == "docx" and content is not None:
             data = await asyncio.to_thread(generate_docx, content)
-        elif format == "xlsx" and sheets is not None and content is None:
+        elif format == "xlsx" and sheets is not None:
             data = await asyncio.to_thread(generate_xlsx, [sheet.model_dump() for sheet in sheets])
         else:
-            return "生成 Markdown 或 Word 请只提供 content，生成 Excel 请只提供 sheets。"
+            return "生成 Markdown 或 Word 请提供 content，生成 Excel 请提供 sheets。"
         suffix = f".{format}"
         filename = name if name.lower().endswith(suffix) else name + suffix
-        record = await get_file_service().save(owner, filename, data)
-        return json.dumps(file_details(record), ensure_ascii=False)
-    except ValueError as exc:
-        return str(exc)
-
-
-@tool
-async def export_file(runtime: ToolRuntime, file_id: str, name: str | None = None) -> str:
-    """将已有 Markdown 导出为 Word。回复中使用返回的 download_url 作为 Markdown 下载链接。
-
-    Args:
-        runtime: 框架注入的运行时。
-        file_id: Markdown 文件 ID。
-        name: 可选的 Word 文件名。
-    """
-    try:
-        owner = await _owner(runtime, "read", "write")
-        service = get_file_service()
-        source = await service.get(owner, file_id)
-        if source.extension != ".md":
-            return "当前支持将 Markdown 导出为 Word。"
-        parsed = await service.parsed(source)
-        data = await asyncio.to_thread(generate_docx, "\n".join(parsed["lines"]))
-        filename = name or source.name[:-3] + ".docx"
-        if not filename.lower().endswith(".docx"):
-            filename += ".docx"
         record = await service.save(owner, filename, data)
         return json.dumps(file_details(record), ensure_ascii=False)
     except (LookupError, ValueError) as exc:
@@ -289,7 +281,7 @@ class FileMiddleware(AgentMiddleware):
             read = read_file.model_copy(update={"name": "read_chat_file"})
             write = write_file.model_copy(update={"name": "write_chat_file"})
         self._read_tool_name = read.name
-        self.tools = [list_files, read, grep_file, write, export_file]
+        self.tools = [list_files, read, grep_file, write]
 
     async def awrap_model_call(self, request, handler):
         """将最新一批 PDF 工具请求转换为本次模型可见的图像输入。

@@ -8,12 +8,17 @@ from typing import Any, Protocol
 
 from loguru import logger
 from sqlalchemy import inspect, text, update
-from sqlmodel import SQLModel, delete, or_, select
+from sqlmodel import delete, or_, select
 
 from deepclaw.web_backend.common.errors import BusinessRuleError
 from deepclaw.common.vector_store.elasticsearch import ElasticsearchVectorStore
 from deepclaw.constant import HOME_PATH
-from deepclaw.utils.db import build_async_sessionmaker, create_async_engine_from_url
+from deepclaw.utils.db import (
+    build_async_sessionmaker,
+    create_async_engine_from_url,
+    create_metadata_tables,
+    uses_managed_postgres,
+)
 from deepclaw.web_backend.db import resolve_metadata_db_url, should_import_home_sqlite
 from deepclaw.web_backend.knowledge_bases.models import (
     KnowledgeBaseDocumentMetadata,
@@ -460,15 +465,16 @@ class SQLModelKnowledgeBaseMetadataStore:
         async with self._init_lock:
             if self._init_done:
                 return
-            async with self.engine.begin() as conn:
-                if self.db_url.startswith("postgresql"):
-                    await conn.execute(text("SELECT pg_advisory_xact_lock(787017331)"))
-                elif conn.dialect.name == "sqlite":
-                    await conn.exec_driver_sql("BEGIN IMMEDIATE")
-                await conn.run_sync(SQLModel.metadata.create_all)
-                await conn.run_sync(self._ensure_upload_content_index)
-                await self._drop_legacy_graph_columns(conn)
-            await self._import_home_sqlite_if_needed()
+            if not uses_managed_postgres(self.db_url):
+                async with self.engine.begin() as conn:
+                    if self.db_url.startswith("postgresql"):
+                        await conn.execute(text("SELECT pg_advisory_xact_lock(787017331)"))
+                    elif conn.dialect.name == "sqlite":
+                        await conn.exec_driver_sql("BEGIN IMMEDIATE")
+                    await conn.run_sync(create_metadata_tables)
+                    await conn.run_sync(self._ensure_upload_content_index)
+                    await self._drop_legacy_graph_columns(conn)
+                await self._import_home_sqlite_if_needed()
             self._init_done = True
 
     @staticmethod

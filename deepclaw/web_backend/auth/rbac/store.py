@@ -2,7 +2,12 @@ from sqlalchemy import func, inspect
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
 
-from deepclaw.utils.db import build_async_sessionmaker, create_async_engine_from_url
+from deepclaw.utils.db import (
+    build_async_sessionmaker,
+    create_async_engine_from_url,
+    create_metadata_tables,
+    uses_managed_postgres,
+)
 from deepclaw.web_backend.auth.models import AuthUser
 from deepclaw.web_backend.auth.rbac.models import (
     RbacCatalogRole,
@@ -58,10 +63,11 @@ class RbacPolicyStore:
         Args:
             无。
         """
-        from sqlmodel import SQLModel
+        if uses_managed_postgres(self.db_url):
+            return
 
         async with self.engine.begin() as connection:
-            await connection.run_sync(SQLModel.metadata.create_all)
+            await connection.run_sync(create_metadata_tables)
 
     async def ensure_catalog(self) -> None:
         """按旧策略主体与继承角色补齐目录，不创建权限策略。

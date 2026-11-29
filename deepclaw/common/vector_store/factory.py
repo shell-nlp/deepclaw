@@ -69,6 +69,7 @@ def create_vector_store(
         database_url=settings.PG_DATABASE_URL,
         embedding_model=embedding_model,
         embedding_dimensions=embedding_dimensions,
+        schema_name=settings.PG_DATABASE_SCHEMA or "public",
     )
 
 def create_default_vector_store(

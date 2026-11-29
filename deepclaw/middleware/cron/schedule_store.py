@@ -10,7 +10,11 @@ from sqlmodel import Field, SQLModel, select
 
 from deepclaw.middleware.cron.schemas import NotificationsResponse, ScheduleRequest, ScheduleResponse, ScheduleRunResponse
 from deepclaw.middleware.files.service import ChatFile
-from deepclaw.utils.db import build_async_sessionmaker, create_async_engine_from_url
+from deepclaw.utils.db import (
+    build_async_sessionmaker,
+    create_async_engine_from_url,
+    uses_managed_postgres,
+)
 from deepclaw.web_backend.db import resolve_metadata_db_url
 
 RUN_TIMEOUT = timedelta(minutes=5)
@@ -117,6 +121,7 @@ class ScheduleStore:
         Args:
             db_url: 元数据数据库地址。
         """
+        self.db_url = db_url
         self.engine = create_async_engine_from_url(db_url)
         self.sessions = build_async_sessionmaker(self.engine)
         self.initialized = False
@@ -131,15 +136,16 @@ class ScheduleStore:
         async with self.init_lock:
             if self.initialized:
                 return
-            async with self.engine.begin() as connection:
-                dialect = connection.dialect.name
-                if dialect == "postgresql":
-                    from sqlalchemy import text
+            if not uses_managed_postgres(self.db_url):
+                async with self.engine.begin() as connection:
+                    dialect = connection.dialect.name
+                    if dialect == "postgresql":
+                        from sqlalchemy import text
 
-                    await connection.execute(text("SELECT pg_advisory_xact_lock(42760712)"))
-                elif dialect == "sqlite":
-                    await connection.exec_driver_sql("BEGIN IMMEDIATE")
-                await connection.run_sync(_ensure_schedule_tables)
+                        await connection.execute(text("SELECT pg_advisory_xact_lock(42760712)"))
+                    elif dialect == "sqlite":
+                        await connection.exec_driver_sql("BEGIN IMMEDIATE")
+                    await connection.run_sync(_ensure_schedule_tables)
             self.initialized = True
 
     async def list_jobs(self, owner: str) -> list[ScheduleResponse]:

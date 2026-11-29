@@ -10,7 +10,11 @@ from pathlib import Path
 from sqlmodel import SQLModel, select, update
 from sqlalchemy.exc import IntegrityError
 
-from deepclaw.utils.db import build_async_sessionmaker, create_async_engine_from_url
+from deepclaw.utils.db import (
+    build_async_sessionmaker,
+    create_async_engine_from_url,
+    uses_managed_postgres,
+)
 from deepclaw.web_backend.db import resolve_metadata_db_url
 from deepclaw.web_backend.devices.models import Device, DevicePairing, DeviceTask
 from deepclaw.web_backend.devices.schemas import DevicePolicyRequest, DeviceEventRequest
@@ -38,7 +42,8 @@ class DeviceStore:
         Args:
             db_url: 测试或部署使用的数据库地址。
         """
-        self.engine = create_async_engine_from_url(db_url or resolve_metadata_db_url())
+        self.db_url = db_url or resolve_metadata_db_url()
+        self.engine = create_async_engine_from_url(self.db_url)
         self.sessions = build_async_sessionmaker(self.engine)
         self._ready = False
         self._lock = asyncio.Lock()
@@ -53,8 +58,9 @@ class DeviceStore:
             return
         async with self._lock:
             if not self._ready:
-                async with self.engine.begin() as connection:
-                    await connection.run_sync(SQLModel.metadata.create_all, tables=[Device.__table__, DevicePairing.__table__, DeviceTask.__table__])
+                if not uses_managed_postgres(self.db_url):
+                    async with self.engine.begin() as connection:
+                        await connection.run_sync(SQLModel.metadata.create_all, tables=[Device.__table__, DevicePairing.__table__, DeviceTask.__table__])
                 self._ready = True
 
     async def pair(self, user_id: str):

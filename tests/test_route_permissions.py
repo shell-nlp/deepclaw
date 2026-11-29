@@ -305,7 +305,12 @@ def test_chat_file_permissions_and_tool_roundtrip(guarded_client, monkeypatch, t
     monkeypatch.setattr(file_routes, "get_file_service", lambda: service)
     monkeypatch.setattr(auth_module, "get_auth_service", lambda: auth_service)
     graph = StateGraph(MessagesState)
-    graph.add_node("files", ToolNode(files.FileMiddleware().tools))
+    tools = files.FileMiddleware().tools
+    assert {tool.name for tool in tools} == {"list_files", "read_file", "grep_file", "write_file"}
+    assert {tool.name for tool in files.FileMiddleware(keep_workspace_tools=True).tools} == {
+        "list_files", "read_chat_file", "grep_file", "write_chat_file",
+    }
+    graph.add_node("files", ToolNode(tools))
     graph.add_edge(START, "files")
     graph.add_edge("files", END)
     agent = graph.compile()
@@ -396,9 +401,23 @@ def test_chat_file_permissions_and_tool_roundtrip(guarded_client, monkeypatch, t
                 assert {item["file_id"] for item in listing.json()["files"]} == {file_id, generated["file_id"]}
                 download = await client.get(generated["download_url"], headers=owner_headers)
                 assert download.content == "# 正文".encode()
-                converted = json.loads(await invoke(owner, "export_file", file_id=generated["file_id"]))
+                source_id = generated["file_id"]
+                converted = json.loads(await invoke(owner, "write_file", format="docx", source_file_id=source_id))
+                assert converted["name"].endswith(".docx")
                 word = json.loads(await invoke(owner, "read_file", file_id=converted["file_id"]))
                 assert word["lines"][0]["content"] == "正文"
+                renamed = json.loads(await invoke(
+                    owner, "write_file", format="docx", source_file_id=source_id, name="自定义报告",
+                ))
+                assert renamed["name"] == "自定义报告.docx"
+                assert "缺少" in await invoke(other, "write_file", format="docx", source_file_id=source_id)
+                assert "找不到" in await invoke(owner, "write_file", format="docx", source_file_id="missing")
+                assert "Markdown" in await invoke(owner, "write_file", format="docx", source_file_id=file_id)
+                assert "只提供一项" in await invoke(
+                    owner, "write_file", format="docx", source_file_id=source_id, content="冲突",
+                )
+                assert "设为 docx" in await invoke(owner, "write_file", source_file_id=source_id)
+                assert "提供 name" in await invoke(owner, "write_file", content="缺少文件名")
                 direct_word = json.loads(await invoke(
                     owner, "write_file", name="直接生成", format="docx", content="# Word 正文",
                 ))

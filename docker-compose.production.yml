@@ -1,0 +1,36 @@
+name: deepclaw
+
+x-backend: &backend
+  image: ${BACKEND_IMAGE:-${IMAGE_REPOSITORY:-deepclaw}/backend:${RELEASE_TAG:-dev}}
+  env_file:
+    - path: ${BACKEND_ENV_FILE:-${DEFAULT_BACKEND_ENV_FILE:-deploy/environments/pro/backend.env}}
+    - path: ${BACKEND_LOCAL_ENV_FILE:-${DEFAULT_BACKEND_LOCAL_ENV_FILE:-deploy/environments/pro/backend.local.env}}
+      required: false
+  environment:
+    PG_DATABASE_MANAGED_MIGRATIONS: "true"
+  networks:
+    - application
+
+services:
+  migrate:
+    <<: *backend
+    profiles: [release]
+    command: ["python", "-m", "deepclaw.web_backend.postgres_migrate"]
+
+  backend:
+    <<: *backend
+    restart: unless-stopped
+    environment:
+      PG_DATABASE_MANAGED_MIGRATIONS: "true"
+      HOST: "0.0.0.0"
+      PORT: "7869"
+    ports:
+      - "127.0.0.1:${APP_PORT:-7869}:7869"
+    volumes:
+      - ${BACKEND_DATA_DIR:?请填写后端持久化目录}:/deepclaw/.deepclaw
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:7869/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s

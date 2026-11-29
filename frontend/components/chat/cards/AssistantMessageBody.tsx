@@ -1,4 +1,6 @@
 import { memo, useState } from 'react'
+import { Renderer } from 'marked'
+import file_icon from '../shared/FileFormatIcon.module.css'
 import styles from '../../ChatInterface.module.css'
 import type { Message, ToolData } from '../utils/types'
 import { normalizeChartMarkdown, parseMarkdown } from '../utils'
@@ -7,6 +9,41 @@ import { ErrorCard } from './ErrorCard'
 import { ProcessSummary } from './ProcessSummary'
 import { buildAuthorizationHeaders, getStoredAuthToken } from '../utils/auth'
 import { downloadChatFile, isChatFileLink } from '../utils/chatFiles'
+
+/**
+ * 为已鉴权的文件下载路径生成包含格式图标和原始文件名的 Markdown 链接。
+ *
+ * Args:
+ *   tools: 当前消息的工具结果，提供下载地址和原始文件名。
+ */
+function file_link_renderer(tools?: ToolData[]) {
+  const filenames = new Map<string, string>()
+  for (const tool of tools ?? []) {
+    if (!['write_file', 'write_chat_file', 'export_file'].includes(tool.toolCall.name)) continue
+    for (const output of tool.toolOutput ?? []) {
+      try {
+        const file = JSON.parse(output.content)
+        if (typeof file?.download_url === 'string' && isChatFileLink(file.download_url) && typeof file.name === 'string' && file.name) {
+          filenames.set(file.download_url, file.name)
+        }
+      } catch {
+        // 工具失败时返回说明文字。
+      }
+    }
+  }
+  const renderer = new Renderer()
+  renderer.link = function (token) {
+    const { href, tokens, text } = token
+    if (!isChatFileLink(href)) return Renderer.prototype.link.call(this, token)
+    const filename = filenames.get(href)
+    const format = (filename ?? text).trim().match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() ?? 'FILE'
+    const label = filename
+      ? filename.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+      : this.parser.parseInline(tokens)
+    return `<a class="${styles.fileDownload}" href="${href}"><span class="${file_icon.icon}" data-file-format="${format}" aria-hidden="true"></span><span>${label}</span></a>`
+  }
+  return renderer
+}
 
 /** 渲染 Markdown 正文。其他消息更新时复用已渲染的正文。
  *
@@ -26,7 +63,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
     <>
       <div
         className={styles.messageContent}
-        dangerouslySetInnerHTML={{ __html: parseMarkdown(markdown) }}
+        dangerouslySetInnerHTML={{ __html: parseMarkdown(markdown, normalizeCharts ? file_link_renderer(tools) : undefined) }}
         onClick={(event) => {
           if (!(event.target instanceof Element)) return
           const path = event.target.closest('a')?.getAttribute('href')

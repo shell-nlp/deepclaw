@@ -787,6 +787,8 @@ curl http://localhost:7869/api/agui/threads/demo-thread/state -H "Authorization:
 | 变量 | 说明 |
 |------|------|
 | `PG_DATABASE_URL` | PostgreSQL 连接串。配置后 Run/Thread、检查点、长期记忆、认证、渠道与知识库元数据统一落库，多实例可共享 |
+| `PG_DATABASE_SCHEMA` | 可选的应用 schema，例如 `app`。缺失时由开发启动或生产迁移任务创建 |
+| `PG_DATABASE_MANAGED_MIGRATIONS` | 生产为 `true`，启动只核对迁移版本。开发默认 `false`，启动时自动建表 |
 | `VECTOR_STORE_BACKEND` | 向量库后端：`sqlite`（默认，SQLite + sqlite-vec 单文件）、`pgsql`（PostgreSQL + pgvector）、`elasticsearch`，或 `none`（不启用知识库） |
 | `SQLITE_VECTOR_DB_PATH` | `VECTOR_STORE_BACKEND=sqlite` 时的数据库文件路径，默认 `.deepclaw/vector.db` |
 | `ES_URL` | `VECTOR_STORE_BACKEND=elasticsearch` 时的 Elasticsearch 地址 |
@@ -924,3 +926,5 @@ allowed_host_paths = ["/path/to/deepclaw"]
 ## License
 
 Apache-2.0
+
+生产发布使用 `bash deploy.sh`。脚本在启动新版前执行数据库迁移，说明见 [生产发布与数据库迁移](docs/生产发布与数据库迁移.md)。开发环境仍可直接启动，不强制走托管迁移。

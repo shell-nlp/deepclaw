@@ -15,7 +15,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Field, SQLModel, delete, select
 
 from deepclaw.settings import settings
-from deepclaw.utils.db import build_async_sessionmaker, create_async_engine_from_url
+from deepclaw.utils.db import (
+    build_async_sessionmaker,
+    create_async_engine_from_url,
+    create_metadata_tables,
+    uses_managed_postgres,
+)
 
 
 PERSISTENT_THREAD_EXPIRES_AT = datetime(9999, 12, 30)
@@ -1308,8 +1313,11 @@ class SqlRunStore(BaseRunStore):
         async with self._init_lock:
             if self._init_done:
                 return
+            if uses_managed_postgres(self.db_url):
+                self._init_done = True
+                return
             async with self.engine.begin() as connection:
-                await connection.run_sync(SQLModel.metadata.create_all)
+                await connection.run_sync(create_metadata_tables)
                 await connection.run_sync(self._ensure_agent_columns_sync)
                 await connection.execute(
                     text(

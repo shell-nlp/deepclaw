@@ -1,6 +1,6 @@
 'use client'
 
-import { marked } from 'marked'
+import { marked, type Renderer } from 'marked'
 
 import {
   DEFAULT_CHANNEL_PAGE,
@@ -251,9 +251,9 @@ export function formatDuration(ms: number): string {
   return remainingMinutes > 0 ? `${hours}h ${remainingMinutes}m` : `${hours}h`
 }
 
-export function parseMarkdown(text: string): string {
+export function parseMarkdown(text: string, renderer?: Renderer): string {
   try {
-    return marked.parse(text, { async: false }) as string
+    return marked.parse(text, { async: false, renderer }) as string
   } catch {
     return escapeHtml(text)
   }

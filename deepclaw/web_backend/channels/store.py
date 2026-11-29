@@ -20,7 +20,12 @@ from deepclaw.web_backend.channels.models import (
     ReplyMode,
     utc_now,
 )
-from deepclaw.utils.db import build_async_sessionmaker, create_async_engine_from_url
+from deepclaw.utils.db import (
+    build_async_sessionmaker,
+    create_async_engine_from_url,
+    create_metadata_tables,
+    uses_managed_postgres,
+)
 from deepclaw.web_backend.db import resolve_metadata_db_url, should_import_home_sqlite
 from deepclaw.constant import HOME_PATH
 
@@ -94,12 +99,12 @@ class ChannelStore:
         Args:
             无。
         """
-        from sqlmodel import SQLModel
-        async with self.engine.begin() as conn:
-            await conn.run_sync(SQLModel.metadata.create_all)
-        await self._ensure_channel_session_schema()
-        await self._ensure_channel_binding_schema()
-        await self._import_home_sqlite_if_needed()
+        if not uses_managed_postgres(self.db_url):
+            async with self.engine.begin() as conn:
+                await conn.run_sync(create_metadata_tables)
+            await self._ensure_channel_session_schema()
+            await self._ensure_channel_binding_schema()
+            await self._import_home_sqlite_if_needed()
         self._init_done = True
 
     async def _import_home_sqlite_if_needed(self) -> None:

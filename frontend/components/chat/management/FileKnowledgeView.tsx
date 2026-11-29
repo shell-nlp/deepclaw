@@ -4,6 +4,7 @@ import { CHAT_FILE_TYPES, downloadChatFile, uploadChatFile, type ChatFile } from
 import { formatDateTime } from '../utils'
 import { FileMarkdownPreview } from './FileMarkdownPreview'
 import styles from './FileKnowledgeView.module.css'
+import file_icon from '../shared/FileFormatIcon.module.css'
 
 type FilePage = { files: ChatFile[]; next_offset: number | null }
 type Retention = { retention_days: number | null }
@@ -264,7 +265,7 @@ export function FileKnowledgeView({ canRead, canWrite, isGuest, requestJson, wit
                 <li key={file.file_id}>
                   <button type="button" className={styles.fileRow} aria-pressed={selected?.file_id === file.file_id}
                     onClick={() => open(file)}>
-                    <span className={styles.extension}>{file.extension.slice(1).toUpperCase()}</span>
+                    <span className={file_icon.icon} data-file-format={file.extension.slice(1).toUpperCase()} aria-hidden="true" />
                     <span className={styles.fileDetails}>
                       <strong title={file.name}>{file.name}</strong>
                       <small>{file.size < 1024 ? file.size + ' B' : (file.size / 1024).toFixed(1) + ' KB'}　{formatDateTime(file.created_at)}</small>

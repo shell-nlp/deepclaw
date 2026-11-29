@@ -3840,6 +3840,30 @@ textarea.interruptInput {
   font-weight: 500;
 }
 
+.messageContent a.fileDownload {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 2px 9px 2px 5px;
+  border: 1px solid #d6e3f3;
+  border-radius: 7px;
+  background: #f6f9ff;
+  color: #2057ad;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.messageContent a.fileDownload:hover {
+  border-color: #a9c3ec;
+  background: #edf4ff;
+}
+
+.messageContent a.fileDownload:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
 .messageContent img {
   max-width: 100%;
   border-radius: var(--radius-md);

@@ -111,6 +111,8 @@
   - 前端静态资源挂载、可观测性初始化、管理员账号自举、知识库 worker 启停
   - 渠道 runtime 生命周期接入与关闭清理
 
+- `deepclaw/web_backend/postgres_migrate.py`
+  生产迁移和版本核对入口。`migrations/versions/` 保存 Alembic revision，管理生产业务元数据与 LangGraph 表。新版本通过新增 revision 交付结构和数据变化。发布入口为根目录 `deploy.sh`，见 `docs/生产发布与数据库迁移.md`。开发默认仍在启动时建表；`PG_DATABASE_MANAGED_MIGRATIONS=true` 时各存储跳过运行时建表，只核对已迁移版本。
 - `deepclaw/web_backend/db.py`
   Web 侧统一异步数据库辅助入口。负责：
   - 同步/异步数据库 URL 转换
@@ -345,6 +347,8 @@ uv venv .tmpvenv && uv pip install --python .tmpvenv/Scripts/python.exe .
 - `TAVILY_API_KEY`
 - `BACKEND_TYPE`
 - `PG_DATABASE_URL`
+- `PG_DATABASE_SCHEMA`（可选，应用 PostgreSQL schema，使用小写字母、数字和下划线，以字母或下划线开头）
+- `PG_DATABASE_MANAGED_MIGRATIONS`（生产发布为 true。开发默认 false，启动时自动建表）
 - `SQLITE_DB_PATH`（未配置 `PG_DATABASE_URL` 时的统一 SQLite 元数据库文件名，默认 `deepclaw.db`，相对路径以 `DEEPCLAW_HOME` 为基准）
 - `VECTOR_STORE_BACKEND`（`sqlite` 默认 / `pgsql` / `elasticsearch` / `none`；`sqlite` 走 SQLite + sqlite-vec 单文件，无需中间件）
 - `SQLITE_VECTOR_DB_PATH`（sqlite 后端的数据库文件路径，默认 `HOME_PATH/vector.db`）
