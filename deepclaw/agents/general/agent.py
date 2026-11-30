@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, ClassVar
 
 from langgraph.graph.state import CompiledStateGraph
 from loguru import logger
@@ -30,6 +30,8 @@ class GeneralAgent(Agent):
         {"internet_search", "deep_thinking", "mcp_config", "index_names", "device_id"}
     )
     is_default = True
+    default_system_prompt: ClassVar[str] = ""
+    default_deep_agent: ClassVar[bool] = False
 
     @classmethod
     def get_common_middleware(cls) -> list:
@@ -108,18 +110,12 @@ class GeneralAgent(Agent):
     def build_agent(
         cls,
         *,
-        system_prompt: str = "",
-        tools: list | None = None,
-        deep_agent: bool = False,
         checkpointer: Any | None = None,
         store: Any | None = None,
     ) -> CompiledStateGraph:
         """构建通用 Agent 图。
 
         Args:
-            system_prompt: Agent 系统提示词。
-            tools: 额外工具列表。
-            deep_agent: 是否构建 DeepAgent。
             checkpointer: LangGraph 检查点存储。
             store: LangGraph 长期存储。
 
@@ -127,6 +123,8 @@ class GeneralAgent(Agent):
             已装配的通用 Agent 图。
         """
 
+        system_prompt = cls.default_system_prompt
+        deep_agent = cls.default_deep_agent
         middleware = cls.get_common_middleware()
         from deepclaw.middleware.files import FileMiddleware
 

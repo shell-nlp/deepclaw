@@ -60,8 +60,9 @@ def test_general_agent_registers_deep_agent_prompt_middleware(monkeypatch):
     monkeypatch.setattr(agent_module.settings, "USE_COPILOTKIT", False)
     monkeypatch.setattr(agent_module.settings, "USE_TOOL_SEARCH", False)
     monkeypatch.setattr(agent_module.settings, "BACKEND_TYPE", "local_shell")
+    monkeypatch.setattr(agent_module.GeneralAgent, "default_deep_agent", True)
 
-    agent_module.GeneralAgent.build_agent(deep_agent=True)
+    agent_module.GeneralAgent.build_agent()
 
     assert any(
         isinstance(m, DeepAgentPromptMiddleware)

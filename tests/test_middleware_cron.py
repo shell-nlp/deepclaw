@@ -165,8 +165,9 @@ def test_general_agent_registers_cron_middleware(monkeypatch):
     monkeypatch.setattr(agent_module.settings, "USE_COPILOTKIT", False)
     monkeypatch.setattr(agent_module.settings, "USE_TOOL_SEARCH", False)
     monkeypatch.setattr(agent_module.settings, "BACKEND_TYPE", "local_shell")
+    monkeypatch.setattr(agent_module.GeneralAgent, "default_deep_agent", True)
 
-    agent_module.GeneralAgent.build_agent(deep_agent=True)
+    agent_module.GeneralAgent.build_agent()
 
     assert any(
         isinstance(m, CronMiddleware)
@@ -200,7 +201,7 @@ def test_general_agent_uses_exact_token_counter_for_summarization(monkeypatch):
     monkeypatch.setattr(agent_module.settings, "USE_TOOL_SEARCH", False)
     monkeypatch.setattr(agent_module.settings, "BACKEND_TYPE", "local_shell")
 
-    agent_module.GeneralAgent.build_agent(deep_agent=False)
+    agent_module.GeneralAgent.build_agent()
 
     assert captured["kwargs"]["token_counter"] is count_message_tokens
     assert captured["kwargs"]["trigger"] == ("fraction", 0.8)
