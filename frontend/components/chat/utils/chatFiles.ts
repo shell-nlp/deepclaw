@@ -1,8 +1,10 @@
 import { getApiUrl } from './index'
+import type { ToolData } from './types'
 
 export const CHAT_FILE_TYPES = '.docx,.txt,.md,.pdf,.xlsx'
 export const CHAT_ATTACHMENTS_HEADING = '聊天附件（链接中的 ID 用于文件工具）'
 const CHAT_FILE_PATH = /^\/api\/files\/[a-f0-9]{32}\/download$/
+const CHAT_FILE_ID_PATH = /(?:^|\/)([a-f0-9]{32})\/download(?:\?[^#]*)?(?:#.*)?$/i
 
 /** 从用户消息末尾提取聊天附加的文件，供历史消息和即时消息共用。
  *
@@ -112,8 +114,48 @@ export async function readChatMarkdown(path: string, headers: HeadersInit, signa
 async function fetchChatFile(path: string, headers: HeadersInit, signal?: AbortSignal) {
   if (!isChatFileLink(path)) throw new Error('无效的文件地址。')
   const response = await fetch(getApiUrl(path), { headers, signal })
-  if (!response.ok) throw new Error('无法读取文件，请检查登录状态和文件权限。')
+  if (!response.ok) throw new Error('无法读取文件，文件可能被清理或无权限查看')
   return response
+}
+
+/**
+ * 将模型可能改写的聊天文件链接校正为站内下载地址。
+ *
+ * Args:
+ *   path: 消息中的原始链接。
+ *   tools: 当前消息的工具结果，可提供权威下载地址。
+ *
+ * Returns:
+ *   规范化的站内文件地址；不是聊天文件链接时返回 null。
+ */
+export function normalizeChatFileLink(path: string, tools?: ToolData[]) {
+  const value = path.trim()
+  if (CHAT_FILE_PATH.test(value)) return value
+
+  const fileId = value.match(CHAT_FILE_ID_PATH)?.[1]?.toLowerCase()
+  if (!fileId) return null
+
+  const canonicalPath = `/api/files/${fileId}/download`
+  for (const tool of tools ?? []) {
+    for (const output of tool.toolOutput ?? []) {
+      try {
+        const file = JSON.parse(output.content) as {
+          file_id?: unknown
+          download_url?: unknown
+        }
+        if (
+          String(file.file_id || '').toLowerCase() === fileId &&
+          typeof file.download_url === 'string' &&
+          CHAT_FILE_PATH.test(file.download_url)
+        ) {
+          return file.download_url
+        }
+      } catch {
+        // 工具失败时返回说明文字。
+      }
+    }
+  }
+  return canonicalPath
 }
 
 /** 判断是否为站内聊天文件链接。Args: path 为消息链接原始地址。 */

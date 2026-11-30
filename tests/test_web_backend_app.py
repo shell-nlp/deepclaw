@@ -359,6 +359,22 @@ def test_create_app_starts_without_vector_store(monkeypatch, tmp_path: Path):
     assert "index" in response.text
 
 
+def test_validate_runtime_settings_rejects_incomplete_rustfs(monkeypatch):
+    """验证启用 RustFS 但缺少连接参数时启动快速失败。
+
+    Args:
+        monkeypatch: pytest 环境补丁工具。
+    """
+    _, lifespan_module = _load_app_module(monkeypatch)
+    monkeypatch.setattr(lifespan_module.settings, "OBJECT_STORAGE_PROVIDER", "rustfs")
+    monkeypatch.setattr(lifespan_module.settings, "RUSTFS_ENDPOINT_URL", None)
+    monkeypatch.setattr(lifespan_module.settings, "RUSTFS_ACCESS_KEY", None)
+    monkeypatch.setattr(lifespan_module.settings, "RUSTFS_SECRET_KEY", None)
+
+    with pytest.raises(RuntimeError, match="RUSTFS_ENDPOINT_URL"):
+        lifespan_module.validate_runtime_settings()
+
+
 def test_validate_runtime_settings_rejects_pgsql_without_database(monkeypatch):
     """验证选择 pgsql 但缺少 PG_DATABASE_URL 时启动快速失败。"""
     _, lifespan_module = _load_app_module(monkeypatch)

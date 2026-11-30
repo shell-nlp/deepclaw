@@ -42,7 +42,15 @@ class BusinessMiddleware(AgentMiddleware):
 
     def _override_system_message(self, request):
         current_time = get_current_time()
-        prompt_suffix = f"## 系统时间{current_time}"
+        prompt_suffix = f"""## 系统时间{current_time}
+
+## 文件输出展示（强制）
+- 当 write_file、write_chat_file 或导出的文件工具调用成功并返回 name、download_url 时，最终回答正文必须展示全部生成文件。
+- 每个文件都必须使用 Markdown 链接格式：[返回的 name](返回的 download_url)。
+- 链接目标必须逐字复制工具返回的 download_url，保留完整的 `/api/files/` 前缀，不得改写为 localhost 绝对地址、省略前缀的相对地址或其他路径。
+- 不得只回复“已生成”，不得只提供 file_id、纯文本 URL 或让用户自行去文件列表查找。
+- 即使用户要求的内容已经直接写在正文中，也必须在回答中单独展示生成文件。
+"""
         if request.system_message is not None:
             new_system_content = [
                 *request.system_message.content_blocks,

@@ -803,10 +803,16 @@ class Boto3PDFReader:
 
     def _create_s3_client(self):
         boto3_module = self._import_boto3()
-        endpoint_url = os.getenv("S3_ENDPOINT_URL") or os.getenv("MINIO_ENDPOINT_URL")
+        endpoint_url = (
+            os.getenv("S3_ENDPOINT_URL")
+            or os.getenv("RUSTFS_ENDPOINT_URL")
+            or os.getenv("MINIO_ENDPOINT_URL")
+        )
+        rustfs_service_addresses = os.getenv("RUSTFS_SERVICE_ADDRESSES")
         minio_service_addresses = os.getenv("MINIO_SERVICE_ADDRESSES")
-        if endpoint_url is None and minio_service_addresses:
-            endpoint_url = f"http://{minio_service_addresses}"
+        service_addresses = rustfs_service_addresses or minio_service_addresses
+        if endpoint_url is None and service_addresses:
+            endpoint_url = f"http://{service_addresses}"
 
         client_kwargs: dict[str, Any] = {
             "config": boto3_module.session.Config(signature_version="s3v4"),
@@ -815,8 +821,16 @@ class Boto3PDFReader:
         if endpoint_url:
             client_kwargs["endpoint_url"] = endpoint_url
 
-        access_key = os.getenv("MINIO_ACCESS_KEY") or os.getenv("AWS_ACCESS_KEY_ID")
-        secret_key = os.getenv("MINIO_SECRET_KEY") or os.getenv("AWS_SECRET_ACCESS_KEY")
+        access_key = (
+            os.getenv("RUSTFS_ACCESS_KEY")
+            or os.getenv("MINIO_ACCESS_KEY")
+            or os.getenv("AWS_ACCESS_KEY_ID")
+        )
+        secret_key = (
+            os.getenv("RUSTFS_SECRET_KEY")
+            or os.getenv("MINIO_SECRET_KEY")
+            or os.getenv("AWS_SECRET_ACCESS_KEY")
+        )
         if access_key:
             client_kwargs["aws_access_key_id"] = access_key
         if secret_key:

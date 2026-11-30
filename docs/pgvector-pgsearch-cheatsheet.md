@@ -37,7 +37,7 @@ docker compose -f docker-compose.pgvector.yml down -v
 
 初始化脚本位于：
 
-- `docker/postgresql/initdb/01-enable-hybrid-search.sql`
+- `deploy/postgresql/initdb/01-enable-hybrid-search.sql`
 
 ## 3. `paradedb` 和 `pdb` 是什么
 
@@ -204,7 +204,7 @@ ORDER BY n.nspname, proname;
 
 当前仓库中：
 
-- 主环境 `docker-compose.middleware.yml`
+- 主环境 `deploy/docker-compose.middleware.yml`
   - 保持原样
   - 不包含 PgVector/BM25 增强版 PostgreSQL
 
@@ -213,10 +213,10 @@ ORDER BY n.nspname, proname;
   - 端口为 `55432`
 
 - 自定义 PostgreSQL 镜像
-  - `docker/postgresql/Dockerfile`
+  - `deploy/postgresql/Dockerfile`
 
 - 初始化扩展脚本
-  - `docker/postgresql/initdb/01-enable-hybrid-search.sql`
+  - `deploy/postgresql/initdb/01-enable-hybrid-search.sql`
 
 ## 10. 一个完整 smoke test
 

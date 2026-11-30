@@ -52,13 +52,17 @@ class Settings(BaseSettings):
     SQLITE_VECTOR_DB_PATH: str | None = None
     LANGSMITH_API_KEY: str | None = None
 
-    # 对象存储配置：默认本地，显式选择 minio 时才连接远端
-    OBJECT_STORAGE_PROVIDER: Literal["local", "minio"] = "local"
+    # 对象存储配置：默认本地，显式选择 minio 或 rustfs 时才连接远端 S3 服务。
+    OBJECT_STORAGE_PROVIDER: Literal["local", "minio", "rustfs"] = "local"
     LOCAL_STORAGE_ROOT: str | None = None
     MINIO_ENDPOINT_URL: str | None = None
     MINIO_ACCESS_KEY: str | None = None
     MINIO_SECRET_KEY: str | None = None
     MINIO_SERVICE_ADDRESSES: str | None = None
+    RUSTFS_ENDPOINT_URL: str | None = None
+    RUSTFS_ACCESS_KEY: str | None = None
+    RUSTFS_SECRET_KEY: str | None = None
+    RUSTFS_SERVICE_ADDRESSES: str | None = None
 
     # 单个服务实例同时处理的知识文件数；PDF 解析和索引会占用 CPU 与模型服务。
     KNOWLEDGE_UPLOAD_WORKERS: int = Field(default=2, ge=1, le=8)

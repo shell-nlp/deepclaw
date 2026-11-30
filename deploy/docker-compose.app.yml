@@ -24,8 +24,10 @@ services:
       PG_DATABASE_MANAGED_MIGRATIONS: "true"
       HOST: "0.0.0.0"
       PORT: "7869"
-    ports:
-      - "127.0.0.1:${APP_PORT:-7869}:7869"
+      OBJECT_STORAGE_PROVIDER: ${OBJECT_STORAGE_PROVIDER:-rustfs}
+      RUSTFS_ENDPOINT_URL: ${RUSTFS_ENDPOINT_URL:-http://rustfs:9000}
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?请填写 RustFS 管理账号}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?请填写 RustFS 管理密码}
     volumes:
       - ${BACKEND_DATA_DIR:?请填写后端持久化目录}:/deepclaw/.deepclaw
     healthcheck:
@@ -34,3 +36,8 @@ services:
       timeout: 3s
       retries: 12
       start_period: 30s
+
+networks:
+  application:
+    name: deepclaw
+    external: true

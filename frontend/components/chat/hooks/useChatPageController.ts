@@ -580,6 +580,7 @@ export function useChatPageController() {
   })
   const {
     historySessions,
+    upsertHistorySession,
     historyExpanded,
     setHistoryExpanded,
     historyLoading,
@@ -766,6 +767,7 @@ export function useChatPageController() {
     setManagementError,
     textareaRef,
     loadHistorySessions,
+    upsertHistorySession,
   })
   const {
     sendMessage,

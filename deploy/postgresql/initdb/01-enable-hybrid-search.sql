@@ -1,5 +1,3 @@
-\connect deepclaw
-
 -- 为默认业务库启用向量检索扩展
 CREATE EXTENSION IF NOT EXISTS vector;
 

@@ -195,8 +195,7 @@ deepclaw/
 │   └── settings.py          # Environment configuration
 ├── frontend/                # Next.js frontend (app/ source, out/ served statically by the backend)
 ├── mcp2tool/                # FastMCP to LangChain tool adapter
-├── docker/                  # Middleware image build files such as PostgreSQL
-├── deploy/                  # Deployment examples: OpenResty gateway config and compose
+├── docker/                  # Legacy manual middleware deployment files
 ├── assets/                  # README logo and screenshots
 ├── docs/                    # Design docs and historical archive
 ├── tests/                   # pytest suite
@@ -204,8 +203,12 @@ deepclaw/
 ├── user_workspace/          # Per-user workspace dirs (sandbox mode)
 ├── .env.example             # Environment variable template (do not commit .env)
 ├── .sandbox.toml            # OpenSandbox Server config (required in sandbox mode)
-├── docker-compose.middleware.yml  # Middleware: PostgreSQL / Elasticsearch / Phoenix / Neo4j
-├── docker-compose.app.yml         # Application: the deepclaw service
+├── deploy/                        # Compose files, environments, PostgreSQL and OpenResty
+│   ├── docker-compose.app.yml     # Backend application
+│   ├── docker-compose.middleware.yml # RustFS, PostgreSQL and OpenResty
+│   ├── environments/              # dev/test/pro configuration and certificates
+│   ├── openresty/                 # Gateway configuration
+│   └── postgresql/                # PostgreSQL image and init scripts
 ├── Dockerfile                     # Main service image
 ├── Dockerfile.code-interpreter-rebuild  # OpenSandbox code interpreter image rebuild
 └── pyproject.toml                 # Dependencies and optional extras
@@ -430,13 +433,14 @@ VECTOR_STORE_BACKEND=pgsql
 # ES_URSR=elastic
 # ES_PWD=elastic@2024
 
-# Knowledge base object storage: local by default, optionally MinIO
+# Knowledge-base object storage: local by default, RustFS or MinIO is optional
 OBJECT_STORAGE_PROVIDER=local
 # LOCAL_STORAGE_ROOT=.deepclaw/workspace/object_storage
-# OBJECT_STORAGE_PROVIDER=minio
-# MINIO_ENDPOINT_URL=http://localhost:9000
-# MINIO_ACCESS_KEY=minioadmin
-# MINIO_SECRET_KEY=minioadmin
+# OBJECT_STORAGE_PROVIDER=rustfs
+# RUSTFS_ENDPOINT_URL=http://rustfs:9000
+# RUSTFS_ACCESS_KEY=admin
+# RUSTFS_SECRET_KEY=Talkweb2026
+# Legacy MinIO configuration remains supported.
 ```
 
 > Only with `PG_DATABASE_URL` set do runs, threads and checkpoints land in a shared database, which is what
@@ -464,59 +468,42 @@ may manage skills and knowledge bases. Setting `ALLOW_GUEST_ACCESS=false` (recom
 makes anonymous requests return `401` and the frontend redirect to `/login`. Public registration is disabled by
 default (`AUTH_ALLOW_REGISTRATION=false`); admins create accounts from user management.
 
-### 5. Start dependencies (optional but recommended)
+### 5. Deploy with the standard Compose workflow
 
-Elasticsearch knowledge bases or Postgres long-term memory need their services:
-
-```bash
-docker compose -f docker-compose.middleware.yml up -d postgresql elasticsearch
-```
-
-For Phoenix tracing:
+`deploy.sh` owns the standard deployment. The backend image includes the exported frontend, RustFS stores files, PostgreSQL stores business data and vectors, and OpenResty is the single entry point. Environment files live under `deploy/environments/{dev,test,pro}`; no `.env` copy is required for Compose deployment.
 
 ```bash
-docker compose -f docker-compose.middleware.yml up -d phoenix
+cd frontend
+pnpm build
+cd ..
+bash deploy.sh dev deploy
 ```
 
-To run the service itself in a container (mutually exclusive with the local mode above), middleware and app
-are composed separately:
+Common commands:
 
 ```bash
-docker compose -f docker-compose.middleware.yml up -d   # middleware first
-docker compose -f docker-compose.app.yml up -d          # then the app
+bash deploy.sh dev deploy backend
+bash deploy.sh dev deploy rustfs
+bash deploy.sh dev deploy postgres
+bash deploy.sh dev deploy gateway
+bash deploy.sh dev deploy middleware
+bash deploy.sh dev restart backend
+bash deploy.sh dev ps
+bash deploy.sh dev logs
+bash deploy.sh dev down
 ```
 
-The app container does not publish `7869` to the host by default (`ports` in `docker-compose.app.yml` is
-commented out), so browsers reach it through the OpenResty gateway described below.
+The development entry point is `http://127.0.0.1:8081/`, with HTTPS also enabled at `https://127.0.0.1:8444/`. HTTP does not redirect to HTTPS. The RustFS console is served from `/rustfs/`, and signed S3 requests are routed through the same gateway. The app, PostgreSQL and RustFS stay on the internal `deepclaw` Docker network without host port mappings.
 
-#### Serve through the OpenResty gateway (container mode)
-
-The gateway handles TLS, login/run rate limiting, upload size (1G by default), unbuffered SSE and WebSocket
-upgrades. Configuration lives in `deploy/openresty/deepclaw.conf`, orchestration in
-`deploy/openresty/docker-compose.yml`.
+Offline packages:
 
 ```bash
-# 1) Certificates: put real certs at deploy/openresty/certs/deepclaw.crt and deepclaw.key
-#    For local testing, generate a 1-day self-signed pair (one-off compose task)
-docker compose -f deploy/openresty/docker-compose.yml --profile certgen run --rm certgen
-
-# 2) Start the gateway (the app container must be running; the gateway resolves deepclaw:7869)
-docker compose -f deploy/openresty/docker-compose.yml up -d
-
-# 3) Verify
-curl -k https://127.0.0.1/health
+bash deploy.sh save rustfs-20261130
+bash deploy.sh save app 1.0.0
+bash deploy.sh save middleware 1.0.0
 ```
 
-Open `https://127.0.0.1/` afterwards (accept the self-signed certificate once). For production, replace
-`server_name` in `deepclaw.conf` with your domain and use real certificates. Run
-`docker restart deepclaw-gateway` after editing the config or swapping certificates; stop it with
-`docker compose -f deploy/openresty/docker-compose.yml down` without touching the app container.
-
-> The gateway only does TLS, rate limiting and proxying; authentication and authorization stay in the backend
-> (opaque tokens plus RBAC). When running the backend locally, point the gateway upstream at the host or it
-> will return 502.
-
-Phoenix console defaults to `http://localhost:6006`.
+See [Production Deployment and Database Migration](docs/生产发布与数据库迁移.md) for details.
 
 ### 6. Start OpenSandbox Server (optional, sandbox mode only)
 
@@ -806,9 +793,10 @@ curl http://localhost:7869/api/agui/threads/demo-thread/state -H "Authorization:
 | `SQLITE_VECTOR_DB_PATH` | Database file used when `VECTOR_STORE_BACKEND=sqlite`; defaults to `.deepclaw/vector.db` |
 | `ES_URL` | Elasticsearch URL when `VECTOR_STORE_BACKEND=elasticsearch` |
 | `ES_URSR` / `ES_PWD` | Elasticsearch username and password |
-| `OBJECT_STORAGE_PROVIDER` | Knowledge-base file storage: `local` (default) or `minio` |
+| `OBJECT_STORAGE_PROVIDER` | Knowledge-base file storage: `local` (default), `minio`, or `rustfs` |
 | `LOCAL_STORAGE_ROOT` | Local object-storage root, default `.deepclaw/workspace/object_storage`; paths are `root/bucket_name/file_path` |
-| `MINIO_ENDPOINT_URL` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` | Required when `OBJECT_STORAGE_PROVIDER=minio` |
+| `MINIO_ENDPOINT_URL` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` | Required for legacy `OBJECT_STORAGE_PROVIDER=minio` deployments |
+| `RUSTFS_ENDPOINT_URL` / `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` | Required when `OBJECT_STORAGE_PROVIDER=rustfs` |
 
 ### Minimal dependency mode (no middleware)
 

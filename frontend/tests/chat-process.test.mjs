@@ -34,6 +34,7 @@ registerHooks({
   },
 })
 const { toHistoryMessages, mergeAssistantProcessSnapshot, recordToolDecisions, resumeAssistantMessage, createThreadRuntime } = await import('../components/chat/utils/chatRuntime.ts')
+const { normalizeChatFileLink } = await import('../components/chat/utils/chatFiles.ts')
 const { useChatRuntime } = await import('../components/chat/hooks/useChatRuntime.ts')
 const { getAssistantMessageItems } = await import('../components/chat/utils/assistantMessage.ts')
 const { ProcessSummary } = await import('../components/chat/cards/ProcessSummary.tsx')
@@ -62,6 +63,30 @@ const snapshot = [
   { id: 'a2', role: 'assistant', content: '北京晴天' },
 ]
 const placeholder = () => ({ id: 'local', role: 'ai', content: '', startedAt: 1000 })
+
+test('模型改写的文件链接会恢复为站内下载地址', () => {
+  const fileId = 'd44d88798fee4fc097b365a6421007cb'
+  const tools = [{
+    toolCall: { id: 'file-1', name: 'write_file', args: {} },
+    toolOutput: [{
+      tool_call_id: 'file-1',
+      content: JSON.stringify({
+        file_id: fileId,
+        name: '李白古诗选集.md',
+        download_url: `/api/files/${fileId}/download`,
+      }),
+    }],
+  }]
+
+  assert.equal(
+    normalizeChatFileLink(`${fileId}/download`, tools),
+    `/api/files/${fileId}/download`,
+  )
+  assert.equal(
+    normalizeChatFileLink(`http://localhost:8081/${fileId}/download`, tools),
+    `/api/files/${fileId}/download`,
+  )
+})
 
 test('本机连接信息常驻，配对码独立展示，过期后只能重新生成', () => {
   const render = props => renderToStaticMarkup(React.createElement(DeviceConnectionPanel, { remaining: 0, onCollapse() {}, ...props }))
@@ -228,6 +253,7 @@ function createResumeHarness() {
     setStatus: (value) => { state.status = value },
     requestJson: async () => ({ messages: [] }),
     loadHistorySessions: async () => {},
+    upsertHistorySession: () => {},
     registerRetryAction: (_, action) => { state.retry = action },
     applyAssistantError: (_, error) => {
       deps.updateAssistantMessage((current) => ({ ...current, error: error.chatError }))
@@ -545,6 +571,18 @@ test('结束快照保留流式过程和浏览器耗时', () => {
   assert.equal(completed.duration, 300)
   assert.equal(completed.reasoningBlocks[0].duration, 50)
   assert.equal(completed.toolData[0].duration, 100)
+})
+
+test('历史工具结果在没有前置调用消息时仍保留工具名称', () => {
+  const messages = toHistoryMessages([
+    { id: 'u1', type: 'human', content: '生成文件' },
+    {
+      id: 't1', type: 'tool', name: 'write_file', tool_call_id: 'call-1',
+      content: JSON.stringify({ file_id: 'f1', name: '报告.md' }),
+    },
+  ])
+
+  assert.equal(messages[1].toolData[0].toolCall.name, 'write_file')
 })
 
 test('历史结构化思考能恢复，且不混入回答正文', () => {

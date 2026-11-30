@@ -8,7 +8,7 @@ import { getAssistantMessageItems } from '../utils/assistantMessage'
 import { ErrorCard } from './ErrorCard'
 import { ProcessSummary } from './ProcessSummary'
 import { buildAuthorizationHeaders, getStoredAuthToken } from '../utils/auth'
-import { downloadChatFile, isChatFileLink } from '../utils/chatFiles'
+import { downloadChatFile, normalizeChatFileLink } from '../utils/chatFiles'
 
 /**
  * 为已鉴权的文件下载路径生成包含格式图标和原始文件名的 Markdown 链接。
@@ -19,12 +19,14 @@ import { downloadChatFile, isChatFileLink } from '../utils/chatFiles'
 function file_link_renderer(tools?: ToolData[]) {
   const filenames = new Map<string, string>()
   for (const tool of tools ?? []) {
-    if (!['write_file', 'write_chat_file', 'export_file'].includes(tool.toolCall.name)) continue
     for (const output of tool.toolOutput ?? []) {
       try {
         const file = JSON.parse(output.content)
-        if (typeof file?.download_url === 'string' && isChatFileLink(file.download_url) && typeof file.name === 'string' && file.name) {
-          filenames.set(file.download_url, file.name)
+        const path = typeof file?.download_url === 'string'
+          ? normalizeChatFileLink(file.download_url, tools)
+          : null
+        if (path && typeof file.name === 'string' && file.name) {
+          filenames.set(path, file.name)
         }
       } catch {
         // 工具失败时返回说明文字。
@@ -34,13 +36,14 @@ function file_link_renderer(tools?: ToolData[]) {
   const renderer = new Renderer()
   renderer.link = function (token) {
     const { href, tokens, text } = token
-    if (!isChatFileLink(href)) return Renderer.prototype.link.call(this, token)
-    const filename = filenames.get(href)
+    const normalizedHref = normalizeChatFileLink(href, tools)
+    if (!normalizedHref) return Renderer.prototype.link.call(this, token)
+    const filename = filenames.get(normalizedHref)
     const format = (filename ?? text).trim().match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() ?? 'FILE'
     const label = filename
       ? filename.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
       : this.parser.parseInline(tokens)
-    return `<a class="${styles.fileDownload}" href="${href}"><span class="${file_icon.icon}" data-file-format="${format}" aria-hidden="true"></span><span>${label}</span></a>`
+    return `<a class="${styles.fileDownload}" href="${normalizedHref}"><span class="${file_icon.icon}" data-file-format="${format}" aria-hidden="true"></span><span>${label}</span></a>`
   }
   return renderer
 }
@@ -67,10 +70,11 @@ export const MarkdownMessage = memo(function MarkdownMessage({
         onClick={(event) => {
           if (!(event.target instanceof Element)) return
           const path = event.target.closest('a')?.getAttribute('href')
-          if (!path || !isChatFileLink(path)) return
+          const normalizedPath = path ? normalizeChatFileLink(path, tools) : null
+          if (!normalizedPath) return
           event.preventDefault()
           setDownloadError('')
-          void downloadChatFile(path, buildAuthorizationHeaders(getStoredAuthToken()))
+          void downloadChatFile(normalizedPath, buildAuthorizationHeaders(getStoredAuthToken()))
             .catch((error: Error) => setDownloadError(error.message))
         }}
       />

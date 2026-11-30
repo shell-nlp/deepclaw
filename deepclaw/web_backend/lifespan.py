@@ -76,6 +76,22 @@ def validate_runtime_settings() -> None:
                 + "、".join(missing_minio)
                 + "。"
             )
+    if settings.OBJECT_STORAGE_PROVIDER == "rustfs":
+        missing_rustfs = [
+            name
+            for name, value in (
+                ("RUSTFS_ENDPOINT_URL", settings.RUSTFS_ENDPOINT_URL),
+                ("RUSTFS_ACCESS_KEY", settings.RUSTFS_ACCESS_KEY),
+                ("RUSTFS_SECRET_KEY", settings.RUSTFS_SECRET_KEY),
+            )
+            if not value
+        ]
+        if missing_rustfs:
+            problems.append(
+                "OBJECT_STORAGE_PROVIDER=rustfs 时必须配置 "
+                + "、".join(missing_rustfs)
+                + "。"
+            )
 
     # RBAC 策略必须在服务可用前加载成功，策略损坏时直接失败而不是静默放行或拒绝。
     try:

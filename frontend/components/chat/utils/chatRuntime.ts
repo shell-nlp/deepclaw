@@ -400,22 +400,24 @@ export function toHistoryMessages(
 
     const toolCallId = message.tool_call_id ?? message.toolCallId
     if (role !== 'tool' || typeof toolCallId !== 'string') return
-    const assistant = toolOwnerMessages.get(toolCallId) || activeAssistant
+    let assistant = toolOwnerMessages.get(toolCallId) || activeAssistant
     if (!assistant) {
-      const newAssistant = createHistoryAssistantMessage(
+      assistant = createHistoryAssistantMessage(
         `${messageId}_assistant`,
         createdAt
       )
-      historyMessages.push(newAssistant)
-      toolOwnerMessages.set(toolCallId, newAssistant)
-      activeAssistant = newAssistant
-      return
+      historyMessages.push(assistant)
+      toolOwnerMessages.set(toolCallId, assistant)
+      activeAssistant = assistant
     }
+    const toolName = typeof message.name === 'string' && message.name.trim()
+      ? message.name.trim()
+      : 'tool'
     const toolOutput = { tool_call_id: toolCallId, content: stringifyToolContent(message.content) }
     const tool = assistant.toolData?.find((item) => item.toolCall.id === toolCallId)
     if (!tool) {
       const newTool = {
-        toolCall: { id: toolCallId, name: 'tool', args: {} },
+        toolCall: { id: toolCallId, name: toolName, args: {} },
         toolOutput: [toolOutput],
       }
       assistant.toolData?.push(newTool)

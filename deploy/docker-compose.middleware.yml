@@ -1,0 +1,82 @@
+name: deepclaw
+
+services:
+  postgres:
+    profiles: [postgres]
+    image: ${POSTGRES_IMAGE:-deepclaw-postgresql-hybrid:pg16}
+    build: ./deploy/postgresql
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-Talkweb2026}
+      POSTGRES_DB: ${POSTGRES_DB:-deepclaw}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deploy/postgresql/initdb:/docker-entrypoint-initdb.d:ro
+    networks:
+      - application
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  rustfs:
+    image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?请填写 RustFS 管理账号}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?请填写 RustFS 管理密码}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_PREFIX: /rustfs/console
+    volumes:
+      - rustfs-data:/data
+    networks:
+      - application
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:9000/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  gateway:
+    image: ${GATEWAY_IMAGE:-openresty/openresty:1.27.1.2-13-alpine-apk@sha256:03fa8a3059eccfd7bb10f6b11f12927c31675bf66114877f63893562b1aced73}
+    profiles: [gateway]
+    restart: unless-stopped
+    ports:
+      - "${GATEWAY_BIND_HOST:-127.0.0.1}:${GATEWAY_HTTP_PORT:-80}:80"
+      - "${GATEWAY_BIND_HOST:-127.0.0.1}:${GATEWAY_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/openresty:/etc/openresty/gateway:ro
+      - type: bind
+        source: ${GATEWAY_CERT_DIR:-./deploy/environments/pro/certs}
+        target: /etc/openresty/certs
+        read_only: true
+        bind:
+          create_host_path: false
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        cp /etc/openresty/gateway/deepclaw.conf /etc/nginx/conf.d/default.conf
+        exec openresty -g 'daemon off;'
+    networks:
+      - application
+    healthcheck:
+      test: ["CMD", "wget", "--no-check-certificate", "-q", "-O", "/dev/null", "https://127.0.0.1/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+networks:
+  application:
+    name: deepclaw
+    external: true
+
+volumes:
+  rustfs-data:
+  postgres-data:
+    external: true
+    name: ${POSTGRES_DATA_VOLUME:-deepclaw-local-postgres-data}

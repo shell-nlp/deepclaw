@@ -74,3 +74,31 @@ def test_business_middleware_keeps_successful_tool_result() -> None:
     )
 
     assert result is expected
+
+
+def test_business_middleware_requires_generated_file_links() -> None:
+    """验证生成文件后必须在最终回答中展示下载链接。
+
+    Args:
+        无。
+    """
+    from langchain_core.messages import SystemMessage
+    from deepclaw.middleware.common import BusinessMiddleware
+
+    class FakePromptRequest:
+        """仅提供系统消息的模型请求替身。"""
+
+        def __init__(self) -> None:
+            """初始化基础系统消息。
+
+            Args:
+                无。
+            """
+            self.system_message = SystemMessage(content="基础提示词")
+
+    message = BusinessMiddleware()._override_system_message(FakePromptRequest())
+    content = "\n".join(str(block) for block in message.content_blocks)
+    assert "最终回答正文必须展示全部生成文件" in content
+    assert "[返回的 name](返回的 download_url)" in content
+    assert "不得只提供 file_id" in content
+    assert "保留完整的 `/api/files/` 前缀" in content

@@ -1,4 +1,4 @@
-"""对象存储抽象与本地/MinIO 配置测试。"""
+"""对象存储抽象与本地、MinIO、RustFS 配置测试。"""
 
 from types import SimpleNamespace
 
@@ -10,6 +10,7 @@ from deepclaw.common.object_storage import (
     create_object_storage,
 )
 from deepclaw.common.object_storage.minio import MinioObjectStorage
+from deepclaw.common.object_storage.rustfs import RustfsObjectStorage
 
 
 def test_local_object_storage_uses_bucket_and_file_path(tmp_path):
@@ -51,7 +52,7 @@ def test_local_object_storage_lists_prefixed_objects(tmp_path):
 
 
 def test_create_object_storage_defaults_to_local(tmp_path):
-    """未显式选择 MinIO 时使用本地对象存储。"""
+    """未显式选择远端对象存储时使用本地实现。"""
     storage = create_object_storage(
         SimpleNamespace(
             OBJECT_STORAGE_PROVIDER="local",
@@ -75,12 +76,69 @@ def test_create_object_storage_requires_complete_minio_config():
         )
 
 
+def test_create_object_storage_selects_rustfs(monkeypatch):
+    """RustFS 使用独立配置创建 S3 兼容实现。"""
+    calls = {}
+
+    class FakeRustfsStorage:
+        """记录 RustFS 构造参数的测试替身。"""
+
+        def __init__(self, *, endpoint_url, access_key, secret_key):
+            """保存传入的 RustFS 连接参数。
+
+            Args:
+                endpoint_url: RustFS S3 服务地址。
+                access_key: 访问密钥。
+                secret_key: 私密密钥。
+            """
+            calls.update(
+                endpoint_url=endpoint_url,
+                access_key=access_key,
+                secret_key=secret_key,
+            )
+
+    monkeypatch.setattr(
+        "deepclaw.common.object_storage.rustfs.RustfsObjectStorage",
+        FakeRustfsStorage,
+    )
+    storage = create_object_storage(
+        SimpleNamespace(
+            OBJECT_STORAGE_PROVIDER="rustfs",
+            RUSTFS_ENDPOINT_URL="http://rustfs:9000",
+            RUSTFS_ACCESS_KEY="access",
+            RUSTFS_SECRET_KEY="secret",
+            RUSTFS_SERVICE_ADDRESSES="",
+        )
+    )
+    assert isinstance(storage, FakeRustfsStorage)
+    assert calls == {
+        "endpoint_url": "http://rustfs:9000",
+        "access_key": "access",
+        "secret_key": "secret",
+    }
+
+
+def test_create_object_storage_requires_complete_rustfs_config():
+    """启用 RustFS 时缺少连接参数应立即失败。"""
+    with pytest.raises(ValueError, match="RUSTFS_ENDPOINT_URL"):
+        create_object_storage(
+            SimpleNamespace(
+                OBJECT_STORAGE_PROVIDER="rustfs",
+                RUSTFS_ENDPOINT_URL="",
+                RUSTFS_ACCESS_KEY="",
+                RUSTFS_SECRET_KEY="",
+                RUSTFS_SERVICE_ADDRESSES="",
+            )
+        )
+
+
 def test_object_storage_implementations_inherit_base():
-    """本地和 MinIO 实现都显式继承统一抽象。"""
+    """本地、MinIO 和 RustFS 实现都显式继承统一抽象。"""
     from deepclaw.common.object_storage.base import ObjectStorage
 
     assert issubclass(LocalObjectStorage, ObjectStorage)
     assert issubclass(MinioObjectStorage, ObjectStorage)
+    assert issubclass(RustfsObjectStorage, ObjectStorage)
 
 
 def test_object_storage_reader_loads_file_name_and_bytes(tmp_path):

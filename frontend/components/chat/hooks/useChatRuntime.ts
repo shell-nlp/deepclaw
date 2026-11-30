@@ -45,6 +45,7 @@ import {
 import type {
   AgentSummary,
   ChannelManagementPage,
+  ChatHistorySession,
   ChatStatus,
   InterruptData,
   KnowledgeBase,
@@ -54,6 +55,21 @@ import type {
   ThreadRunListResponse,
   ViewMode,
 } from '../utils/types'
+
+/**
+ * 从 AG-UI 工具事件中读取工具名称。
+ *
+ * Args:
+ *   event: 当前工具事件。
+ *   fallback: 事件未携带名称时使用的占位值。
+ */
+function getToolCallName(event: AgUiEvent, fallback = 'tool') {
+  for (const key of ['toolCallName', 'toolName', 'name'] as const) {
+    const value = event[key]
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return fallback
+}
 
 type UseChatRuntimeDeps = {
   messages: Message[]
@@ -138,6 +154,7 @@ type UseChatRuntimeDeps = {
   setManagementError: (value: string) => void
   textareaRef: MutableRefObject<HTMLTextAreaElement | null>
   loadHistorySessions: () => Promise<void>
+  upsertHistorySession: (session: ChatHistorySession) => void
 }
 
 export function useChatRuntime(deps: UseChatRuntimeDeps) {
@@ -214,6 +231,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     setManagementError,
     textareaRef,
     loadHistorySessions,
+    upsertHistorySession,
   } = deps
 
   const finishReasoningBlock = useCallback(() => {
@@ -414,7 +432,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
 
       if (eventType === 'TOOL_CALL_START') {
         const toolCallId = String(event.toolCallId || '')
-        const toolName = String(event.toolCallName || 'tool')
+        const toolName = getToolCallName(event)
         if (!toolCallId) return null
         if (lastAssistantStreamEventRef.current === 'reasoning') {
           finishReasoningBlock()
@@ -514,7 +532,11 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
             }
           } else {
             tools.push({
-              toolCall: { id: toolCallId, name: 'tool', args: {} },
+              toolCall: {
+                id: toolCallId,
+                name: getToolCallName(event),
+                args: {},
+              },
               duration: toolDuration,
               toolOutput: [normalizedOutput],
             })
@@ -889,6 +911,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
       runtime.processing = true
       runtime.status = 'connecting'
       setThreadRunning(threadId, true)
+      void loadHistorySessions()
 
       if (!isCurrentStream(threadId, generation)) {
         return { interrupted: false, completed: false, stale: true }
@@ -902,6 +925,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
       getThreadRuntime,
       handleUnauthorizedResponse,
       isCurrentStream,
+      loadHistorySessions,
       setThreadRunning,
       subscribeAgUiEvents,
       withAuthHeaders,
@@ -1177,6 +1201,12 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     setStatus('connecting')
     setToolCallDurations({})
     setThreadRunning(threadId, true)
+    upsertHistorySession({
+      session_id: threadId,
+      agent_id: selectedAgentId,
+      updated_at: new Date().toISOString(),
+      title: query.slice(0, 240),
+    })
     runtime.processing = true
     runtime.status = 'connecting'
     runtime.basePath = aguiApiPath

@@ -201,7 +201,7 @@
   Elasticsearch、向量数据库抽象、混合检索（BM25 + 向量 + RRF）、PDF 切分等通用算法实现。
 
 - `deepclaw/common/object_storage/`
-  对象存储抽象与实现。`ObjectStorage` 是 ABC 端口，统一提供写入、读取、删除和前缀列举能力；`LocalObjectStorage` 用 `root/bucket_name/file_path` 模拟对象存储，`MinioObjectStorage` 使用 S3 兼容协议；`ObjectStoragePDFReader` 把对象存储适配给 PDF/Docling 解析器。知识库上传和图表资源都默认走本地实现，配置 `OBJECT_STORAGE_PROVIDER=minio` 后统一切换远端。
+  对象存储抽象与实现。`ObjectStorage` 是 ABC 端口，统一提供写入、读取、删除和前缀列举能力；`LocalObjectStorage` 用 `root/bucket_name/file_path` 模拟对象存储，`MinioObjectStorage` 与 `RustfsObjectStorage` 使用 S3 兼容协议；`ObjectStoragePDFReader` 把对象存储适配给 PDF/Docling 解析器。知识库上传和图表资源都默认走本地实现，配置 `OBJECT_STORAGE_PROVIDER=minio` 或 `OBJECT_STORAGE_PROVIDER=rustfs` 后统一切换远端。标准 Compose 部署使用 `deploy/docker-compose.app.yml`、`deploy/docker-compose.middleware.yml` 和 `deploy.sh`，Docker 网络统一为 `deepclaw`。
 
 - `deepclaw/common/docling_parser.py`
   Docling 统一文档解析适配器。按文件后缀选择 Docling 或回退解析器，将 PDF、DOCX、PPTX、XLSX、HTML、Markdown、TXT 转换为现有知识库兼容的 LangChain Document 切片，并保留标题路径、页码和 Docling 元数据。
@@ -342,6 +342,10 @@ uv venv .tmpvenv && uv pip install --python .tmpvenv/Scripts/python.exe .
 - `MINIO_ACCESS_KEY`
 - `MINIO_SECRET_KEY`
 - `MINIO_SERVICE_ADDRESSES`
+- `RUSTFS_ENDPOINT_URL`
+- `RUSTFS_ACCESS_KEY`
+- `RUSTFS_SECRET_KEY`
+- `RUSTFS_SERVICE_ADDRESSES`
 - `KNOWLEDGE_UPLOAD_WORKERS`
 - `RAG_TOP_K`
 - `TAVILY_API_KEY`

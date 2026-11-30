@@ -62,20 +62,38 @@ export function useHistorySessions({
     setHistoryError('')
     try {
       const response = await requestJson<ThreadListResponse>(AGUI_THREADS_API_PATH)
-      setHistorySessions(
-        response.items.map((thread) => ({
-          session_id: thread.threadId,
-          agent_id: thread.agentId,
-          updated_at: new Date(thread.updatedAt * 1000).toISOString(),
-          title: thread.title,
-        }))
-      )
+      const serverSessions = response.items.map((thread) => ({
+        session_id: thread.threadId,
+        agent_id: thread.agentId,
+        updated_at: new Date(thread.updatedAt * 1000).toISOString(),
+        title: thread.title,
+      }))
+      setHistorySessions((previous) => [
+        ...serverSessions,
+        ...previous.filter((session) =>
+          runningThreadIds.includes(session.session_id) &&
+          !serverSessions.some((item) => item.session_id === session.session_id)
+        ),
+      ])
     } catch (error) {
       setHistoryError(error instanceof Error ? error.message : '获取聊天历史失败。')
     } finally {
       setHistoryLoading(false)
     }
-  }, [requestJson])
+  }, [requestJson, runningThreadIds])
+
+  /**
+   * 将刚开始运行的会话立即插入最近会话列表。
+   *
+   * Args:
+   *   session: 待插入或覆盖的会话。
+   */
+  const upsertHistorySession = useCallback((session: ChatHistorySession) => {
+    setHistorySessions((sessions) => [
+      session,
+      ...sessions.filter((item) => item.session_id !== session.session_id),
+    ])
+  }, [])
 
   const openHistorySession = useCallback(
     async (targetSessionId: string) => {
@@ -151,6 +169,7 @@ export function useHistorySessions({
   return {
     historySessions,
     setHistorySessions,
+    upsertHistorySession,
     historyExpanded,
     setHistoryExpanded,
     historyLoading,

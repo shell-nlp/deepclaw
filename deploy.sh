@@ -3,49 +3,43 @@ set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 default_image_repository=deepclaw
-compose_files=(-f "$repo_dir/docker-compose.production.yml")
+compose_files=(--project-directory "$repo_dir"
+  -f "$repo_dir/deploy/docker-compose.app.yml"
+  -f "$repo_dir/deploy/docker-compose.middleware.yml")
 
-# 显示部署和运维命令。
 usage() {
   cat <<'EOF'
 用法
-  bash deploy.sh build TAG [IMAGE_REPOSITORY]   在本地构建后端镜像
+  bash deploy.sh build TAG [IMAGE_REPOSITORY]   构建后端镜像
   bash deploy.sh publish TAG IMAGE_REPOSITORY   构建并推送后端镜像
-  bash deploy.sh dev deploy [TAG]               构建并启动开发服务，默认版本为 dev
-  bash deploy.sh dev ps|logs|restart|down       管理开发服务
-  bash deploy.sh save [TAG] [IMAGE_REPOSITORY]  打包本地镜像、环境配置和部署脚本，默认版本为 dev
-  bash deploy.sh dev save [TAG]                导出开发镜像，默认版本为 dev
-  bash deploy.sh pro deploy TAG                 按版本拉取镜像、迁移数据库并启动
-  bash deploy.sh pro deploy                     使用发布配置中已有的镜像摘要发布
-  bash deploy.sh pro deploy                     在解压目录使用部署包中的镜像发布
-  bash deploy.sh pro deploy-local TAG [IMAGE_REPOSITORY]  使用已导入的本地镜像发布
-  bash deploy.sh pro ps                         查看服务状态
-  bash deploy.sh pro logs [参数]                查看日志，默认最近 200 行
-  bash deploy.sh pro db-check                   核对运行中的后端与数据库版本
-  bash deploy.sh pro restart                    重启现有容器并等待健康检查
-  bash deploy.sh pro down                       停止并移除应用容器
+  bash deploy.sh dev deploy [app|backend] [TAG]  部署应用，省略 TAG 自动构建
+  bash deploy.sh dev deploy [middleware|rustfs|postgres|gateway]  部署基础服务
+  bash deploy.sh dev restart [backend|rustfs|postgres|gateway]
+  bash deploy.sh dev ps|logs|down
+  bash deploy.sh save [app|middleware|rustfs|postgres|gateway] TAG [IMAGE_REPOSITORY]
+  bash deploy.sh dev save [app|middleware|rustfs|postgres|gateway] TAG [IMAGE_REPOSITORY]
+  bash deploy.sh ENV deploy [app|middleware|rustfs|postgres|gateway] [TAG]
+  bash deploy.sh ENV deploy-local [app|backend] TAG [IMAGE_REPOSITORY]
+  bash deploy.sh ENV ps|logs|db-check|restart|down
 
 IMAGE_REPOSITORY 示例为 registry.example.com/deepclaw。
-build 省略 IMAGE_REPOSITORY 时使用 deepclaw 作为镜像名前缀。
-配置位于 deploy/environments/{dev,test,pro}，test 与 pro 支持同一组子命令。
+app 表示后端应用，前端静态资源随后端镜像发布。
+save 省略范围时打包后端、RustFS、PostgreSQL 和 OpenResty。
+部署包可直接在离线主机执行 bash deploy.sh ENV deploy。
 EOF
 }
 
-# 校验发布标签。参数为后端共用的版本标签。
 require_tag() {
-  if [[ ! "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ || "${1,,}" == latest ]]; then
+  if [[ -z "${1:-}" || ! "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ || "${1,,}" == latest ]]; then
     echo "请指定明确的发布版本，例如 1.0.0。" >&2
     exit 2
   fi
 }
 
-# 使用当前环境的 Compose 配置。参数会传给 Docker Compose。
 compose() {
   docker compose --env-file "$release_file" "${compose_files[@]}" "$@"
 }
 
-# 获取同一主机上的部署锁，由当前脚本进程持有。
-# Args: 无。
 acquire_deploy_lock() {
   local lock_file="${XDG_RUNTIME_DIR:-/tmp}/deepclaw-release.lock"
   exec 9>"$lock_file"
@@ -55,69 +49,108 @@ acquire_deploy_lock() {
   fi
 }
 
-# 准备镜像、迁移数据库并等待后端通过健康检查。
-# Args:
-#   $1: 可选。--local 使用本地镜像，归档路径用于离线导入，省略时拉取固定摘要的镜像。
-deploy_release() {
-  local image_source="${1:-}"
-  local images image running
-  local -a release_images running_services
-
-  acquire_deploy_lock
-  images="$(compose config --images backend)"
-  mapfile -t release_images <<< "$images"
-  if [[ ${#release_images[@]} -ne 1 || -z "${release_images[0]}" ]]; then
-    echo "生产配置须指定一份后端镜像。" >&2
-    return 2
+ensure_application_network() {
+  if ! docker network inspect deepclaw >/dev/null 2>&1; then
+    docker network create deepclaw >/dev/null
   fi
+}
 
-  if [[ -n "$image_source" ]]; then
-    if [[ "$image_source" != --local ]]; then
-      docker image load < "$image_source"
-    fi
-    docker image inspect "${release_images[@]}" >/dev/null
+ensure_postgres_volume() {
+  local volume="${POSTGRES_DATA_VOLUME:-}"
+  if [[ -z "$volume" ]]; then
+    volume="$(sed -n 's/^POSTGRES_DATA_VOLUME=//p' "$release_file" | tail -n1)"
+  fi
+  volume="${volume:-deepclaw-local-postgres-data}"
+  if ! docker volume inspect "$volume" >/dev/null 2>&1; then
+    docker volume create "$volume" >/dev/null
+  fi
+}
+
+prepare_image() {
+  local image="$1"
+  if ! docker image inspect "$image" >/dev/null 2>&1; then
+    docker pull "$image"
+  fi
+}
+
+postgres_compose_args() {
+  printf '%s\n' -p "${COMPOSE_PROJECT_NAME:-deepclaw-$environment}-db" --profile postgres
+}
+
+deploy_rustfs() {
+  local source="$1" image
+  image="$(compose config --images rustfs)"
+  if [[ "$source" == local ]]; then
+    docker image inspect "$image" >/dev/null
   else
-    for image in "${release_images[@]}"; do
-      if [[ ! "$image" =~ @sha256:[0-9a-f]{64}$ ]]; then
-        echo "后端镜像须引用固定的 sha256 摘要。" >&2
-        return 2
-      fi
-    done
-    compose pull backend
+    prepare_image "$image"
   fi
+  ensure_application_network
+  compose up -d --pull never --no-build --wait --wait-timeout 180 rustfs
+}
 
-  running="$(compose ps --status running --services backend)"
-  if [[ -n "$running" ]]; then
-    compose stop backend
-  fi
-
-  if ! compose run --rm --no-deps --pull never migrate; then
-    if [[ -n "$running" ]]; then
-      mapfile -t running_services <<< "$running"
-      compose start "${running_services[@]}" || true
+deploy_postgres() {
+  local source="$1" image
+  mapfile -t postgres_args < <(postgres_compose_args)
+  image="$(compose "${postgres_args[@]}" config --images postgres)"
+  if ! docker image inspect "$image" >/dev/null 2>&1; then
+    if [[ "$source" == local ]]; then
+      echo "本地缺少 PostgreSQL 镜像 $image。" >&2
+      return 1
     fi
-    echo "数据库迁移失败，已停止本次发布。请检查迁移日志和原服务状态。" >&2
-    return 1
+    compose "${postgres_args[@]}" build postgres
   fi
-
-  if ! compose up -d --pull never --no-build --wait --wait-timeout 180 backend; then
-    echo "迁移已提交，应用未通过健康检查。请检查日志并按发布文档处理回退。" >&2
-    return 1
-  fi
-
-  echo "后端已通过健康检查。"
+  ensure_application_network
+  ensure_postgres_volume
+  compose "${postgres_args[@]}" up -d --pull never --no-build --wait --wait-timeout 180 postgres
 }
 
-# 设置后端镜像标签。参数为版本与镜像名前缀。
-set_image_tags() {
-  local version="$1" image_repository="${2%/}"
-  require_tag "$version"
-  [[ -n "$image_repository" ]] || { usage >&2; exit 2; }
-  backend_tag="$image_repository/backend:$version"
+require_backend() {
+  local container health
+  container="$(compose ps --status running -q backend)"
+  health=""
+  if [[ -n "$container" ]]; then
+    health="$(docker inspect --format '{{.State.Health.Status}}' "$container")"
+  fi
+  if [[ "$health" != healthy ]]; then
+    echo "当前环境的后端未就绪，请先部署 app 或 backend。" >&2
+    return 1
+  fi
 }
 
-# 构建已设置标签的后端镜像。静态前端必须已经导出到 frontend/out。
-build_images() {
+require_rustfs() {
+  local container
+  container="$(compose ps --status running -q rustfs)"
+  if [[ -z "$container" ]] || [[ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" != healthy ]]; then
+    echo "当前环境的 RustFS 未就绪，请先部署 rustfs 或 middleware。" >&2
+    return 1
+  fi
+}
+
+deploy_gateway() {
+  local source="$1" image
+  require_backend
+  image="$(compose --profile gateway config --images gateway)"
+  if [[ "$source" == local ]]; then
+    docker image inspect "$image" >/dev/null
+  else
+    prepare_image "$image"
+  fi
+  ensure_application_network
+  compose --profile gateway up -d --pull never --no-build --wait --wait-timeout 90 gateway
+}
+
+deploy_middleware() {
+  local source="$1"
+  ensure_application_network
+  ensure_postgres_volume
+  deploy_rustfs "$source"
+  deploy_postgres "$source"
+  require_backend
+  deploy_gateway "$source"
+}
+
+build_backend_image() {
   if [[ ! -f "$repo_dir/frontend/out/index.html" ]]; then
     echo "请先在 frontend 目录执行 pnpm build，生成 frontend/out。" >&2
     exit 2
@@ -125,15 +158,136 @@ build_images() {
   docker build -t "$backend_tag" "$repo_dir"
 }
 
-# 将版本镜像解析为不可变摘要。参数为带标签的完整镜像引用。
+set_image_tag() {
+  local version="$1" repository="${2:-$default_image_repository}"
+  require_tag "$version"
+  backend_tag="${repository%/}/backend:$version"
+}
+
 pin_image() {
   local image="$1" digest
-  digest="$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')" || return
+  digest="$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')"
   if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
     echo "无法解析镜像摘要 $image" >&2
     return 1
   fi
   printf '%s@%s\n' "${image%:*}" "$digest"
+}
+
+deploy_release() {
+  local scope="$1" source="$2" image
+  image="$(compose config --images backend)"
+  if [[ "$source" == local ]]; then
+    docker image inspect "$image" >/dev/null
+  else
+    [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]] || { echo "发布镜像必须使用 sha256 摘要。" >&2; exit 2; }
+    compose pull backend
+  fi
+  if [[ "$scope" == all ]]; then
+    deploy_rustfs online
+    deploy_postgres online
+  else
+    require_rustfs
+  fi
+  if ! compose run --rm --no-deps --pull never migrate; then
+    echo "数据库迁移失败，发布已停止。" >&2
+    exit 1
+  fi
+  compose up -d --pull never --no-build --no-deps --wait --wait-timeout 180 backend
+  if [[ "$scope" == all ]]; then
+    require_backend
+    deploy_gateway online
+  fi
+}
+
+package_scope_from_manifest() {
+  local -n images_ref="$1"
+  if [[ -n "${images_ref[backend]:-}" ]]; then
+    if [[ -n "${images_ref[rustfs]:-}" && -n "${images_ref[postgres]:-}" && -n "${images_ref[openresty]:-}" ]]; then
+      printf '%s\n' all
+    else
+      printf '%s\n' app
+    fi
+    return
+  fi
+  if [[ -n "${images_ref[rustfs]:-}" && -n "${images_ref[postgres]:-}" && -n "${images_ref[openresty]:-}" ]]; then
+    printf '%s\n' middleware
+  elif [[ -n "${images_ref[rustfs]:-}" ]]; then
+    printf '%s\n' rustfs
+  elif [[ -n "${images_ref[postgres]:-}" ]]; then
+    printf '%s\n' postgres
+  elif [[ -n "${images_ref[openresty]:-}" ]]; then
+    printf '%s\n' gateway
+  else
+    printf '%s\n' unknown
+  fi
+}
+
+env_from_scope() {
+  case "$1" in
+    backend|app) echo backend ;;
+    gateway) echo openresty ;;
+    *) echo "$1" ;;
+  esac
+}
+
+save_package() {
+  local scope="$1" version="$2" repository="${3:-$default_image_repository}" name image tag
+  require_tag "$version"
+  release_file="$repo_dir/deploy/environments/dev/config.env"
+  name="deepclaw-$version"
+  [[ "$scope" == all ]] || name="deepclaw-$scope-$version"
+  packaged_images=()
+  if [[ "$scope" == all || "$scope" == app ]]; then
+    set_image_tag "$version" "$repository"
+    docker image inspect "$backend_tag" >/dev/null
+    packaged_images+=("$backend_tag")
+  fi
+  if [[ "$scope" == all || "$scope" == middleware || "$scope" == rustfs ]]; then
+    image="$(compose config --images rustfs)"
+    prepare_image "$image"
+    tag="$default_image_repository/rustfs:$version"
+    docker image tag "$image" "$tag"
+    packaged_images+=("$tag")
+  fi
+  if [[ "$scope" == all || "$scope" == middleware || "$scope" == postgres ]]; then
+    image="$(compose --profile postgres config --images postgres)"
+    docker image inspect "$image" >/dev/null 2>&1 || compose --profile postgres build postgres
+    tag="$default_image_repository/postgres:$version"
+    docker image tag "$image" "$tag"
+    packaged_images+=("$tag")
+  fi
+  if [[ "$scope" == all || "$scope" == middleware || "$scope" == gateway ]]; then
+    image="$(compose --profile gateway config --images gateway)"
+    prepare_image "$image"
+    tag="$default_image_repository/openresty:$version"
+    docker image tag "$image" "$tag"
+    packaged_images+=("$tag")
+  fi
+  mkdir -p "$repo_dir/images"
+  staging="$(mktemp -d "$repo_dir/images/.export.XXXXXXXX")"
+  trap 'rm -rf -- "$staging"' EXIT
+  package="$staging/$name"
+  mkdir -p "$package/deploy/environments" "$package/docs"
+  cp "$repo_dir/deploy.sh" "$package/"
+  cp "$repo_dir/deploy/docker-compose.app.yml" "$repo_dir/deploy/docker-compose.middleware.yml" "$package/deploy/"
+  cp -R "$repo_dir/deploy/postgresql" "$package/deploy/"
+  mkdir -p "$package/deploy/openresty"
+  cp "$repo_dir/deploy/openresty/deepclaw.conf" "$package/deploy/openresty/"
+  cp "$repo_dir/docs/生产发布与数据库迁移.md" "$package/docs/"
+  for target_env in dev test pro; do
+    source_dir="$repo_dir/deploy/environments/$target_env"
+    target_dir="$package/deploy/environments/$target_env"
+    mkdir -p "$target_dir"
+    cp "$source_dir/config.env" "$source_dir/backend.env" "$target_dir/"
+    [[ ! -f "$source_dir/docker-compose.override.yml" ]] || cp "$source_dir/docker-compose.override.yml" "$target_dir/"
+    [[ ! -d "$source_dir/certs" ]] || cp -R "$source_dir/certs" "$target_dir/"
+  done
+  printf '%s\n' "${packaged_images[@]}" > "$package/release-images.txt"
+  docker image save "${packaged_images[@]}" > "$package/images.tar"
+  tar -cf "$staging/package.tar" -C "$staging" "$name"
+  mv -f "$staging/package.tar" "$repo_dir/images/$name.tar"
+  echo "部署包已导出至 $repo_dir/images/$name.tar"
 }
 
 if [[ "${1:-}" == dev && "${2:-}" == save ]]; then
@@ -147,49 +301,21 @@ case "$environment" in
     exit 0
     ;;
   build|publish)
-    if [[ $# -ne 3 && ! ( "$1" == build && $# -eq 2 ) ]]; then
-      usage >&2
-      exit 2
-    fi
-    set_image_tags "$2" "${3-$default_image_repository}"
-    build_images
+    if [[ $# -lt 2 || $# -gt 3 ]]; then usage >&2; exit 2; fi
+    set_image_tag "$2" "${3:-$default_image_repository}"
+    build_backend_image
     if [[ "$1" == publish ]]; then
       docker push "$backend_tag"
-      echo "镜像已发布。部署时使用 bash deploy.sh pro deploy $2。"
-    else
-      printf '本地镜像已构建\n  %s\n' "$backend_tag"
     fi
+    echo "$backend_tag"
     exit 0
     ;;
   save)
-    [[ $# -le 3 ]] || { usage >&2; exit 2; }
-    version="${2-dev}"
-    set_image_tags "$version" "${3-$default_image_repository}"
-    docker image inspect "$backend_tag" >/dev/null
-    archive_dir="$repo_dir/images"
-    archive="$archive_dir/deepclaw-$version.tar"
-    mkdir -p "$archive_dir"
-    staging="$(mktemp -d "$archive_dir/.export.XXXXXXXX")"
-    # 删除本次创建的临时 staging 目录，保留最终归档。
-    trap 'rm -rf -- "$staging"' EXIT
-    package="$staging/deepclaw-$version"
-    mkdir -p "$package/deploy/environments" "$package/docs"
-    cp "$repo_dir/deploy.sh" "$repo_dir/docker-compose.production.yml" "$package/"
-    cp "$repo_dir/docs/生产发布与数据库迁移.md" "$package/docs/"
-    for target in dev test pro; do
-      source_dir="$repo_dir/deploy/environments/$target"
-      target_dir="$package/deploy/environments/$target"
-      mkdir -p "$target_dir"
-      cp "$source_dir/config.env" "$source_dir/backend.env" "$target_dir/"
-      if [[ -f "$source_dir/docker-compose.override.yml" ]]; then
-        cp "$source_dir/docker-compose.override.yml" "$target_dir/"
-      fi
-    done
-    printf '%s\n' "$backend_tag" > "$package/release-images.txt"
-    docker image save "$backend_tag" > "$package/images.tar"
-    tar -cf "$staging/package.tar" -C "$staging" "${package##*/}"
-    mv -f -- "$staging/package.tar" "$archive"
-    printf '部署包已导出至 %s\n' "$archive"
+    shift
+    scope=all
+    case "${1:-}" in app|backend|middleware|rustfs|postgres|gateway) scope="$1"; shift ;; esac
+    [[ "$scope" != backend ]] || scope=app
+    save_package "$scope" "${1:-}" "${2:-$default_image_repository}"
     exit 0
     ;;
   dev|test|pro)
@@ -203,107 +329,134 @@ esac
 
 environment_dir="deploy/environments/$environment"
 release_file="$repo_dir/$environment_dir/config.env"
-if [[ "$environment" == dev ]]; then
-  release_file="${DEV_ENV_FILE:-$release_file}"
-else
-  release_file="${RELEASE_ENV_FILE:-$release_file}"
-fi
+[[ "$environment" != dev ]] || release_file="${DEV_ENV_FILE:-$release_file}"
+[[ "$environment" == dev ]] || release_file="${RELEASE_ENV_FILE:-$release_file}"
 export DEFAULT_BACKEND_ENV_FILE="$environment_dir/backend.env"
 export DEFAULT_BACKEND_LOCAL_ENV_FILE="$environment_dir/backend.local.env"
 override="$repo_dir/$environment_dir/docker-compose.override.yml"
-if [[ -f "$override" ]]; then
-  compose_files+=(-f "$override")
-fi
-
-if [[ ! -f "$release_file" ]]; then
-  echo "配置文件不存在 $release_file。" >&2
-  exit 2
-fi
+[[ ! -f "$override" ]] || compose_files+=(-f "$override")
+[[ -f "$release_file" ]] || { echo "配置文件不存在 $release_file。" >&2; exit 2; }
 
 action="${1:-}"
 case "$action" in
   deploy)
-    [[ $# -le 2 ]] || { usage >&2; exit 2; }
-    if [[ $# -eq 1 && -f "$repo_dir/release-images.txt" ]]; then
-      mapfile -t packaged_images < "$repo_dir/release-images.txt"
-      [[ ${#packaged_images[@]} -eq 1 && -f "$repo_dir/images.tar" ]] || {
-        echo "部署包缺少完整的镜像清单或镜像归档。" >&2; exit 2;
-      }
-      export BACKEND_IMAGE="${packaged_images[0]}"
-      if [[ "$environment" != dev ]]; then
-        deploy_release "$repo_dir/images.tar"
-        exit 0
-      fi
-      compose config --quiet
-      docker image load < "$repo_dir/images.tar"
-      compose up -d --no-build --pull never --wait --wait-timeout 180 backend
-      exit 0
-    fi
-    if [[ "$environment" == dev ]]; then
-      set_image_tags "${2-dev}" "$default_image_repository"
-      compose config --quiet
-      build_images
-      BACKEND_IMAGE="$backend_tag" compose up -d --no-build --pull never --wait --wait-timeout 180 backend
-      exit 0
-    fi
-    if [[ $# -eq 2 ]]; then
-      require_tag "$2"
-      export RELEASE_TAG="$2"
-      images="$(BACKEND_IMAGE= compose config --images backend)"
-      backend_tag=""
+    shift
+    scope=all
+    case "${1:-}" in app|backend|middleware|rustfs|postgres|gateway) scope="$1"; shift ;; esac
+    [[ "$scope" != backend ]] || scope=app
+    [[ $# -le 1 ]] || { usage >&2; exit 2; }
+
+    if [[ -f "$repo_dir/release-images.txt" ]]; then
+      declare -A packaged=()
       while IFS= read -r image; do
-        case "$image" in
-          */backend:"$RELEASE_TAG") backend_tag="$image" ;;
-        esac
-      done <<< "$images"
-      if [[ -z "$backend_tag" || "$backend_tag" == deepclaw/backend:* ]]; then
-        echo "请在发布配置中填写 IMAGE_REPOSITORY。" >&2
-        exit 2
+        image="${image%$'\r'}"
+        name="${image##*/}"
+        service="${name%:*}"
+        case "$service" in backend|rustfs|postgres|openresty) packaged[$service]="$image" ;; *) echo "未知镜像 $image" >&2; exit 2 ;; esac
+      done < "$repo_dir/release-images.txt"
+      if [[ "$scope" == all ]]; then
+        scope="$(package_scope_from_manifest packaged)"
       fi
-      BACKEND_IMAGE="$(pin_image "$backend_tag")"
-      export BACKEND_IMAGE
+      [[ "$scope" != unknown ]] || { echo "无法识别部署包范围。" >&2; exit 2; }
+      [[ -f "$repo_dir/images.tar" ]] || { echo "部署包缺少 images.tar。" >&2; exit 2; }
+      docker image load --input "$repo_dir/images.tar" >/dev/null
+      [[ -z "${packaged[backend]:-}" ]] || export BACKEND_IMAGE="${packaged[backend]}"
+      [[ -z "${packaged[rustfs]:-}" ]] || export RUSTFS_IMAGE="${packaged[rustfs]}"
+      [[ -z "${packaged[postgres]:-}" ]] || export POSTGRES_IMAGE="${packaged[postgres]}"
+      [[ -z "${packaged[openresty]:-}" ]] || export GATEWAY_IMAGE="${packaged[openresty]}"
+      compose config --quiet
+      case "$scope" in
+        all) deploy_release all local ;;
+        app) deploy_release app local ;;
+        middleware) deploy_middleware local ;;
+        rustfs) deploy_rustfs local ;;
+        postgres) deploy_postgres local ;;
+        gateway) deploy_gateway local ;;
+      esac
+      exit 0
     fi
-    deploy_release
-    exit 0
+
+    case "$scope" in
+      rustfs) deploy_rustfs online; exit 0 ;;
+      postgres) deploy_postgres online; exit 0 ;;
+      middleware) deploy_middleware online; exit 0 ;;
+      gateway) deploy_gateway online; exit 0 ;;
+    esac
+    if [[ "$environment" != dev && $# -eq 0 && "$scope" != all && "$scope" != app ]]; then
+      usage >&2
+      exit 2
+    fi
+    if [[ $# -gt 0 ]]; then
+      export RELEASE_TAG="$1"
+      if [[ "$environment" == dev ]]; then
+        set_image_tag "$1" "$default_image_repository"
+        docker image inspect "$backend_tag" >/dev/null || { echo "镜像不存在 $backend_tag" >&2; exit 1; }
+        export BACKEND_IMAGE="$backend_tag"
+      else
+        repository="$(sed -n 's/^# IMAGE_REPOSITORY=//p' "$release_file" | head -n1)"
+        [[ -n "$repository" ]] || { echo "请在发布配置中填写 IMAGE_REPOSITORY。" >&2; exit 2; }
+        image="$repository/backend:$1"
+        BACKEND_IMAGE="$(pin_image "$image")"
+        export BACKEND_IMAGE
+      fi
+    else
+      [[ "$environment" == dev ]] || { echo "$environment 部署应用时必须指定 TAG。" >&2; exit 2; }
+      set_image_tag dev "$default_image_repository"
+      export BACKEND_IMAGE="$backend_tag"
+      build_backend_image
+    fi
+    compose config --quiet
+    if [[ "$environment" != dev ]]; then
+      deploy_release "$scope" online
+    else
+      deploy_release "$scope" local
+    fi
     ;;
   deploy-local)
-    [[ "$environment" != dev && $# -ge 2 && $# -le 3 ]] || { usage >&2; exit 2; }
-    set_image_tags "$2" "${3-$default_image_repository}"
+    shift
+    scope=all
+    case "${1:-}" in app|backend) scope=app; shift ;; esac
+    [[ $# -ge 1 && $# -le 2 && "$environment" != dev ]] || { usage >&2; exit 2; }
+    set_image_tag "$1" "${2:-$default_image_repository}"
     export BACKEND_IMAGE="$backend_tag"
-    deploy_release --local
-    exit 0
+    compose config --quiet
+    deploy_release "$scope" local
     ;;
-  ps|db-check|restart|down)
-    [[ $# -eq 1 ]] || { usage >&2; exit 2; }
+  ps)
+    compose --profile gateway --profile postgres ps --all "${@:2}"
     ;;
   logs)
     shift
-    compose logs --tail=200 "$@"
-    exit
+    compose --profile gateway --profile postgres logs --tail=200 "$@"
+    ;;
+  db-check)
+    compose exec -T backend python -c 'from deepclaw.web_backend.postgres_migrate import check_postgres_version; check_postgres_version(); print("数据库版本匹配。")'
+    ;;
+  restart)
+    service="${2:-}"
+    if [[ "$service" == postgres ]]; then
+      mapfile -t postgres_args < <(postgres_compose_args)
+      compose "${postgres_args[@]}" restart postgres
+    elif [[ "$service" == gateway ]]; then
+      compose --profile gateway restart gateway
+    elif [[ "$service" == rustfs ]]; then
+      compose restart rustfs
+    else
+      compose restart backend
+    fi
+    ;;
+  down)
+    service="${2:-}"
+    if [[ "$service" == gateway ]]; then
+      compose --profile gateway rm --stop --force gateway
+    else
+      mapfile -t postgres_args < <(postgres_compose_args)
+      compose --profile gateway down
+      compose "${postgres_args[@]}" down
+    fi
     ;;
   *)
     usage >&2
     exit 2
-    ;;
-esac
-
-case "$action" in
-  ps)
-    compose ps --all
-    ;;
-  db-check)
-    compose exec -T backend python -c \
-      'from deepclaw.web_backend.postgres_migrate import check_postgres_version; check_postgres_version(); print("数据库版本匹配。")'
-    ;;
-  restart|down)
-    if [[ "$environment" != dev ]]; then
-      acquire_deploy_lock
-    fi
-    if [[ "$action" == restart ]]; then
-      compose restart backend
-      compose start --wait --wait-timeout 180 backend
-    else
-      compose down
-    fi
     ;;
 esac

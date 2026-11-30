@@ -190,8 +190,7 @@ deepclaw/
 │   └── settings.py          # 环境变量配置
 ├── frontend/                # Next.js 前端（app/ 源码，out/ 为构建产物，由后端静态托管）
 ├── mcp2tool/                # FastMCP 转 LangChain 工具适配
-├── docker/                  # PostgreSQL 等中间件镜像构建文件
-├── deploy/                  # 部署示例：OpenResty 网关配置与编排
+├── docker/                  # 旧版手工中间件编排保留目录
 ├── assets/                  # README 图标与界面截图
 ├── docs/                    # 设计文档与历史归档
 ├── tests/                   # pytest 测试
@@ -199,8 +198,12 @@ deepclaw/
 ├── user_workspace/          # 用户工作区目录（sandbox 模式每用户独立子目录）
 ├── .env.example             # 环境变量示例（不要提交 .env）
 ├── .sandbox.toml            # OpenSandbox Server 配置（sandbox 模式必需）
-├── docker-compose.middleware.yml  # 中间件：PostgreSQL / Elasticsearch / Phoenix / Neo4j
-├── docker-compose.app.yml         # 应用：deepclaw 主服务
+├── deploy/                        # 标准 Compose、环境配置、PostgreSQL 与 OpenResty
+│   ├── docker-compose.app.yml     # 后端应用
+│   ├── docker-compose.middleware.yml # RustFS、PostgreSQL、OpenResty
+│   ├── environments/              # dev、test、pro 配置和证书
+│   ├── openresty/                 # 网关配置
+│   └── postgresql/                # PostgreSQL 镜像与初始化脚本
 ├── Dockerfile                     # 主服务镜像
 ├── Dockerfile.code-interpreter-rebuild  # OpenSandbox 代码解释器镜像重建
 └── pyproject.toml                 # 依赖与可选 extras 定义
@@ -423,13 +426,14 @@ VECTOR_STORE_BACKEND=pgsql
 # ES_URSR=elastic
 # ES_PWD=elastic@2024
 
-# 知识库文件对象存储：默认本地，也可切换 MinIO
+# 知识库文件对象存储：默认本地，也可切换 RustFS 或 MinIO
 OBJECT_STORAGE_PROVIDER=local
 # LOCAL_STORAGE_ROOT=.deepclaw/workspace/object_storage
-# OBJECT_STORAGE_PROVIDER=minio
-# MINIO_ENDPOINT_URL=http://localhost:9000
-# MINIO_ACCESS_KEY=minioadmin
-# MINIO_SECRET_KEY=minioadmin
+# OBJECT_STORAGE_PROVIDER=rustfs
+# RUSTFS_ENDPOINT_URL=http://rustfs:9000
+# RUSTFS_ACCESS_KEY=admin
+# RUSTFS_SECRET_KEY=Talkweb2026
+# 旧 MinIO 配置继续兼容
 ```
 
 > 只有配置了 `PG_DATABASE_URL`，Run / Thread / 检查点才会落到共享库，多实例部署才能共享会话状态；
@@ -455,56 +459,42 @@ uv run python -m deepclaw.main
 把 `ALLOW_GUEST_ACCESS` 设为 `false` 后（公网部署建议），匿名请求一律返回 `401`，前端跳转 `/login`。
 公开注册默认关闭（`AUTH_ALLOW_REGISTRATION=false`），账号由管理员在「用户管理」中创建。
 
-### 5. 启动依赖服务（可选，但推荐）
+### 5. 使用标准 Compose 部署
 
-如果用到 Elasticsearch 知识库或 Postgres 长期记忆，需启动对应服务：
-
-```bash
-docker compose -f docker-compose.middleware.yml up -d postgresql elasticsearch
-```
-
-如需 Phoenix 观测：
+标准部署由 `deploy.sh` 管理，前端静态资源随后端镜像发布，RustFS 保存文件，PostgreSQL 保存业务数据与向量，OpenResty 提供统一入口。部署配置位于 `deploy/environments/{dev,test,pro}`，不需要复制 `.env`。
 
 ```bash
-docker compose -f docker-compose.middleware.yml up -d phoenix
+cd frontend
+pnpm build
+cd ..
+bash deploy.sh dev deploy
 ```
 
-如果要用容器方式跑主服务（与上面的本地方式二选一），中间件和应用分开编排：
+常用命令：
 
 ```bash
-docker compose -f docker-compose.middleware.yml up -d   # 先起中间件
-docker compose -f docker-compose.app.yml up -d          # 再起应用
+bash deploy.sh dev deploy backend       # 只重建并部署应用
+bash deploy.sh dev deploy rustfs        # 只启动 RustFS
+bash deploy.sh dev deploy postgres      # 只启动 PostgreSQL
+bash deploy.sh dev deploy gateway       # 只重启 OpenResty
+bash deploy.sh dev deploy middleware    # 部署全部基础服务
+bash deploy.sh dev restart backend
+bash deploy.sh dev ps
+bash deploy.sh dev logs
+bash deploy.sh dev down
 ```
 
-应用容器默认不把 `7869` 映射到宿主机（`docker-compose.app.yml` 的 `ports` 已注释），
-浏览器统一经 OpenResty 网关访问，见下节。
+开发环境默认入口为 `http://127.0.0.1:8081/`，HTTPS 为 `https://127.0.0.1:8444/`。HTTP 和 HTTPS 同时生效，不会强制跳转。RustFS 控制台位于 `/rustfs/`，对象存储 API 经同一网关按 AWS SigV4 请求分流。应用、数据库和 RustFS 都不映射宿主机端口，只通过 `deepclaw` Docker 网络通信。
 
-#### 通过 OpenResty 网关访问（容器方式）
-
-网关负责 TLS、登录与 Run 限流、上传体积（默认 1G）、SSE 关缓冲和 WebSocket 升级。
-配置位于 `deploy/openresty/deepclaw.conf`，网关编排位于 `deploy/openresty/docker-compose.yml`。
+离线部署包：
 
 ```bash
-# 1) 证书：真实证书放到 deploy/openresty/certs/deepclaw.crt 与 deepclaw.key
-#    本地验证可先生成 1 天期自签证书（compose 一次性任务，执行完即退出）
-docker compose -f deploy/openresty/docker-compose.yml --profile certgen run --rm certgen
-
-# 2) 启动网关（需先启动应用容器，网关按服务名 deepclaw:7869 回源）
-docker compose -f deploy/openresty/docker-compose.yml up -d
-
-# 3) 验证
-curl -k https://127.0.0.1/health
+bash deploy.sh save rustfs-20261130
+bash deploy.sh save app 1.0.0
+bash deploy.sh save middleware 1.0.0
 ```
 
-启动后用 `https://127.0.0.1/` 访问（自签证书需在浏览器确认一次）。正式环境把
-`deepclaw.conf` 里的 `server_name` 换成自己的域名，并替换证书。修改配置或更换证书后执行
-`docker restart deepclaw-gateway` 生效；停止网关执行
-`docker compose -f deploy/openresty/docker-compose.yml down`，不影响应用容器。
-
-> 网关只处理 HTTPS、限流与转发，不做业务鉴权；登录态与接口权限仍由后端令牌和 RBAC 负责。
-> 本地方式启动后端时，网关的 upstream 需要改成宿主机地址，否则会返回 502。
-
-Phoenix 控制台默认地址：`http://localhost:6006`
+详细说明见 [生产发布与数据库迁移](docs/生产发布与数据库迁移.md)。
 
 ### 6. 启动 OpenSandbox 服务（可选，仅 sandbox 模式需要）
 
@@ -793,9 +783,10 @@ curl http://localhost:7869/api/agui/threads/demo-thread/state -H "Authorization:
 | `SQLITE_VECTOR_DB_PATH` | `VECTOR_STORE_BACKEND=sqlite` 时的数据库文件路径，默认 `.deepclaw/vector.db` |
 | `ES_URL` | `VECTOR_STORE_BACKEND=elasticsearch` 时的 Elasticsearch 地址 |
 | `ES_URSR` / `ES_PWD` | Elasticsearch 用户名与密码 |
-| `OBJECT_STORAGE_PROVIDER` | 知识库文件对象存储：`local`（默认）或 `minio` |
+| `OBJECT_STORAGE_PROVIDER` | 知识库文件对象存储：`local`（默认）、`minio` 或 `rustfs` |
 | `LOCAL_STORAGE_ROOT` | 本地对象存储根目录，默认 `.deepclaw/workspace/object_storage`；实际路径为 `root/bucket_name/file_path` |
-| `MINIO_ENDPOINT_URL` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` | `OBJECT_STORAGE_PROVIDER=minio` 时必填 |
+| `MINIO_ENDPOINT_URL` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` | `OBJECT_STORAGE_PROVIDER=minio` 时必填，用于兼容旧部署 |
+| `RUSTFS_ENDPOINT_URL` / `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` | `OBJECT_STORAGE_PROVIDER=rustfs` 时必填 |
 
 ### 无中间件模式（最小依赖）
 

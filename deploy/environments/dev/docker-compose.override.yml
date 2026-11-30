@@ -4,23 +4,3 @@ services:
   backend:
     environment:
       PG_DATABASE_MANAGED_MIGRATIONS: "false"
-    extra_hosts:
-      - host.docker.internal:host-gateway
-    # 容器内把开发配置中的 PostgreSQL 回环地址指向 Docker 宿主机。
-    command:
-      - python
-      - -c
-      - |
-        import os
-        import sys
-        from sqlalchemy.engine import make_url
-
-        database_url = os.environ.get("PG_DATABASE_URL", "").strip()
-        if not database_url:
-            sys.exit("开发环境必须在 backend.env 中填写 PG_DATABASE_URL。")
-        url = make_url(database_url)
-        if url.host in {"localhost", "127.0.0.1", "::1"}:
-            os.environ["PG_DATABASE_URL"] = url.set(
-                host="host.docker.internal"
-            ).render_as_string(hide_password=False)
-        os.execv(sys.executable, [sys.executable, "-m", "deepclaw.main"])
