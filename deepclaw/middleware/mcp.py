@@ -1,6 +1,7 @@
 import asyncio
 import json
 from copy import deepcopy
+from inspect import signature
 from typing import Any, cast
 from uuid import uuid4
 
@@ -11,7 +12,10 @@ from langchain.agents.middleware import (
     ToolCallRequest,
 )
 from langchain_core.callbacks import adispatch_custom_event
-from langchain_core.messages import SystemMessage, ToolMessage
+from langchain_core.messages import SystemMessage
+from langchain_core.runnables import RunnableConfig
+from langchain_core.runnables.config import ensure_config
+from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.types import Command
 from loguru import logger
 
@@ -390,6 +394,69 @@ class MCPMiddleware(AgentMiddleware):
             return ExtendedModelResponse(model_response=response, command=Command(update={"mcp_tool_names": []}))
         return response
 
+    def _bind_call_tool(
+        self,
+        tool: BaseTool,
+        *,
+        user_id: Any,
+        progress_callback: Any,
+    ) -> BaseTool:
+        """复制 MCP 工具并绑定本次调用的元数据与进度回调。
+
+        MCP 工具不在 ToolNode 的工具表里，直接调用 tool.ainvoke 会绕过
+        LangGraph 的工具运行，导致 on_tool_start / on_tool_end 不发出，
+        AG-UI 也就不会有 TOOL_CALL_RESULT。这里生成一个同名工具副本，交给
+        ToolNode 统一执行，元数据通过每次调用独立的 config 传给原工具。
+
+        Args:
+            tool: 已加载的 MCP 工具。
+            user_id: 当前账号标识，透传给 MCP 服务。
+            progress_callback: 本次工具调用的进度回调。
+
+        Returns:
+            调用时自动携带 mcp_meta 与 mcp_progress_callback 的工具副本。
+        """
+        call_meta = {"userId": user_id}
+        coroutine = getattr(tool, "coroutine", None)
+        # mcp2tool 的两个构造入口参数名不同：持久会话版是 config，按次重连版是
+        # runnable_config。名字传错会把整个 RunnableConfig 当成工具参数发给 MCP 服务，
+        # 其中 callback manager 无法 JSON 序列化，表现为 TaskGroup 异常。
+        config_param = None
+        if coroutine is not None:
+            parameters = signature(coroutine).parameters
+            config_param = next(
+                (name for name in ("config", "runnable_config") if name in parameters),
+                None,
+            )
+
+        async def _invoke(config: RunnableConfig = None, **arguments: Any) -> Any:
+            """按本次调用绑定的配置执行原始 MCP 工具。
+
+            Args:
+                config: ToolNode 传入的运行配置。
+                arguments: 工具参数。
+
+            Returns:
+                原始工具的执行结果。
+            """
+            bound_config = ensure_config(config)
+            bound_config["metadata"] = {
+                **(bound_config.get("metadata") or {}),
+                "mcp_meta": call_meta,
+                "mcp_progress_callback": progress_callback,
+            }
+            if coroutine is not None and config_param is not None:
+                return await coroutine(**{config_param: bound_config}, **arguments)
+            return await tool.ainvoke(arguments, config=bound_config)
+
+        return StructuredTool.from_function(
+            coroutine=_invoke,
+            name=tool.name,
+            description=tool.description or tool.name,
+            args_schema=tool.args_schema or {"type": "object", "properties": {}},
+            response_format=getattr(tool, "response_format", "content_and_artifact"),
+        )
+
     async def awrap_tool_call(
         self,
         request: ToolCallRequest,
@@ -397,6 +464,7 @@ class MCPMiddleware(AgentMiddleware):
     ):
         thread_id = request.runtime.execution_info.thread_id
         progress_callback = self._build_progress_callback(request.tool_call["id"])
+        user_id = (getattr(request, "state", {}) or {}).get("user_id", "default")
         cached_resources = self._mcp_resources_by_thread_id.get(thread_id)
         mcp_config = self._resolve_mcp_config(request)
         if cached_resources is not None and cached_resources[0] != mcp_config:
@@ -411,17 +479,12 @@ class MCPMiddleware(AgentMiddleware):
                 tool_name = request.tool_call["name"]
                 logger.info("MCP 会话缓存命中: thread_id={}, tool_name={}", thread_id, tool_name)
                 if tool_name in tool_name_map:
-                    tool = tool_name_map[tool_name]
-                    result = await tool.ainvoke(
-                        request.tool_call["args"],
-                        config={
-                            "metadata": {
-                                "mcp_meta": {"userId": (getattr(request, "state", {}) or {}).get("user_id", "default")},
-                                "mcp_progress_callback": progress_callback,
-                            }
-                        },
+                    bound_tool = self._bind_call_tool(
+                        tool_name_map[tool_name],
+                        user_id=user_id,
+                        progress_callback=progress_callback,
                     )
-                    return ToolMessage(content=result, tool_call_id=request.tool_call["id"])
+                    return await handler(request.override(tool=bound_tool))
             else:
                 self._mcp_resources_by_thread_id.pop(thread_id, None)
 
@@ -437,17 +500,12 @@ class MCPMiddleware(AgentMiddleware):
             tool_name_map = {tool.name: tool for tool in tools}
             tool_name = request.tool_call["name"]
             if tool_name in tool_name_map:
-                tool = tool_name_map[tool_name]
-                result = await tool.ainvoke(
-                    request.tool_call["args"],
-                    config={
-                        "metadata": {
-                            "mcp_meta": {"userId": (getattr(request, "state", {}) or {}).get("user_id", "default")},
-                            "mcp_progress_callback": progress_callback,
-                        }
-                    },
+                bound_tool = self._bind_call_tool(
+                    tool_name_map[tool_name],
+                    user_id=user_id,
+                    progress_callback=progress_callback,
                 )
-                return ToolMessage(content=result, tool_call_id=request.tool_call["id"])
+                return await handler(request.override(tool=bound_tool))
         return await handler(request)
 
 

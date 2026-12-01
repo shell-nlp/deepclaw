@@ -36,23 +36,61 @@ require_tag() {
   fi
 }
 
+DEPLOY_STAGE_INDEX=0
+DEPLOY_STARTED_AT="$(date +%s)"
+
+deploy_stage() {
+  DEPLOY_STAGE_INDEX=$((DEPLOY_STAGE_INDEX + 1))
+  printf '\n[%s] [阶段 %02d] %s\n' "$(date +%H:%M:%S)" "$DEPLOY_STAGE_INDEX" "$1"
+}
+
+deploy_step() {
+  printf '[%s]          -> %s\n' "$(date +%H:%M:%S)" "$1"
+}
+
+deploy_ok() {
+  printf '[%s]          OK %s\n' "$(date +%H:%M:%S)" "$1"
+}
+
+deploy_fail() {
+  local exit_code="${1:-1}"
+  printf '\n[%s]          FAIL 部署失败，停在阶段 %02d，退出码 %s\n' \
+    "$(date +%H:%M:%S)" "$DEPLOY_STAGE_INDEX" "$exit_code" >&2
+}
+
+deploy_finish() {
+  printf '\n[%s] 部署完成，总耗时 %ss\n' \
+    "$(date +%H:%M:%S)" "$(( $(date +%s) - DEPLOY_STARTED_AT ))"
+}
+
+trap 'deploy_fail $?' ERR
+
 compose() {
   docker compose --env-file "$release_file" "${compose_files[@]}" "$@"
 }
 
 acquire_deploy_lock() {
   local lock_file="${XDG_RUNTIME_DIR:-/tmp}/deepclaw-release.lock"
+  if ! command -v flock >/dev/null 2>&1; then
+    deploy_step "当前环境不支持 flock，按单机模式继续"
+    return 0
+  fi
   exec 9>"$lock_file"
   if ! flock -n 9; then
     echo "已有部署操作正在执行。" >&2
     exit 1
   fi
+  deploy_ok "部署锁已获取"
 }
 
 ensure_application_network() {
-  if ! docker network inspect deepclaw >/dev/null 2>&1; then
-    docker network create deepclaw >/dev/null
+  deploy_step "检查 Docker 网络 deepclaw"
+  if docker network inspect deepclaw >/dev/null 2>&1; then
+    deploy_ok "Docker 网络已存在"
+    return 0
   fi
+  docker network create deepclaw >/dev/null
+  deploy_ok "Docker 网络创建完成"
 }
 
 ensure_postgres_volume() {
@@ -61,16 +99,25 @@ ensure_postgres_volume() {
     volume="$(sed -n 's/^POSTGRES_DATA_VOLUME=//p' "$release_file" | tail -n1)"
   fi
   volume="${volume:-deepclaw-local-postgres-data}"
-  if ! docker volume inspect "$volume" >/dev/null 2>&1; then
-    docker volume create "$volume" >/dev/null
+  deploy_step "检查 PostgreSQL 数据卷 $volume"
+  if docker volume inspect "$volume" >/dev/null 2>&1; then
+    deploy_ok "PostgreSQL 数据卷已存在"
+    return 0
   fi
+  docker volume create "$volume" >/dev/null
+  deploy_ok "PostgreSQL 数据卷创建完成"
 }
 
 prepare_image() {
   local image="$1"
-  if ! docker image inspect "$image" >/dev/null 2>&1; then
-    docker pull "$image"
+  deploy_step "检查镜像 $image"
+  if docker image inspect "$image" >/dev/null 2>&1; then
+    deploy_ok "使用本地镜像 $image"
+    return 0
   fi
+  deploy_step "拉取镜像 $image"
+  docker pull "$image"
+  deploy_ok "镜像拉取完成 $image"
 }
 
 postgres_compose_args() {
@@ -79,34 +126,46 @@ postgres_compose_args() {
 
 deploy_rustfs() {
   local source="$1" image
+  deploy_stage "部署 RustFS 对象存储"
   image="$(compose config --images rustfs)"
   if [[ "$source" == local ]]; then
+    deploy_step "检查部署包 RustFS 镜像"
     docker image inspect "$image" >/dev/null
+    deploy_ok "部署包 RustFS 镜像可用"
   else
     prepare_image "$image"
   fi
   ensure_application_network
+  deploy_step "启动 RustFS 并等待健康检查"
   compose up -d --pull never --no-build --wait --wait-timeout 180 rustfs
+  deploy_ok "RustFS 已健康"
 }
 
 deploy_postgres() {
   local source="$1" image
+  deploy_stage "部署 PostgreSQL 数据库"
   mapfile -t postgres_args < <(postgres_compose_args)
   image="$(compose "${postgres_args[@]}" config --images postgres)"
+  deploy_step "检查 PostgreSQL 镜像 $image"
   if ! docker image inspect "$image" >/dev/null 2>&1; then
     if [[ "$source" == local ]]; then
       echo "本地缺少 PostgreSQL 镜像 $image。" >&2
       return 1
     fi
+    deploy_step "构建 PostgreSQL 镜像"
     compose "${postgres_args[@]}" build postgres
   fi
+  deploy_ok "PostgreSQL 镜像可用"
   ensure_application_network
   ensure_postgres_volume
+  deploy_step "启动 PostgreSQL 并等待健康检查"
   compose "${postgres_args[@]}" up -d --pull never --no-build --wait --wait-timeout 180 postgres
+  deploy_ok "PostgreSQL 已健康"
 }
 
 require_backend() {
   local container health
+  deploy_step "检查后端健康状态"
   container="$(compose ps --status running -q backend)"
   health=""
   if [[ -n "$container" ]]; then
@@ -116,46 +175,59 @@ require_backend() {
     echo "当前环境的后端未就绪，请先部署 app 或 backend。" >&2
     return 1
   fi
+  deploy_ok "后端健康"
 }
 
 require_rustfs() {
   local container
+  deploy_step "检查 RustFS 健康状态"
   container="$(compose ps --status running -q rustfs)"
   if [[ -z "$container" ]] || [[ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" != healthy ]]; then
     echo "当前环境的 RustFS 未就绪，请先部署 rustfs 或 middleware。" >&2
     return 1
   fi
+  deploy_ok "RustFS 健康"
 }
 
 deploy_gateway() {
   local source="$1" image
+  deploy_stage "部署 OpenResty 网关"
   require_backend
   image="$(compose --profile gateway config --images gateway)"
   if [[ "$source" == local ]]; then
+    deploy_step "检查部署包 OpenResty 镜像"
     docker image inspect "$image" >/dev/null
+    deploy_ok "部署包 OpenResty 镜像可用"
   else
     prepare_image "$image"
   fi
   ensure_application_network
+  deploy_step "启动 OpenResty 并等待健康检查"
   compose --profile gateway up -d --pull never --no-build --wait --wait-timeout 90 gateway
+  deploy_ok "OpenResty 已健康"
 }
 
 deploy_middleware() {
   local source="$1"
+  deploy_stage "部署全部基础服务"
   ensure_application_network
   ensure_postgres_volume
   deploy_rustfs "$source"
   deploy_postgres "$source"
   require_backend
   deploy_gateway "$source"
+  deploy_ok "全部基础服务部署完成"
 }
 
 build_backend_image() {
+  deploy_stage "构建后端镜像"
   if [[ ! -f "$repo_dir/frontend/out/index.html" ]]; then
     echo "请先在 frontend 目录执行 pnpm build，生成 frontend/out。" >&2
     exit 2
   fi
+  deploy_step "$backend_tag"
   docker build -t "$backend_tag" "$repo_dir"
+  deploy_ok "后端镜像构建完成"
 }
 
 set_image_tag() {
@@ -176,12 +248,17 @@ pin_image() {
 
 deploy_release() {
   local scope="$1" source="$2" image
+  deploy_stage "准备应用发布，范围 $scope"
   image="$(compose config --images backend)"
+  deploy_step "检查应用镜像"
   if [[ "$source" == local ]]; then
     docker image inspect "$image" >/dev/null
+    deploy_ok "本地应用镜像可用"
   else
     [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]] || { echo "发布镜像必须使用 sha256 摘要。" >&2; exit 2; }
+    deploy_step "拉取固定摘要的应用镜像"
     compose pull backend
+    deploy_ok "应用镜像拉取完成"
   fi
   if [[ "$scope" == all ]]; then
     deploy_rustfs online
@@ -189,11 +266,17 @@ deploy_release() {
   else
     require_rustfs
   fi
+  deploy_stage "执行数据库迁移"
+  deploy_step "运行 deepclaw.web_backend.postgres_migrate"
   if ! compose run --rm --no-deps --pull never migrate; then
     echo "数据库迁移失败，发布已停止。" >&2
     exit 1
   fi
+  deploy_ok "数据库迁移完成"
+  deploy_stage "启动后端应用"
+  deploy_step "更新 backend 容器并等待健康检查"
   compose up -d --pull never --no-build --no-deps --wait --wait-timeout 180 backend
+  deploy_ok "后端已健康"
   if [[ "$scope" == all ]]; then
     require_backend
     deploy_gateway online
@@ -341,12 +424,18 @@ action="${1:-}"
 case "$action" in
   deploy)
     shift
+    deploy_stage "加载部署配置"
+    deploy_step "部署环境 $environment"
+    deploy_step "配置文件 $release_file"
+    deploy_ok "部署配置加载完成"
     scope=all
     case "${1:-}" in app|backend|middleware|rustfs|postgres|gateway) scope="$1"; shift ;; esac
     [[ "$scope" != backend ]] || scope=app
     [[ $# -le 1 ]] || { usage >&2; exit 2; }
 
     if [[ -f "$repo_dir/release-images.txt" ]]; then
+      deploy_stage "加载离线部署包"
+      deploy_step "读取 release-images.txt"
       declare -A packaged=()
       while IFS= read -r image; do
         image="${image%$'\r'}"
@@ -359,7 +448,9 @@ case "$action" in
       fi
       [[ "$scope" != unknown ]] || { echo "无法识别部署包范围。" >&2; exit 2; }
       [[ -f "$repo_dir/images.tar" ]] || { echo "部署包缺少 images.tar。" >&2; exit 2; }
+      deploy_step "导入 images.tar"
       docker image load --input "$repo_dir/images.tar" >/dev/null
+      deploy_ok "离线镜像导入完成"
       [[ -z "${packaged[backend]:-}" ]] || export BACKEND_IMAGE="${packaged[backend]}"
       [[ -z "${packaged[rustfs]:-}" ]] || export RUSTFS_IMAGE="${packaged[rustfs]}"
       [[ -z "${packaged[postgres]:-}" ]] || export POSTGRES_IMAGE="${packaged[postgres]}"
@@ -373,14 +464,15 @@ case "$action" in
         postgres) deploy_postgres local ;;
         gateway) deploy_gateway local ;;
       esac
+      deploy_finish
       exit 0
     fi
 
     case "$scope" in
-      rustfs) deploy_rustfs online; exit 0 ;;
-      postgres) deploy_postgres online; exit 0 ;;
-      middleware) deploy_middleware online; exit 0 ;;
-      gateway) deploy_gateway online; exit 0 ;;
+      rustfs) deploy_rustfs online; deploy_finish; exit 0 ;;
+      postgres) deploy_postgres online; deploy_finish; exit 0 ;;
+      middleware) deploy_middleware online; deploy_finish; exit 0 ;;
+      gateway) deploy_gateway online; deploy_finish; exit 0 ;;
     esac
     if [[ "$environment" != dev && $# -eq 0 && "$scope" != all && "$scope" != app ]]; then
       usage >&2
@@ -411,6 +503,7 @@ case "$action" in
     else
       deploy_release "$scope" local
     fi
+    deploy_finish
     ;;
   deploy-local)
     shift
@@ -421,6 +514,7 @@ case "$action" in
     export BACKEND_IMAGE="$backend_tag"
     compose config --quiet
     deploy_release "$scope" local
+    deploy_finish
     ;;
   ps)
     compose --profile gateway --profile postgres ps --all "${@:2}"

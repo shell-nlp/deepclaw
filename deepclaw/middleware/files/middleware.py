@@ -12,6 +12,7 @@ from langgraph.config import get_config
 from pydantic import BaseModel, Field
 
 from deepclaw.middleware.files.formats import generate_docx, generate_xlsx, render_pdf_images
+from deepclaw.middleware.files.images import collect_markdown_images, inline_markdown_images
 from deepclaw.middleware.files.query import read_lines, search_lines
 from deepclaw.middleware.files.service import file_details, get_file_service
 from deepclaw.web_backend.auth.rbac.dependencies import agent_has_permission
@@ -250,10 +251,14 @@ async def write_file(
         if name is None:
             return "生成新文件时请提供 name。"
 
+        images: dict[str, bytes] = {}
+        if content is not None and format in {"md", "docx"}:
+            # 站内图表和聊天文件链接要内联成字节，Markdown 与 Word 才能离线渲染。
+            images = await collect_markdown_images(content, owner)
         if format == "md" and content is not None:
-            data = content.encode("utf-8")
+            data = inline_markdown_images(content, images).encode("utf-8")
         elif format == "docx" and content is not None:
-            data = await asyncio.to_thread(generate_docx, content)
+            data = await asyncio.to_thread(generate_docx, content, images)
         elif format == "xlsx" and sheets is not None:
             data = await asyncio.to_thread(generate_xlsx, [sheet.model_dump() for sheet in sheets])
         else:

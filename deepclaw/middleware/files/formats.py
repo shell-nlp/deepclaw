@@ -17,6 +17,9 @@ MAX_UNPACKED = 80 * 1024 * 1024
 MAX_TEXT = 8_000_000
 PDF_LOCK = Lock()
 PDF_IMAGE_MAX_EDGE = 2200
+IMAGE_LINE_PATTERN = re.compile(
+    r"^\s*!\[(?P<alt>[^\]]*)\]\((?P<url><[^>]+>|[^)\s]+)(?:\s+\"[^\"]*\")?\)\s*$"
+)
 
 
 def render_pdf_images(data: bytes, pages: list[int]) -> list[bytes]:
@@ -225,11 +228,26 @@ def generate_xlsx(sheets: list[dict]) -> bytes:
     return output.getvalue()
 
 
-def generate_docx(markdown: str) -> bytes:
-    """将 Markdown 的基础结构导出为 Word。
+def _add_picture(document: Document, data: bytes) -> None:
+    """按版心宽度在 Word 中插入图片。
+
+    Args:
+        document: 目标 Word 文档。
+        data: 图片字节。
+    """
+    from docx.shared import Inches
+
+    section = document.sections[0]
+    available = section.page_width - section.left_margin - section.right_margin
+    document.add_picture(BytesIO(data), width=min(available, Inches(6.5)))
+
+
+def generate_docx(markdown: str, images: dict[str, bytes] | None = None) -> bytes:
+    """将 Markdown 的基础结构导出为 Word，并嵌入可用的图片。
 
     Args:
         markdown: 原始 Markdown 正文。
+        images: 图片地址到图片字节的映射，命中的独立图片行会插入为 Word 图片。
     """
     document = Document()
     lines = _split_lines(markdown)
@@ -237,6 +255,12 @@ def generate_docx(markdown: str) -> bytes:
     while index < len(lines):
         line = lines[index]
         index += 1
+        image = IMAGE_LINE_PATTERN.match(line)
+        if image is not None:
+            data = (images or {}).get(image.group("url").strip("<>"))
+            if data is not None:
+                _add_picture(document, data)
+                continue
         heading = re.match(r"^(#{1,6})\s+(.+)$", line)
         if heading:
             document.add_heading(heading[2], level=len(heading[1]))

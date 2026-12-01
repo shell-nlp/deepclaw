@@ -191,6 +191,7 @@
 
 - `deepclaw/agents/general/`
   通用 Agent 组装、上下文、状态与运行时相关逻辑；`general/agent.py` 的 `GeneralAgent.build_agent` 直接承载构建实现。
+  默认系统提示词在模块导入时由 `load_default_system_prompt()` 从同目录 `system_prompt.md`（知识网络/数据查询口径，只读约束仅限 run_sql）读取，随 wheel 经 `pyproject.toml` 的 package-data 分发；文件缺失只回退空字符串并告警，不再在 `agent.py` 内联提示词正文。
   摘要压缩使用 `SummarizationMiddleware(trigger=("fraction", 0.8))`：优先读取上一条 `AIMessage.usage_metadata.total_tokens`，缺失时回退本地 `count_message_tokens`；阈值基于 `MODEL_CONTEXT_WINDOW`。
   `general/utils.py` 承载 Store 用户命名空间与技能同步：`user_namespace()` / `user_namespace_factory()` 按运行时身份（`runtime.server_info.user.identity`，取不到时回退 `default`）计算 `filesystem` 命名空间，`sync_skills_store()` 用 `StoreBackend` + `await aupload_files()` 把本地技能目录写进指定用户的命名空间，并用"比较一级技能目录集合"判断是否需要同步（未变化时只做一次查询、不写入）；`BACKEND_TYPE=store` 时 `agent.py` 只声明 `skills=[SKILLS_VIRTUAL_ROOT]`，技能实际读写都落在该用户命名空间里。
 
@@ -223,8 +224,9 @@
 
 - `deepclaw/middleware/`
   业务开关、RAG 注入、MCP、工具搜索，以及 `cron` 工具实现等中间件与运行时扩展。
+  MCP 工具由 `mcp.py` 的 `MCPMiddleware` 用同名工具副本交给 ToolNode 执行（`request.override(tool=...)`），不要把调用改回在中间件里直接 `tool.ainvoke`：那样 LangGraph 不发出 `on_tool_start` / `on_tool_end`，AG-UI 也就没有 `TOOL_CALL_RESULT`，前端只能等运行结束才看到工具输出。工具副本按 coroutine 签名选择 `config` / `runnable_config` 传参，传错会把 RunnableConfig 混进 MCP 工具参数。`tests/test_middleware_mcp.py` 用真实图断言这两个事件与参数不污染。
   工具搜索由 `tool_search.py` 的 `DeferredToolMiddleware` 提供（`USE_TOOL_SEARCH=True` 启用，装配时插在 `DeviceToolsMiddleware` 之前）：工具先只暴露名称（系统提示词 `<available-deferred-tools>`），模型调用 `tool_search` 取回 JSON 架构后，名称记入 state 的 `surfaced_tools`，后续每轮模型调用都会把这些工具重新绑定进 `request.tools` 形成闭环；`deferred_tool` 目录按当前工具集名称比对、变化即重建，避免与 MCP 每轮刷新的工具集脱节。设备工具位于内层中间件注入，始终直接绑定、不进延迟目录。`tests/test_tool_search.py` 覆盖匹配、闭环与缓存重建。
-  聊天文件由 `deepclaw/middleware/files/` 提供，通用与 RAG Agent 共用。`middleware.py` 定义 `FileMiddleware` 及其注册的文件工具，包入口导出 `FileMiddleware`。上传、读取、搜索和下载使用可信账号及角色权限，元数据存入统一数据库，原件和带版本的解析缓存使用对象存储。`read_file` 首次读取 PDF 时会渲染最多两页无法提取文字的页面，也可指定页码。图片只加入当次模型输入。前端 `#/knowledge/files` 汇集手动上传、聊天附件和模型产物，支持预览、收藏和按账号设置未收藏文件的保留天数。接口和工具契约见 `docs/file-middleware.md`。
+  聊天文件由 `deepclaw/middleware/files/` 提供，通用与 RAG Agent 共用。`middleware.py` 定义 `FileMiddleware` 及其注册的文件工具，包入口导出 `FileMiddleware`。上传、读取、搜索和下载使用可信账号及角色权限，元数据存入统一数据库，原件和带版本的解析缓存使用对象存储。生成 Markdown / Word 时，正文里的图表地址（`/charts/<文件名>`）与聊天文件下载地址（`/api/files/<文件 ID>/download`）由 `files/images.py` 自动内联：Markdown 写 base64 data URI，Word 用 `generate_docx(markdown, images)` 嵌入图片；外部地址和超过 8 MB 的图片保持原样。`read_file` 首次读取 PDF 时会渲染最多两页无法提取文字的页面，也可指定页码。图片只加入当次模型输入。前端 `#/knowledge/files` 汇集手动上传、聊天附件和模型产物，支持预览、收藏和按账号设置未收藏文件的保留天数。接口和工具契约见 `docs/file-middleware.md`。
   定时任务由 `cron/cron_tool.py` 和 `web_backend/schedules.py` 共用 `cron/schedule_store.py`，按当前登录账号隔离。任务表 `scheduled_tasks` 与结果表 `scheduled_task_runs` 使用统一业务元数据数据库。应用生命周期启动轮询 worker，原子领取到期任务，停机期间遗漏的周期只补执行一次，过期的运行标为失败。旧 `cron_jobs` 记录缺少账号归属，继续保留为历史数据。
   用户可设置一次性时间、以整数秒为单位的固定间隔或带 IANA 时区的 Cron。Cron 支持传统的五段「分 时 日 月 周」和增加开头秒字段的六段表达式。固定间隔按原计划推进，后台每秒检查到期任务。任务可交付固定内容或用当前聊天模型生成正文。Markdown、Word 产物复用统一对象存储，位于 `scheduled-task-results/<账号>/<任务>/<执行批次>.<扩展名>`，经鉴权下载。前端 `#/schedules` 管理任务，右上角铃铛显示执行结果、完成时间、未读数量与下载入口。
   NL2SQL 相关逻辑在 `deepclaw/middleware/nl2sql/`，DDL 拉取采用可注册 fetcher 架构（`ddl/base.py` + 各数据库实现如 `ddl/pgsql.py`）。
