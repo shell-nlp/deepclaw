@@ -1,5 +1,6 @@
 from io import BytesIO
 from textwrap import fill
+from urllib.parse import urlsplit
 
 import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
@@ -11,6 +12,9 @@ from deepclaw.middleware.chart.storage import (
     save_chart_png,
 )
 from deepclaw.settings import settings
+
+# 图表默认挂在 /api 下，外层反代只转发 /api/ 时也能取到图。
+CHART_BASE_PREFIX = "/api/charts"
 
 
 def wrap_chart_label(value: object, width: int = 12) -> str:
@@ -183,17 +187,23 @@ def setup_chinese_font() -> str:
 
 
 def _resolve_chart_public_url() -> str:
-    """解析图表公开地址前缀并兼容完整 URL 配置。
+    """解析图表公开地址前缀，只保留路径部分。
+
+    图表地址一律返回站内相对路径：被反代换域名、换端口后仍由浏览器按当前
+    域名解析；配置的完整 URL 只取 pathname，避免把服务器侧的 LOCAL_HOST
+    或旧域名写进历史会话和导出的文件。
 
     Returns:
-        str: 拼接图表路径前使用的地址前缀。
+        str: 拼接图表路径前使用的前缀（无前缀时为空串）。
     """
     configured_url = settings.CHART_PUBLIC_URL.strip()
     if not configured_url:
         return ""
-    if configured_url.startswith(("http://", "https://")):
-        return configured_url.rstrip("/")
-    return f"{settings.LOCAL_HOST.rstrip('/')}/{configured_url.lstrip('/')}"
+    path = (urlsplit(configured_url).path if "://" in configured_url else configured_url).rstrip("/")
+    if path.endswith("/charts"):
+        # 配置已包含 /charts，调用方会再拼一次，这里去掉避免重复。
+        path = path.removesuffix("/charts")
+    return "" if path in {"", "/"} else path
 
 
 def save_chart_to_workspace(fig: plt.Figure) -> str:
@@ -223,6 +233,7 @@ def save_chart_to_workspace(fig: plt.Figure) -> str:
         CHART_BUCKET_NAME,
         f"{CHART_OBJECT_PREFIX}/{file_name}",
     )
-    base_path = f"/charts/{file_name}"
+    # 走 /api/charts：外层反代通常只转发 /api/ 前缀，图不会被漏掉。
+    base_path = f"{CHART_BASE_PREFIX}/{file_name}"
     public_url = _resolve_chart_public_url()
     return f"{public_url}{base_path}" if public_url else base_path

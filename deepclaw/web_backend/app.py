@@ -1,6 +1,6 @@
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
@@ -42,20 +42,22 @@ async def handle_business_rule_error(
 
 
 def register_charts_static(app: FastAPI) -> None:
-    """挂载图表对象读取路由，使默认路径和自定义前缀都可访问图片。
+    """挂载图表对象读取路由。
+
+    图表统一挂在 /api/charts 下：外层反代通常只转发 /api/ 前缀，
+    图不会被漏掉，不依赖对方额外配置。
 
     Args:
         app: 待挂载图表静态路由的 FastAPI 应用。
     """
-    chart_routes = [("/charts", "charts")]
+    chart_routes = [("/api/charts", "api_charts")]
+    # CHART_PUBLIC_URL 只取路径前缀；前缀已含 /charts 或就是 /api 时视为默认。
     configured_url = settings.CHART_PUBLIC_URL.strip()
-    configured_path = (
-        urlsplit(configured_url).path
-        if configured_url.startswith(("http://", "https://"))
-        else configured_url
-    ).rstrip("/")
-    if configured_path and configured_path not in {"", "/", "/charts"}:
-        chart_routes.append((f"{configured_path}/charts", "public_charts"))
+    prefix = (urlsplit(configured_url).path if "://" in configured_url else configured_url).rstrip("/")
+    if prefix.endswith("/charts"):
+        prefix = prefix.removesuffix("/charts")
+    if configured_url and prefix not in {"", "/", "/api"}:
+        chart_routes.append((f"{prefix}/api/charts", f"public_charts_{len(chart_routes)}"))
 
     existing_paths = {getattr(route, "path", None) for route in app.routes}
 
@@ -81,17 +83,19 @@ def register_charts_static(app: FastAPI) -> None:
             headers={"Cache-Control": "public, max-age=31536000, immutable"},
         )
 
+    chart_router = APIRouter()
     for route_path, route_name in chart_routes:
         endpoint_path = f"{route_path}/{{file_name}}"
         if endpoint_path in existing_paths:
             continue
-        app.add_api_route(
+        chart_router.add_api_route(
             endpoint_path,
             serve_configured_chart,
             methods=["GET"],
             include_in_schema=False,
             name=route_name,
         )
+    app.include_router(chart_router)
 
 
 def create_app() -> FastAPI:

@@ -69,6 +69,81 @@ compose() {
   docker compose --env-file "$release_file" "${compose_files[@]}" "$@"
 }
 
+# 从 Compose 解析宿主机挂载路径，转换为绝对路径。
+# Args:
+#   $1: 覆盖默认路径的 Compose 配置键，可传入空字符串。
+#   $2: 该键为空时，相对 DATA_BASE_DIR 的路径。
+host_mount_path() {
+  local key="$1" fallback="$2" values path base
+  values="$(compose config --environment)" || return
+  base="$(sed -n 's/^DATA_BASE_DIR=//p' <<< "$values" | tail -n1)"
+  path=""
+  if [[ -n "$key" ]]; then
+    path="$(sed -n "s/^$key=//p" <<< "$values" | tail -n1)"
+  fi
+  path="${path%'\r'}"
+  base="${base%'\r'}"
+  if [[ -z "$path" ]]; then
+    path="${base%/}/$fallback"
+  fi
+  # 未设置 DATA_BASE_DIR 时，相对路径由 repo_dir 解析，与 Compose 的相对路径规则一致。
+  path="${path#./}"
+  if command -v cygpath >/dev/null 2>&1; then
+    path="$(cygpath -u "$path")" || return
+  fi
+  [[ "$path" == /* ]] || path="$repo_dir/$path"
+  realpath -m -- "$path"
+}
+
+# 优先以当前用户执行宿主机文件操作，失败时尝试 sudo。
+# Args:
+#   $@: 要执行的命令和参数。
+prepare_host_files() {
+  "$@" || run_host_sudo "$@"
+}
+
+# 提升宿主机文件操作权限；自动化部署不允许交互输入密码。
+# Args:
+#   $@: 要执行的命令和参数。
+run_host_sudo() {
+  command -v sudo >/dev/null 2>&1 || return 1
+  if ( -t 0 || -t 2 ); then
+    sudo "$@"
+  else
+    sudo -n "$@"
+  fi
+}
+
+# 初始化宿主机目录，已存在的目录保留现状。
+# Args:
+#   $1: 宿主机路径。
+ensure_host_directory() {
+  local path="$1"
+  [[ -d "$path" ]] && return 0
+  deploy_step "创建宿主机目录 $path"
+  if ! prepare_host_files mkdir -p -- "$path"; then
+    echo "无法创建 $path。请检查宿主机目录权限或 sudo 权限。" >&2
+    return 1
+  fi
+}
+
+# 从源码或离线包准备只读配置模板，保留宿主机已有文件。
+# Args:
+#   $1: 宿主机目录。
+#   $@: 目录参数之后为模板文件列表。
+seed_host_config() {
+  local directory="$1" source filename
+  shift
+  ensure_host_directory "$directory" || return
+  for source in "$@"; do
+    filename="${source##*/}"
+    if [[ ! -e "$directory/$filename" ]]; then
+      deploy_step "准备宿主机配置 $directory/$filename"
+      prepare_host_files cp -n -- "$source" "$directory/$filename" || return
+    fi
+  done
+}
+
 acquire_deploy_lock() {
   local lock_file="${XDG_RUNTIME_DIR:-/tmp}/deepclaw-release.lock"
   if ! command -v flock >/dev/null 2>&1; then
@@ -190,9 +265,22 @@ require_rustfs() {
 }
 
 deploy_gateway() {
-  local source="$1" image
+  local source="$1" image config_dir cert_dir
   deploy_stage "部署 OpenResty 网关"
   require_backend
+  # 网关配置从仓库的 deploy/openresty 只读挂载，部署前确认模板存在。
+  config_dir="$repo_dir/deploy/openresty"
+  if [[ ! -f "$config_dir/deepclaw.conf" ]]; then
+    echo "缺少网关配置 $config_dir/deepclaw.conf。" >&2
+    return 1
+  fi
+  deploy_ok "网关配置已就绪 $config_dir/deepclaw.conf"
+  cert_dir="$(host_mount_path GATEWAY_CERT_DIR certs)" || return
+  ensure_host_directory "$cert_dir" || return
+  if [[ ! -f "$cert_dir/deepclaw.crt" || ! -f "$cert_dir/deepclaw.key" ]]; then
+    echo "请在 $cert_dir 放置 deepclaw.crt 和 deepclaw.key 后再部署网关。" >&2
+    return 1
+  fi
   image="$(compose --profile gateway config --images gateway)"
   if [[ "$source" == local ]]; then
     deploy_step "检查部署包 OpenResty 镜像"

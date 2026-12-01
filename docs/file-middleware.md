@@ -41,6 +41,8 @@ flowchart LR
 
 将已有 Markdown 导出为 Word 时，调用 `write_file(format="docx", source_file_id="文件 ID")`。省略 `name` 时沿用源文件的基本文件名，生成新文件时须指定 `name`。
 
+生成 Markdown 或 Word 时，正文里的 `![说明](/api/charts/<文件名>)` 和 `![说明](/api/files/<文件 ID>/download)` 会自动内联：Markdown 写入 `data:<mime>;base64,...`，Word 把独立图片行插入为文档图片并按版心宽度缩放。外部图片地址、非站内地址或超过 8 MB 的图片保持原样，不阻断文件生成。
+
 生成 Markdown 或 Word 时，正文里的 `![说明](/charts/<文件名>)` 和 `![说明](/api/files/<文件 ID>/download)` 会自动内联：Markdown 写入 `data:<mime>;base64,...`，Word 把独立图片行插入为文档图片并按版心宽度缩放。外部图片地址、非站内地址或超过 8 MB 的图片保持原样，不阻断文件生成。
 
 TXT 和 Markdown 的行号来自文本。DOCX 的行号来自按正文顺序提取的段落和表格文本。PDF 用 PyMuPDF 提取文本层，按全文件连续编号并返回原始页码。无文字页用页码标记，扫描页可在后续接入多模态读取。Excel 的每张 Sheet 各自从第 1 行编号，保留空行和原始列坐标。缓存以文件 ID 和解析版本为键，读取与搜索引用同一份编号。

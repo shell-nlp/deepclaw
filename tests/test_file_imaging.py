@@ -28,9 +28,9 @@ def test_collect_markdown_images_resolves_chart_url(monkeypatch) -> None:
     """
     monkeypatch.setattr(images_module, "read_chart_png", lambda file_name: PNG_BYTES)
 
-    images = asyncio.run(collect_markdown_images("![](/charts/1_ab.png)", "user-1"))
+    images = asyncio.run(collect_markdown_images("![](/api/charts/1_ab.png)", "user-1"))
 
-    assert images == {"/charts/1_ab.png": PNG_BYTES}
+    assert images == {"/api/charts/1_ab.png": PNG_BYTES}
 
 
 def test_collect_markdown_images_resolves_chat_file_url(monkeypatch) -> None:
@@ -87,9 +87,9 @@ def test_inline_markdown_images_replaces_only_resolved_urls() -> None:
     Args:
         无。
     """
-    markdown = "![图表](/charts/1_ab.png) 与 ![外链](https://example.com/x.png)"
+    markdown = "![图表](/api/charts/1_ab.png) 与 ![外链](https://example.com/x.png)"
 
-    result = inline_markdown_images(markdown, {"/charts/1_ab.png": PNG_BYTES})
+    result = inline_markdown_images(markdown, {"/api/charts/1_ab.png": PNG_BYTES})
 
     assert "data:image/png;base64," in result
     assert "https://example.com/x.png" in result
@@ -102,8 +102,8 @@ def test_generate_docx_embeds_resolved_image() -> None:
         无。
     """
     data = generate_docx(
-        "## 报告\n\n![](/charts/1_ab.png)\n",
-        {"/charts/1_ab.png": PNG_BYTES},
+        "## 报告\n\n![](/api/charts/1_ab.png)\n",
+        {"/api/charts/1_ab.png": PNG_BYTES},
     )
 
     with ZipFile(BytesIO(data)) as archive:

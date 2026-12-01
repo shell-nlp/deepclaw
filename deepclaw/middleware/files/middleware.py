@@ -223,7 +223,7 @@ async def write_file(
     sheets: list[SheetRequest] | None = None,
     source_file_id: str | None = None,
 ) -> str:
-    """用正文或表格生成文件，或将已有 Markdown 导出为 Word。回复中使用返回的 download_url 作为 Markdown 下载链接。
+    """用正文或表格生成文件，或将已有 Markdown 导出为 Word。成功后必须在最终回答中使用 `[文件名](download_url)` 展示全部生成文件，不得只给 file_id 或纯文本链接。
 
     Args:
         runtime: 框架注入的运行时。

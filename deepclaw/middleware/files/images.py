@@ -1,6 +1,6 @@
 """把 Markdown 里的平台图片链接解析为字节，并转成 base64 data URI。
 
-Markdown 报告和 Word 报告里的图表链接是 `/charts/<文件名>` 这类站内地址，
+Markdown 报告和 Word 报告里的图表链接是 `/api/charts/<文件名>` 这类站内地址，
 浏览器预览或 Word 打开时无法离线取得图片。生成文件时统一把站内图片内联，
 Markdown 写入 data URI，Word 直接嵌入图片。
 """
@@ -20,7 +20,7 @@ IMAGE_PATTERN = re.compile(
     r"!\[(?P<alt>[^\]]*)\]\((?P<url><[^>]+>|[^)\s]+)(?:\s+\"[^\"]*\")?\)"
 )
 DATA_URI_PATTERN = re.compile(r"^data:(?P<mime>[\w.+-]+/[\w.+-]+);base64,(?P<data>.+)$", re.DOTALL)
-CHART_PATH_PATTERN = re.compile(r"^/charts/(?P<file_name>[^/]+)$")
+CHART_PATH_PATTERN = re.compile(r"^/api/charts/(?P<file_name>[^/]+)$")
 FILE_PATH_PATTERN = re.compile(r"^/api/files/(?P<file_id>[^/]+)/download$")
 # 单张内联图片上限，避免 Markdown 报告被 base64 撑到几十 MB。
 MAX_INLINE_IMAGE_BYTES = 8 * 1024 * 1024

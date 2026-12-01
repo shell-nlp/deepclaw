@@ -114,7 +114,7 @@ class Settings(BaseSettings):
     AUTH_LOGIN_MAX_ATTEMPTS: int = Field(default=5, ge=1)
     AUTH_LOGIN_LOCK_MINUTES: int = Field(default=15, ge=1)
 
-    # 图表公网访问地址前缀，例如 https://example.com；为空时返回相对路径 /charts/xxx.png
+    # 图表访问地址前缀，可填自定义路径前缀；为空时返回相对路径 /api/charts/xxx.png
     CHART_PUBLIC_URL: str = ""
     # 图表对象保留时长和数量上限，避免对象存储中的图表无限增长
     CHART_RETENTION_HOURS: int = Field(default=24, ge=1, le=720)
