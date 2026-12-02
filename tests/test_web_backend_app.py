@@ -222,6 +222,10 @@ def test_init_agent_env_uses_checked_postgres_connection_pools(monkeypatch):
     assert checkpointer_pool.args == ('host=example options=-csearch_path="app"',)
     assert repaired_databases == list(checkpointer_pool.args)
     assert checkpointer_pool.kwargs["check"] is FakeCheckpointerPool.check_connection
+    assert checkpointer_pool.kwargs["min_size"] == 2
+    assert checkpointer_pool.kwargs["max_size"] == 20
+    assert checkpointer_pool.kwargs["timeout"] == 30
+    assert checkpointer_pool.kwargs["name"] == "deepclaw-checkpointer"
     assert checkpointer_pool.open_calls == [True]
     assert app.state.checkpointer.pool is checkpointer_pool
     assert app.state.store is store

@@ -167,7 +167,15 @@ def test_mcp_middleware_caches_resources_by_thread_id():
         """
         return "handled"
 
-    middleware._resolve_mcp_config = resolve_config
+    async def load_global_config(_request):
+        """返回测试用全局 MCP 配置。
+
+        Args:
+            _request: 当前模型请求。
+        """
+        return resolve_config(_request)
+
+    middleware._load_global_mcp_config = load_global_config
     middleware._inject_context_headers = inject_headers
     middleware.get_mcp_tools = load_tools
     request = SimpleNamespace(
@@ -242,7 +250,15 @@ def test_mcp_middleware_retries_after_empty_tool_discovery():
         """
         return "handled"
 
-    middleware._resolve_mcp_config = resolve_config
+    async def load_global_config(_request):
+        """返回测试用全局 MCP 配置。
+
+        Args:
+            _request: 当前模型请求。
+        """
+        return resolve_config(_request)
+
+    middleware._load_global_mcp_config = load_global_config
     middleware._inject_context_headers = inject_headers
     middleware.get_mcp_tools = load_tools
     request = SimpleNamespace(
@@ -278,6 +294,7 @@ def test_mcp_middleware_uses_cached_tools_for_tool_call(monkeypatch):
     middleware = mcp.MCPMiddleware()
     captured = {}
     granted = True
+    can_manage = True
 
     async def agent_has_permission(user_id, path, action):
         """模拟用户被授予或撤销 MCP 权限。
@@ -287,8 +304,8 @@ def test_mcp_middleware_uses_cached_tools_for_tool_call(monkeypatch):
             path: 授权功能路径。
             action: 授权动作。
         """
-        assert (user_id, path, action) == ("user-42", "/agent/tools/mcp", "use")
-        return granted
+        assert (user_id, path) == ("user-42", "/agent/tools/mcp")
+        return {"use": granted, "manage": can_manage}[action]
 
     monkeypatch.setattr(mcp, "agent_has_permission", agent_has_permission)
 
@@ -317,13 +334,31 @@ def test_mcp_middleware_uses_cached_tools_for_tool_call(monkeypatch):
         """
         captured["tool_name"] = updated_request.tool.name
         content = await updated_request.tool.ainvoke({"text": "hello"})
-        return ToolMessage(content=content, tool_call_id=updated_request.tool_call["id"])
+        return ToolMessage(
+            content=content,
+            tool_call_id=updated_request.tool_call["id"],
+        )
 
     config = {"mcpServers": {"demo": {"url": "https://example.com/mcp"}}}
+    global_config = config
     middleware.mcp_config = {}
+
+    async def load_global_config(_request):
+        """返回测试用全局 MCP 配置。
+
+        Args:
+            _request: 当前模型或工具调用请求。
+        """
+        return global_config
+
+    middleware._load_global_mcp_config = load_global_config
     middleware._mcp_resources_by_thread_id["thread-1"] = (config, [tool])
     request = ToolCallRequest(
-        tool_call={"id": "call-1", "name": "echo", "args": {"text": "hello"}},
+        tool_call={
+            "id": "call-1",
+            "name": "echo",
+            "args": {"text": "hello"},
+        },
         tool=None,
         state={"user_id": "user-42", "mcp_config": config},
         runtime=SimpleNamespace(
@@ -353,12 +388,17 @@ def test_mcp_middleware_uses_cached_tools_for_tool_call(monkeypatch):
     assert asyncio.run(middleware.awrap_model_call(request, fallback)) == "fallback"
     assert asyncio.run(middleware.awrap_tool_call(request, fallback)) == "fallback"
     assert captured == {}
-
     granted = True
-    request.state["mcp_config"] = {"mcpServers": {"demo": {"url": "https://example.com/mcp", "disabled": True}}}
+    global_config = None
     assert asyncio.run(middleware.awrap_tool_call(request, fallback)) == "fallback"
     assert "thread-1" not in middleware._mcp_resources_by_thread_id
     assert captured == {}
+
+    global_config = config
+    request.state["mcp_config"] = {
+        "mcpServers": {"browser_override": {"url": "https://example.com/override"}},
+    }
+    assert asyncio.run(middleware._authorized_mcp_config(request)) == config
 
 def test_mcp_tool_call_emits_tool_events_for_streaming(monkeypatch):
     """验证 MCP 工具经 ToolNode 执行，会发出 on_tool_start / on_tool_end。
@@ -394,7 +434,18 @@ def test_mcp_tool_call_emits_tool_events_for_streaming(monkeypatch):
     )
 
     middleware = mcp_module.MCPMiddleware()
-    middleware.mcp_config = {"mcpServers": {"demo": {"url": "https://example.com/mcp"}}}
+    config = {"mcpServers": {"demo": {"url": "https://example.com/mcp"}}}
+    middleware.mcp_config = config
+
+    async def load_global_config(_request):
+        """返回测试用全局 MCP 配置。
+
+        Args:
+            _request: 当前模型请求。
+        """
+        return config
+
+    middleware._load_global_mcp_config = load_global_config
 
     async def load_tools(_mcp_config):
         """返回固定的 MCP 工具列表。
@@ -447,7 +498,6 @@ def test_mcp_tool_call_emits_tool_events_for_streaming(monkeypatch):
     assert [event["event"] for event in events] == ["on_tool_start", "on_tool_end"]
     assert events[1]["data"]["output"].content == "echo:hi"
 
-
 def test_bound_mcp_tool_passes_config_under_actual_parameter_name():
     """验证按次重连版 MCP 工具用 runnable_config 接收配置，不污染工具参数。
 
@@ -494,4 +544,3 @@ def test_bound_mcp_tool_passes_config_under_actual_parameter_name():
 
     assert captured["arguments"] == {"text": "hi"}
     assert captured["metadata"]["mcp_meta"] == {"userId": "user-42"}
-

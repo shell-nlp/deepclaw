@@ -43,6 +43,7 @@ export interface ActorCapabilities {
   canReadChatFiles: boolean
   canWriteChatFiles: boolean
   canUseMcp: boolean
+  canManageMcp: boolean
   canViewKnowledge: boolean
   canManageKnowledge: boolean
   canManageSkills: boolean
@@ -124,6 +125,7 @@ export function getActorCapabilities(actor: ActorState): ActorCapabilities {
     canReadChatFiles: allowed('/api/files', 'read'),
     canWriteChatFiles: allowed('/api/files', 'write'),
     canUseMcp: allowed('/agent/tools/mcp', 'use'),
+    canManageMcp: allowed('/agent/tools/mcp', 'manage'),
     canViewKnowledge: actor.isGuest || !hasPermissions || allowed('/api/rag/knowledge-bases/list', 'read'),
     canManageKnowledge: actor.isGuest || !hasPermissions || allowed('/api/rag/knowledge-bases/list', 'write'),
     canManageSkills: actor.isGuest || !hasPermissions || allowed('/api/agent/skills/list', 'write'),

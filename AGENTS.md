@@ -105,6 +105,7 @@
 - `deepclaw/web_backend/lifespan.py`
   应用生命周期入口。负责：
   - 启动前 `validate_runtime_settings()` 配置快速失败校验
+  - 启动完成前预热 tokenizer；Docker 在联网构建阶段将 `cl100k_base`、`o200k_base` 写入 `TIKTOKEN_CACHE_DIR=/opt/tiktoken-cache` 并随镜像发布，离线运行时不下载编码文件。智能体日志记录开始、首事件和完成耗时，MCP 加载日志记录实际耗时。
   - checkpointer 与 store 初始化
   - `AgentRegistry` 发现、RunStore 初始化与 Thread 回填
   - `AgentRuntimeCache` 图预热
@@ -119,12 +120,13 @@
   - `auth` / `rbac` / `channels` / `devices` / `knowledge_bases` 默认元数据数据库选择
   - 优先使用 `PG_DATABASE_URL`，未配置时共用 `DEEPCLAW_HOME/deepclaw.db`。可在 `.env` 用 `SQLITE_DB_PATH` 覆盖，相对路径以 `DEEPCLAW_HOME` 为基准。
   - `sqlite_migration.py` 在 SQLite 模式启动时将历史分库中身份、策略、设备、渠道、知识库及旧 cron 表一次性迁入统一库，迁移成功后可清理旧文件。向量索引仍使用 `SQLITE_VECTOR_DB_PATH`。
+  - LangGraph 检查点与长期记忆使用独立 PostgreSQL 连接池，默认最小 2、最大各 20、等待上限 30 秒，分别由 `PG_AGENT_POOL_MIN_SIZE`、`PG_CHECKPOINTER_POOL_MAX_SIZE`、`PG_STORE_POOL_MAX_SIZE` 和 `PG_AGENT_POOL_TIMEOUT_SECONDS` 调整。连接设置 `application_name`，运行失败日志记录原始错误、稳定错误码、耗时、线程、智能体和连接池状态。
 
 - `deepclaw/web_backend/common/agui_runs.py`
   AG-UI Run 公共执行逻辑、统一 Runs 路径解析、渠道 Agent URL 与 runtime-config 路由。
 - `deepclaw/web_backend/common/agui_schemas.py`
   AG-UI HTTP 协议模型，当前包含 `AgUiRunRequest`、`RunSnapshotResponse` 与 Thread/Agent 响应模型。
-- `deepclaw/web_backend/mcp_router.py` 提供 MCP 工具清单预览，沿用 MCP 使用权限，仅获取工具说明与输入参数。HTTP/HTTPS 服务支持直接填写公网、内网或本机地址并预览，无需预先加入 `MCP_CONFIG`；stdio 服务仍需先由管理员配置在 `MCP_CONFIG`。MCP 管理页通过 `McpServerEditor.tsx` 单独新增、编辑和测试服务，支持表单与单服务 JSON 两种输入方式，保存时合并为浏览器中的 `mcpServers` 配置，保留批量编辑入口。智能体每轮按生效配置校验会话工具缓存。
+- `deepclaw/web_backend/mcp_router.py` / `mcp_store.py` 提供全局 MCP 配置与工具清单预览。服务配置和总开关保存在统一元数据数据库的 `mcp_global_config` 单行表中，首次启动用 `MCP_CONFIG` 播种；`GET/PUT /api/mcp/config` 和工具预览要求 `/agent/tools/mcp` 的 `manage` 权限，只有管理员可读写。聊天调用要求 `use` 权限，所有具备该权限的账号由 `MCPMiddleware` 直接读取服务端全局配置，浏览器不再提交或持久化 MCP 配置；旧 localStorage 配置仅由管理员页面提示迁移一次。MCP 管理页通过 `McpServerEditor.tsx` 新增、编辑和测试服务，支持表单、单服务 JSON 和批量编辑。智能体每轮按全局配置校验会话工具缓存。
 - `deepclaw/agent_registry.py`
   统一 Agent 基类与自动发现入口。定义 `Agent` 与 `AgentRegistry`，扫描 `deepclaw.agents.*.agent` 模块并校验 `agent_id`、默认智能体和 `build_agent` 构建入口。
 - `deepclaw/web_backend/agui/runtime.py`

@@ -46,6 +46,7 @@ interface AppSidebarProps {
   actor: ActorState
   canManageUsers?: boolean
   canManageRoles?: boolean
+  canManageMcp?: boolean
   accountMenuOpen: boolean
   onAccountMenuOpenChange: (open: boolean) => void
   onLogout: () => void
@@ -104,6 +105,7 @@ export function AppSidebar({
   actor,
   canManageUsers = actor.role === 'admin',
   canManageRoles = actor.role === 'admin',
+  canManageMcp = actor.role === 'admin',
   accountMenuOpen,
   onAccountMenuOpenChange,
   onLogout,
@@ -271,15 +273,17 @@ export function AppSidebar({
           <SidebarIcon name="skills" />
           <span className={styles.sidebarButtonLabel}>技能管理</span>
         </button>
-        <button
-          className={`${styles.sidebarButton} ${
-            viewMode === 'mcp' ? styles.sidebarButtonActive : ''
-          }`}
-          onClick={() => onNavigate('mcp')}
-        >
-          <SidebarIcon name="mcp" />
-          <span className={styles.sidebarButtonLabel}>MCP 管理</span>
-        </button>
+        {canManageMcp && (
+          <button
+            className={`${styles.sidebarButton} ${
+              viewMode === 'mcp' ? styles.sidebarButtonActive : ''
+            }`}
+            onClick={() => onNavigate('mcp')}
+          >
+            <SidebarIcon name="mcp" />
+            <span className={styles.sidebarButtonLabel}>MCP 管理</span>
+          </button>
+        )}
         <button
           className={`${styles.sidebarButton} ${
             viewMode === 'models' ? styles.sidebarButtonActive : ''

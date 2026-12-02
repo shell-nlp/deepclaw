@@ -117,7 +117,7 @@ checkpoint 统一持久化，前端构建产物由同一个进程静态托管。
 
 ![MCP 管理](assets/img/mcp_management.png)
 
-用于维护 MCP 配置，并控制通用 Agent 请求是否附带 MCP 服务定义。
+用于维护服务端全局 MCP 配置和总开关。管理员保存后，所有具备 MCP 使用权限的账号在智能体运行中统一使用，浏览器不再保存服务配置。
 
 ### 渠道管理
 
@@ -829,8 +829,13 @@ BACKEND_TYPE=local_shell
 | `TAVILY_API_KEY` | 启用联网搜索工具 |
 | `USE_TOOL_SEARCH` | 启用延迟工具搜索 |
 | `USE_COPILOTKIT` | 启用 CopilotKit 中间件 |
-| `MCP_CONFIG` | 默认 MCP 服务配置（JSON） |
+| `MCP_CONFIG` | 首次启动写入全局 MCP 配置的种子（JSON）；后续由管理员在 MCP 管理中维护 |
 | `PHOENIX_COLLECTOR_ENDPOINT` | 启用 Phoenix tracing |
+| `PG_AGENT_POOL_MIN_SIZE` | LangGraph 检查点和长期记忆连接池的最小连接数，默认 `2` |
+| `PG_CHECKPOINTER_POOL_MAX_SIZE` | 检查点连接池最大连接数，默认 `20` |
+| `PG_STORE_POOL_MAX_SIZE` | 长期记忆连接池最大连接数，默认 `20` |
+| `PG_AGENT_POOL_TIMEOUT_SECONDS` | LangGraph 连接池获取连接的等待上限，默认 `30` 秒 |
+| `TIKTOKEN_CACHE_DIR` | tokenizer 缓存目录；Docker 镜像内置 `/opt/tiktoken-cache`，离线运行无需下载 |
 | `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | 首次启动时自举的管理员账号 |
 | `AUTH_TOKEN_EXPIRE_DAYS` | 访问令牌有效期天数，默认 `1` |
 | `AUTH_ALLOW_REGISTRATION` | 是否开放公开注册，默认 `false`，账号由管理员创建 |

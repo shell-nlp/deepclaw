@@ -118,7 +118,6 @@ type UseChatRuntimeDeps = {
   contentBlockCounterRef: MutableRefObject<number>
   requestModeRef: MutableRefObject<RequestMode>
   requestKnowledgeBaseRef: MutableRefObject<KnowledgeBase | null>
-  requestMcpConfigRef: MutableRefObject<Record<string, unknown> | null>
   retryActionsRef: MutableRefObject<Map<string, () => void | Promise<void>>>
   setMessagesAndRef: (
     updater: Message[] | ((prev: Message[]) => Message[])
@@ -148,8 +147,6 @@ type UseChatRuntimeDeps = {
   ) => void
   knowledgeIndexNames: string[]
   primaryKnowledgeBase: KnowledgeBase | null
-  mcpConfig: Record<string, unknown> | null
-  mcpEnabled: boolean
   activeChatModeId: string
   setManagementError: (value: string) => void
   textareaRef: MutableRefObject<HTMLTextAreaElement | null>
@@ -205,7 +202,6 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     contentBlockCounterRef,
     requestModeRef,
     requestKnowledgeBaseRef,
-    requestMcpConfigRef,
     retryActionsRef,
     setMessagesAndRef,
     setThreadRunning,
@@ -225,8 +221,6 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     navigateTo,
     knowledgeIndexNames,
     primaryKnowledgeBase,
-    mcpConfig,
-    mcpEnabled,
     activeChatModeId,
     setManagementError,
     textareaRef,
@@ -1168,7 +1162,6 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
       setManagementError(`智能体 ${selectedAgentId} 当前不可用。`)
       return
     }
-    const requestMcpConfig = requestMode === 'agent' && mcpEnabled ? (mcpConfig ?? { mcpServers: {} }) : null
     if (requestMode === 'rag' && knowledgeIndexNames.length === 0) {
       setManagementError('启用知识库问答后，必须先选择至少一个知识库。')
       navigateTo('knowledge', 'libraries')
@@ -1223,7 +1216,6 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     contentBlockCounterRef.current = 0
     requestModeRef.current = requestMode
     requestKnowledgeBaseRef.current = primaryKnowledgeBase
-    requestMcpConfigRef.current = requestMcpConfig
     addMessage({
       id: assistantMessageId,
       role: 'ai',
@@ -1237,7 +1229,6 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     runtime.assistantMessageId = assistantMessageId
     runtime.requestMode = requestMode
     runtime.requestKnowledgeBase = primaryKnowledgeBase
-    runtime.requestMcpConfig = requestMcpConfig
 
     abortControllerRef.current = new AbortController()
     runtime.abortController = abortControllerRef.current
@@ -1251,9 +1242,6 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
       if (knowledgeIndexNames.length > 0) {
         // 知识库模式由中间件自动检索，通用模式交给 retrieve_context 工具按需检索。
         state.index_names = knowledgeIndexNames
-      }
-      if (requestMode === 'agent') {
-        state.mcp_config = requestMcpConfig
       }
       const runInput = createAgUiRunInput({
         agentId: selectedAgentId,

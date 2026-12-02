@@ -99,6 +99,8 @@ export default function ChatInterface() {
     mcpConfigDraft,
     setMcpConfigDraft,
     mcpEnabled,
+    mcpLoading,
+    mcpSaving,
     mcpNotice,
     mcpError,
     skills,
@@ -229,6 +231,7 @@ export default function ChatInterface() {
           actor={actor}
           canManageUsers={actorCapabilities.canManageUsers}
           canManageRoles={actorCapabilities.canManageRoles}
+          canManageMcp={actorCapabilities.canManageMcp}
           accountMenuOpen={accountMenuOpen}
           onAccountMenuOpenChange={setAccountMenuOpen}
           onLogout={handleLogout}
@@ -334,13 +337,15 @@ export default function ChatInterface() {
             </div>
           ) : viewMode === 'mcp' ? (
             <div className={styles.managementViewport}>
-              {actorCapabilities.canUseMcp ? <McpManagementView
+              {actorCapabilities.canManageMcp ? <McpManagementView
                 mcpEnabled={mcpEnabled}
                 mcpConfigDraft={mcpConfigDraft}
                 mcpConfigDirty={mcpConfigDirty}
                 mcpNotice={mcpNotice}
                 mcpError={mcpError}
                 draftError={mcpDraftParseResult.error}
+                loading={mcpLoading}
+                saving={mcpSaving}
                 savedServerCount={savedMcpParseResult.serverSummaries.length}
                 savedServerSummaries={savedMcpParseResult.serverSummaries}
                 savedConfig={savedMcpParseResult.config}
@@ -353,7 +358,7 @@ export default function ChatInterface() {
                 onToggleMcpServer={toggleMcpServer}
                 onLoadMcpExample={loadMcpExample}
                 onClearMcpConfig={clearMcpConfig}
-              /> : <p>当前账号没有使用 MCP 的权限。</p>}
+              /> : <p>当前账号没有管理 MCP 的权限。</p>}
             </div>
           ) : viewMode === 'models' ? (
             <div className={styles.managementViewport}>

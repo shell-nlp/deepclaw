@@ -1,23 +1,42 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import { DEFAULT_MCP_CONFIG_TEMPLATE } from '../utils/constants'
 import { parseMcpConfig } from '../utils'
 import type { ViewMode } from '../utils/types'
 
+type McpRequest = <T>(path: string, init?: RequestInit) => Promise<T>
+type GlobalMcpState = {
+  enabled: boolean
+  configuration: Record<string, unknown>
+  revision: number
+}
+
 /**
- * 管理 MCP 配置草稿、启用状态与本地持久化。
+ * 管理管理员配置的全局 MCP 草稿、开关和服务操作。
  *
  * Args:
  *   viewMode: 当前页面视图，用于离开 MCP 页时清理提示。
  *   isKnowledgeMode: 当前是否处于知识库问答模式。
+ *   requestJson: 携带登录凭据的接口请求函数。
+ *   canManage: 当前账号是否具备 MCP 管理权限。
+ *   isGuest: 当前是否尚未登录。
  */
-export function useMcpConfig(viewMode: ViewMode, isKnowledgeMode: boolean) {
+export function useMcpConfig(
+  viewMode: ViewMode,
+  isKnowledgeMode: boolean,
+  requestJson: McpRequest,
+  canManage: boolean,
+  isGuest: boolean,
+) {
   const [mcpConfigDraft, setMcpConfigDraft] = useState('')
   const [savedMcpConfigText, setSavedMcpConfigText] = useState('')
   const [mcpConfig, setMcpConfig] = useState<Record<string, unknown> | null>(null)
   const [mcpEnabled, setMcpEnabled] = useState(false)
+  const [revision, setRevision] = useState(0)
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [mcpNotice, setMcpNotice] = useState('')
   const [mcpError, setMcpError] = useState('')
 
@@ -31,65 +50,108 @@ export function useMcpConfig(viewMode: ViewMode, isKnowledgeMode: boolean) {
     if (viewMode !== 'mcp') setMcpNotice('')
   }, [viewMode])
 
+  const apply_remote_state = useCallback((state: GlobalMcpState) => {
+    const configuration = state.configuration?.mcpServers
+      ? state.configuration
+      : { mcpServers: {} }
+    const formatted = JSON.stringify(configuration, null, 2)
+    setSavedMcpConfigText(formatted)
+    setMcpConfigDraft(formatted)
+    setMcpConfig(configuration)
+    setMcpEnabled(state.enabled)
+    setRevision(state.revision)
+  }, [])
+
+  const load_global_config = useCallback(async () => {
+    if (isGuest || !canManage) {
+      setMcpConfig(null)
+      setSavedMcpConfigText('')
+      setMcpConfigDraft('')
+      setMcpEnabled(false)
+      setRevision(0)
+      return
+    }
+    setLoading(true)
+    setMcpError('')
+    try {
+      const state = await requestJson<GlobalMcpState>('/api/mcp/config')
+      apply_remote_state(state)
+      const has_servers = Boolean((state.configuration?.mcpServers as Record<string, unknown> | undefined) &&
+        Object.keys(state.configuration.mcpServers as Record<string, unknown>).length)
+      const legacy = localStorage.getItem('rag_mcp_config') || ''
+      localStorage.removeItem('rag_mcp_config')
+      localStorage.removeItem('rag_mcp_enabled')
+      if (!has_servers && legacy && parseMcpConfig(legacy).config) {
+        setMcpConfigDraft(legacy)
+        setMcpNotice('检测到旧浏览器配置，请核对后保存为全局配置。')
+      }
+    } catch (error) {
+      if ((error as { status?: number }).status !== 401) {
+        setMcpError(error instanceof Error ? error.message : '读取全局 MCP 配置失败。')
+      }
+    } finally {
+      setLoading(false)
+    }
+  }, [apply_remote_state, canManage, isGuest, requestJson])
+
+  useEffect(() => {
+    void load_global_config()
+  }, [load_global_config])
+
   const mcpDraftParseResult = parseMcpConfig(mcpConfigDraft)
   const savedMcpParseResult = parseMcpConfig(savedMcpConfigText)
   const mcpConfigDirty = mcpConfigDraft !== savedMcpConfigText
   const activeServerCount = savedMcpParseResult.serverSummaries.filter((server) => server.enabled).length
 
-  const initializeMcpConfig = (raw: string, enabled: boolean) => {
-    const parsed = parseMcpConfig(raw)
-    setMcpConfigDraft(raw)
-    setSavedMcpConfigText(raw)
-    setMcpConfig(parsed.config)
-    setMcpEnabled(enabled)
-    if (raw && parsed.error) {
-      setMcpError(`本地保存的 MCP 配置无效：${parsed.error}`)
-    }
-  }
-
-  const saveMcpConfig = (raw = mcpConfigDraft) => {
-    const trimmed = raw.trim()
-
-    if (!trimmed) {
-      try {
-        localStorage.removeItem('rag_mcp_config')
-      } catch {
-        setMcpError('无法写入浏览器存储，请检查浏览器设置。')
-        return false
-      }
-      setSavedMcpConfigText('')
-      setMcpConfigDraft('')
-      setMcpConfig(null)
-      setMcpNotice('MCP 配置已清空。')
-      setMcpError('')
+  const save_remote = useCallback(async (
+    configuration: Record<string, unknown>,
+    enabled: boolean,
+    success_notice: string,
+  ) => {
+    setSaving(true)
+    setMcpError('')
+    try {
+      const state = await requestJson<GlobalMcpState>('/api/mcp/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ configuration, enabled, expected_revision: revision }),
+      })
+      apply_remote_state(state)
+      setMcpNotice(success_notice)
+      localStorage.removeItem('rag_mcp_config')
+      localStorage.removeItem('rag_mcp_enabled')
       return true
+    } catch (error) {
+      if ((error as { status?: number }).status === 409) {
+        await load_global_config()
+        setMcpNotice('')
+        setMcpError('MCP 配置已被其他管理员修改，已刷新为最新配置。')
+      } else {
+        setMcpNotice('')
+        setMcpError(error instanceof Error ? error.message : '保存全局 MCP 配置失败。')
+      }
+      return false
+    } finally {
+      setSaving(false)
     }
+  }, [apply_remote_state, load_global_config, requestJson, revision])
 
+  const saveMcpConfig = async (raw = mcpConfigDraft) => {
+    const trimmed = raw.trim()
+    if (!trimmed) {
+      return save_remote({ mcpServers: {} }, mcpEnabled, '全局 MCP 配置已清空。')
+    }
     const parsed = parseMcpConfig(trimmed)
     if (!parsed.config || parsed.error) {
       setMcpNotice('')
       setMcpError(parsed.error || 'MCP 配置无效，无法保存。')
       return false
     }
-
-    const formatted = JSON.stringify(parsed.config, null, 2)
-    try {
-      localStorage.setItem('rag_mcp_config', formatted)
-    } catch {
-      setMcpError('无法写入浏览器存储，请检查浏览器设置。')
-      return false
-    }
-
-    setSavedMcpConfigText(formatted)
-    setMcpConfigDraft(formatted)
-    setMcpConfig(parsed.config)
-    setMcpNotice(`已保存 ${parsed.serverSummaries.length} 个 MCP 服务配置。`)
-    setMcpError('')
-    return true
+    return save_remote(parsed.config, mcpEnabled, `已保存 ${parsed.serverSummaries.length} 个全局 MCP 服务。`)
   }
 
-  /** 合并并保存单个服务。Args: originalName 为原服务名，name 为新名称，server 为连接配置。 */
-  const saveMcpServer = (originalName: string | null, name: string, server: Record<string, unknown>) => {
+  /** 合并并保存单个全局服务。Args: originalName 为原服务名，name 为新名称，server 为连接配置。 */
+  const saveMcpServer = async (originalName: string | null, name: string, server: Record<string, unknown>) => {
     const config = savedMcpParseResult.config
     const entries = Object.entries(config?.mcpServers ?? {})
     if (entries.some(([key]) => key === name && key !== originalName)) {
@@ -98,11 +160,11 @@ export function useMcpConfig(viewMode: ViewMode, isKnowledgeMode: boolean) {
     }
     const servers = entries.map(([key, value]) => key === originalName ? [name, server] : [key, value])
     if (originalName === null) servers.push([name, server])
-    return saveMcpConfig(JSON.stringify({ ...config, mcpServers: Object.fromEntries(servers) }))
+    return save_remote({ ...config, mcpServers: Object.fromEntries(servers) }, mcpEnabled, '全局 MCP 服务已保存。')
   }
 
-  /** 更新已保存的服务开关。Args: name 为服务名称。 */
-  const toggleMcpServer = (name: string) => {
+  /** 更新全局服务开关。Args: name 为服务名称。 */
+  const toggleMcpServer = async (name: string) => {
     const config = savedMcpParseResult.config
     const servers = config?.mcpServers as Record<string, Record<string, unknown>> | undefined
     if (!servers || !Object.prototype.hasOwnProperty.call(servers, name)) return
@@ -110,18 +172,7 @@ export function useMcpConfig(viewMode: ViewMode, isKnowledgeMode: boolean) {
     if (server.disabled === true) delete server.disabled
     else server.disabled = true
     const next = { ...config, mcpServers: { ...servers, [name]: server } }
-    const formatted = JSON.stringify(next, null, 2)
-    try {
-      localStorage.setItem('rag_mcp_config', formatted)
-    } catch {
-      setMcpError('无法写入浏览器存储，请检查浏览器设置。')
-      return
-    }
-    setSavedMcpConfigText(formatted)
-    if (!mcpConfigDirty) setMcpConfigDraft(formatted)
-    setMcpConfig(next)
-    setMcpError('')
-    setMcpNotice(server.disabled ? '已停用服务，下次发送消息时生效。' : '已启用服务，下次发送消息时生效。')
+    await save_remote(next, mcpEnabled, server.disabled ? '已停用全局服务，下次发送消息时生效。' : '已启用全局服务，下次发送消息时生效。')
   }
 
   const formatMcpConfig = () => {
@@ -138,27 +189,13 @@ export function useMcpConfig(viewMode: ViewMode, isKnowledgeMode: boolean) {
       return
     }
     setMcpConfigDraft(JSON.stringify(parsed.config, null, 2))
-    setMcpNotice('MCP 草稿已格式化，尚未保存到本地配置。')
+    setMcpNotice('MCP 草稿已格式化，尚未保存到全局配置。')
     setMcpError('')
   }
 
-  const toggleMcpEnabled = () => {
-    if (mcpEnabled) {
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('rag_mcp_enabled', 'false')
-      }
-      setMcpEnabled(false)
-      setMcpNotice('MCP 已停用。')
-      setMcpError('')
-      return
-    }
-
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('rag_mcp_enabled', 'true')
-    }
-    setMcpEnabled(true)
-    setMcpNotice('MCP 已启用，下次发送消息时生效。')
-    setMcpError('')
+  const toggleMcpEnabled = async () => {
+    await save_remote(mcpConfig ?? { mcpServers: {} }, !mcpEnabled,
+      !mcpEnabled ? '全局 MCP 已启用，下次发送消息时生效。' : '全局 MCP 已停用。')
   }
 
   const loadMcpExample = () => {
@@ -169,7 +206,7 @@ export function useMcpConfig(viewMode: ViewMode, isKnowledgeMode: boolean) {
 
   const clearMcpConfig = () => {
     setMcpConfigDraft('')
-    setMcpNotice('已清空 MCP 草稿，点击“保存配置”后会同步清空本地配置。')
+    setMcpNotice('已清空 MCP 草稿，点击“保存配置”后会同步清空全局配置。')
     setMcpError('')
   }
 
@@ -192,7 +229,8 @@ export function useMcpConfig(viewMode: ViewMode, isKnowledgeMode: boolean) {
     mcpDraftParseResult,
     savedMcpParseResult,
     mcpConfigDirty,
-    initializeMcpConfig,
+    loading,
+    saving,
     saveMcpConfig,
     saveMcpServer,
     formatMcpConfig,

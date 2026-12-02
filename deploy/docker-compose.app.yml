@@ -24,6 +24,7 @@ services:
       PG_DATABASE_MANAGED_MIGRATIONS: "true"
       HOST: "0.0.0.0"
       PORT: "7869"
+      TIKTOKEN_CACHE_DIR: /opt/tiktoken-cache
       OBJECT_STORAGE_PROVIDER: ${OBJECT_STORAGE_PROVIDER:-rustfs}
       RUSTFS_ENDPOINT_URL: ${RUSTFS_ENDPOINT_URL:-http://rustfs:9000}
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?请填写 RustFS 管理账号}

@@ -60,6 +60,13 @@ PERMISSION_DEFINITIONS = (
         rules=[RbacPermissionRuleResponse(path="/agent/tools/mcp", action="use")],
     ),
     RbacPermissionDefinitionResponse(
+        code="mcp.manage",
+        group="能力与连接",
+        name="管理 MCP",
+        description="配置、测试和启停对所有用户生效的 MCP 服务。",
+        rules=[RbacPermissionRuleResponse(path="/agent/tools/mcp", action="manage")],
+    ),
+    RbacPermissionDefinitionResponse(
         code="knowledge.view",
         group="知识库",
         name="查看知识库",

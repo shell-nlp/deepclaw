@@ -1,5 +1,6 @@
 import asyncio
 import os
+from time import perf_counter
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
@@ -16,6 +17,8 @@ from deepclaw.middleware.cron.executor import schedule_worker
 from deepclaw.middleware.cron.schedule_store import get_schedule_store
 from deepclaw.middleware.files.service import close_file_service, file_retention_worker
 from deepclaw.settings import settings
+from deepclaw.utils import prewarm_token_counter
+from deepclaw.web_backend.mcp_store import get_mcp_config_store
 from deepclaw.web_backend.model_store import get_model_catalog_store
 from deepclaw.web_backend.agui.runtime import AgentRuntimeCache
 from deepclaw.web_backend.agent.run_store import (
@@ -36,6 +39,7 @@ from deepclaw.web_backend.common.agui_runs import (
 )
 from deepclaw.web_backend.knowledge_bases.service import get_knowledge_base_manager
 from deepclaw.utils.db import postgres_conninfo
+from deepclaw.web_backend.pg_pool_diagnostics import register_postgres_pool, unregister_postgres_pool
 from deepclaw.web_backend.postgres_bootstrap import initialize_postgres
 from deepclaw.web_backend.postgres_migrate import check_postgres_version, repair_dev_checkpoints
 from deepclaw.web_backend.sqlite_migration import migrate_sqlite_metadata
@@ -135,17 +139,21 @@ async def init_agent_env(app: FastAPI) -> None:
             await asyncio.to_thread(repair_dev_checkpoints, database_conninfo)
         checkpointer_pool = AsyncConnectionPool(
             database_conninfo,
-            min_size=1,
-            max_size=10,
+            min_size=settings.PG_AGENT_POOL_MIN_SIZE,
+            max_size=settings.PG_CHECKPOINTER_POOL_MAX_SIZE,
+            timeout=settings.PG_AGENT_POOL_TIMEOUT_SECONDS,
+            name="deepclaw-checkpointer",
             kwargs={
                 "autocommit": True,
                 "prepare_threshold": 0,
                 "row_factory": dict_row,
+                "application_name": "deepclaw-checkpointer",
             },
             check=AsyncConnectionPool.check_connection,
             open=False,
         )
         await checkpointer_pool.open(wait=True)
+        register_postgres_pool("checkpointer", checkpointer_pool)
         checkpointer = AsyncPostgresSaver(checkpointer_pool)
         if not settings.PG_DATABASE_MANAGED_MIGRATIONS:
             await checkpointer.setup()
@@ -159,17 +167,29 @@ async def init_agent_env(app: FastAPI) -> None:
         store_ctx = AsyncPostgresStore.from_conn_string(
             database_conninfo,
             pool_config={
-                "min_size": 1,
-                "max_size": 10,
+                "min_size": settings.PG_AGENT_POOL_MIN_SIZE,
+                "max_size": settings.PG_STORE_POOL_MAX_SIZE,
+                "timeout": settings.PG_AGENT_POOL_TIMEOUT_SECONDS,
+                "name": "deepclaw-langgraph-store",
                 "check": AsyncConnectionPool.check_connection,
+                "kwargs": {"application_name": "deepclaw-langgraph-store"},
             },
         )
         store = await store_ctx.__aenter__()
+        if isinstance(getattr(store, "conn", None), AsyncConnectionPool):
+            register_postgres_pool("langgraph_store", store.conn)
         if not settings.PG_DATABASE_MANAGED_MIGRATIONS:
             await store.setup()
         app.state.langgraph_store_ctx = store_ctx
         app.state.store = store
-        logger.info("使用 AsyncPostgresStore 作为长期记忆")
+        logger.info(
+            "LangGraph PostgreSQL 连接池就绪 checkpointer={}/{} store={}/{} timeout={}s",
+            settings.PG_AGENT_POOL_MIN_SIZE,
+            settings.PG_CHECKPOINTER_POOL_MAX_SIZE,
+            settings.PG_AGENT_POOL_MIN_SIZE,
+            settings.PG_STORE_POOL_MAX_SIZE,
+            settings.PG_AGENT_POOL_TIMEOUT_SECONDS,
+        )
     else:
         from langgraph.checkpoint.memory import InMemorySaver
         from langgraph.store.memory import InMemoryStore
@@ -298,6 +318,19 @@ async def app_lifespan(app: FastAPI):
         await asyncio.to_thread(migrate_sqlite_metadata, Path(HOME_PATH))
     model_store = get_model_catalog_store()
     await model_store.initialize()
+    tokenizer_started = perf_counter()
+    try:
+        await asyncio.to_thread(prewarm_token_counter, model_name=settings.CHAT_MODEL_NAME)
+        logger.info("Tokenizer 预热完成 duration_ms={:.2f}", (perf_counter() - tokenizer_started) * 1000)
+    except Exception as exc:
+        logger.warning(
+            "Tokenizer 预热失败，首次对话可能变慢 duration_ms={:.2f} error_type={} error={}",
+            (perf_counter() - tokenizer_started) * 1000,
+            type(exc).__name__,
+            str(exc),
+        )
+    mcp_store = get_mcp_config_store()
+    await mcp_store.initialize()
     validate_runtime_settings()
     setup_observability()
     await init_agent_env(app)
@@ -347,6 +380,8 @@ async def app_lifespan(app: FastAPI):
             await model_watch
         await model_store.engine.dispose()
         get_model_catalog_store.cache_clear()
+        await mcp_store.engine.dispose()
+        get_mcp_config_store.cache_clear()
         schedule_task.cancel()
         with suppress(asyncio.CancelledError):
             await schedule_task
@@ -370,7 +405,9 @@ async def app_lifespan(app: FastAPI):
         await close_file_service()
         checkpointer_pool = getattr(app.state, "agent_checkpointer_pool", None)
         if checkpointer_pool is not None:
+            unregister_postgres_pool("checkpointer")
             await checkpointer_pool.close()
         store_ctx = getattr(app.state, "langgraph_store_ctx", None)
         if store_ctx is not None:
+            unregister_postgres_pool("langgraph_store")
             await store_ctx.__aexit__(None, None, None)

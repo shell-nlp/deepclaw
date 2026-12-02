@@ -84,31 +84,6 @@ export function useChatPageController() {
   const [showInterrupt, setShowInterrupt] = useState(false)
   const [interruptData, setInterruptData] = useState<InterruptData | null>(null)
   const [toolCallDurations, setToolCallDurations] = useState<Record<string, number>>({})
-  const {
-    mcpConfigDraft,
-    setMcpConfigDraft,
-    mcpConfig,
-    mcpEnabled,
-    mcpNotice,
-    mcpError,
-    mcpDraftParseResult,
-    savedMcpParseResult,
-    mcpConfigDirty,
-    initializeMcpConfig,
-    saveMcpConfig,
-    saveMcpServer,
-    formatMcpConfig,
-    toggleMcpEnabled,
-    toggleMcpServer,
-    loadMcpExample,
-    clearMcpConfig,
-    mcpStatusLabel,
-  } = useMcpConfig(viewMode, isKnowledgeMode)
-
-
-
-
-
   const [managementError, setManagementError] = useState('')
   const [managementNotice, setManagementNotice] = useState('')
   const resetUserScopedStateRef = useRef<() => void>(() => {})
@@ -142,6 +117,33 @@ export function useChatPageController() {
     onActorChange: () => resetUserScopedStateRef.current(),
     setManagementNotice,
   })
+
+  const {
+    mcpConfigDraft,
+    setMcpConfigDraft,
+    mcpEnabled,
+    mcpNotice,
+    mcpError,
+    mcpDraftParseResult,
+    savedMcpParseResult,
+    mcpConfigDirty,
+    loading: mcpLoading,
+    saving: mcpSaving,
+    saveMcpConfig,
+    saveMcpServer,
+    formatMcpConfig,
+    toggleMcpEnabled,
+    toggleMcpServer,
+    loadMcpExample,
+    clearMcpConfig,
+    mcpStatusLabel,
+  } = useMcpConfig(
+    viewMode,
+    isKnowledgeMode,
+    requestJson,
+    actorCapabilities.canManageMcp,
+    actor.isGuest,
+  )
 
   const deviceState = useDevices(requestJson, actor)
   useEffect(() => {
@@ -181,7 +183,6 @@ export function useChatPageController() {
   const contentBlockCounterRef = useRef(0)
   const requestModeRef = useRef<RequestMode>('agent')
   const requestKnowledgeBaseRef = useRef<KnowledgeBase | null>(null)
-  const requestMcpConfigRef = useRef<Record<string, unknown> | null>(null)
   const retryActionsRef = useRef<Map<string, () => void | Promise<void>>>(
     new Map()
   )
@@ -231,7 +232,6 @@ export function useChatPageController() {
     contentBlockCounterRef.current = runtime.contentBlockCounter
     requestModeRef.current = runtime.requestMode
     requestKnowledgeBaseRef.current = runtime.requestKnowledgeBase
-    requestMcpConfigRef.current = runtime.requestMcpConfig
     abortControllerRef.current = runtime.abortController
   }, [])
 
@@ -275,7 +275,6 @@ export function useChatPageController() {
     runtime.contentBlockCounter = contentBlockCounterRef.current
     runtime.requestMode = requestModeRef.current
     runtime.requestKnowledgeBase = requestKnowledgeBaseRef.current
-    runtime.requestMcpConfig = requestMcpConfigRef.current
     runtime.abortController = abortControllerRef.current
     return runtime
   }, [
@@ -309,7 +308,6 @@ export function useChatPageController() {
       contentBlockCounterRef.current = 0
       requestModeRef.current = 'agent'
       requestKnowledgeBaseRef.current = null
-      requestMcpConfigRef.current = null
       abortControllerRef.current = null
       isChatAtBottomRef.current = true
       if (typeof window !== 'undefined') {
@@ -481,16 +479,11 @@ export function useChatPageController() {
     if (typeof window === 'undefined') return
 
     const freshSessionId = generateSessionId()
-    const storedMcpConfig = localStorage.getItem('rag_mcp_config') || ''
-    const storedMcpEnabled = localStorage.getItem('rag_mcp_enabled') === 'true'
-
     localStorage.setItem('rag_chat_session_id', freshSessionId)
     activeThreadIdRef.current = freshSessionId
     messagesRef.current = []
     setSessionId(freshSessionId)
     getThreadRuntime(freshSessionId)
-    initializeMcpConfig(storedMcpConfig, storedMcpEnabled)
-
     // 按后端 runtime-config 获取统一 AG-UI 路径与可用智能体
     void fetch(getApiUrl(RUNTIME_CONFIG_API_PATH))
       .then(async (response) => {
@@ -741,7 +734,6 @@ export function useChatPageController() {
     contentBlockCounterRef,
     requestModeRef,
     requestKnowledgeBaseRef,
-    requestMcpConfigRef,
     retryActionsRef,
     setMessagesAndRef,
     setThreadRunning,
@@ -761,8 +753,6 @@ export function useChatPageController() {
     navigateTo,
     knowledgeIndexNames,
     primaryKnowledgeBase,
-    mcpConfig,
-    mcpEnabled: mcpEnabled && actorCapabilities.canUseMcp,
     activeChatModeId,
     setManagementError,
     textareaRef,
@@ -861,6 +851,8 @@ export function useChatPageController() {
     mcpConfigDraft,
     setMcpConfigDraft,
     mcpEnabled,
+    mcpLoading,
+    mcpSaving,
     mcpNotice,
     mcpError,
     skills,

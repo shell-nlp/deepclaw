@@ -10,6 +10,7 @@ from mcp.server.fastmcp import FastMCP
 from deepclaw.middleware.mcp import MCPMiddleware
 from deepclaw.web_backend.auth.dependencies import CurrentActor, require_authenticated_actor
 from deepclaw.web_backend.auth.rbac import dependencies
+from deepclaw.web_backend import mcp_router as mcp_router_module
 from deepclaw.web_backend.mcp_router import McpToolsRequest, _discover_tools, _discovery_address, router
 
 
@@ -69,14 +70,16 @@ def test_list_mcp_tools_without_invoking_them(monkeypatch, free_tcp_port):
             """
             return CurrentActor(is_guest=False, user_id="tester", email="tester@example.com", role="user")
 
-        def check_permission(*args, **kwargs):
+        def check_permission(actor, *, path, action, owner):
             """按测试步骤允许或禁止读取工具元数据。
 
             Args:
-                args: 授权主体。
-                kwargs: 资源路径与操作等授权参数。
+                actor: 授权主体。
+                path: MCP 授权资源。
+                action: 请求所需的操作。
+                owner: 资源归属。
             """
-            return allowed
+            return path == "/agent/tools/mcp" and (action == "use" or (action == "manage" and allowed))
 
         app.dependency_overrides[require_authenticated_actor] = test_actor
         monkeypatch.setattr(dependencies, "is_allowed", check_permission)
@@ -126,7 +129,13 @@ def test_unconfigured_stdio_still_requires_server_config(monkeypatch):
     Args:
         monkeypatch: 清空服务端默认 MCP 配置。
     """
+    class EmptyStore:
+        async def load(self):
+            """返回空全局配置。"""
+            return {"configuration": {"mcpServers": {}}}
+
     monkeypatch.setattr(MCPMiddleware, "mcp_config", {})
+    monkeypatch.setattr(mcp_router_module, "get_mcp_config_store", lambda: EmptyStore())
     with pytest.raises(HTTPException) as error:
         asyncio.run(_discover_tools(McpToolsRequest(name="local", server={"type": "stdio", "command": "test-command"})))
     assert error.value.status_code == 422

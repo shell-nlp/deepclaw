@@ -14,16 +14,18 @@ interface McpManagementViewProps {
   mcpNotice: string
   mcpError: string
   draftError: string
+  loading: boolean
+  saving: boolean
   savedServerCount: number
   savedServerSummaries: McpServerSummary[]
   savedConfig: Record<string, unknown> | null
   requestJson: McpRequest
   onMcpConfigDraftChange: (value: string) => void
-  onSaveMcpConfig: () => boolean
-  onSaveMcpServer: (originalName: string | null, name: string, server: Record<string, unknown>) => boolean
+  onSaveMcpConfig: () => Promise<boolean>
+  onSaveMcpServer: (originalName: string | null, name: string, server: Record<string, unknown>) => Promise<boolean>
   onFormatMcpConfig: () => void
-  onToggleMcpEnabled: () => void
-  onToggleMcpServer: (name: string) => void
+  onToggleMcpEnabled: () => Promise<void>
+  onToggleMcpServer: (name: string) => Promise<void>
   onLoadMcpExample: () => void
   onClearMcpConfig: () => void
 }
@@ -35,6 +37,8 @@ export function McpManagementView({
   mcpNotice,
   mcpError,
   draftError,
+  loading,
+  saving,
   savedServerCount,
   savedServerSummaries,
   savedConfig,
@@ -78,9 +82,9 @@ export function McpManagementView({
           <p>管理通用 Agent 可用的外部工具服务。</p>
         </div>
         <div className={styles.extensionHeadingActions}>
-          <span className={styles.extensionCount}>{savedServerCount} 个已保存</span>
-          <button className={styles.extensionSecondaryButton} onClick={() => setEditorOpen(true)}>批量配置</button>
-          <button className={styles.extensionPrimaryButton} onClick={() => setServerEditor({ name: null, config: {} })}>
+          <span className={styles.extensionCount}>{loading ? '正在同步全局配置…' : `${savedServerCount} 个全局服务`}</span>
+          <button className={styles.extensionSecondaryButton} disabled={loading || saving} onClick={() => setEditorOpen(true)}>批量配置</button>
+          <button className={styles.extensionPrimaryButton} disabled={loading || saving} onClick={() => setServerEditor({ name: null, config: {} })}>
             <span aria-hidden="true">＋</span> 新增服务
           </button>
         </div>
@@ -97,7 +101,7 @@ export function McpManagementView({
         <div className={styles.extensionSettingIcon} aria-hidden="true">M</div>
         <div className={styles.extensionSettingText}>
           <strong>在对话中使用 MCP</strong>
-          <span>控制通用 Agent 是否使用 MCP。服务开关在下次发送消息时生效。</span>
+          <span>管理员配置由服务端统一保存，对所有用户生效；变更在下次发送消息时生效。</span>
         </div>
         <button
           type="button"
@@ -105,7 +109,8 @@ export function McpManagementView({
           aria-checked={mcpEnabled}
           aria-label="在对话中使用 MCP"
           className={`${styles.extensionSwitch} ${mcpEnabled ? styles.extensionSwitchOn : ''}`}
-          onClick={onToggleMcpEnabled}
+          disabled={loading || saving}
+          onClick={() => void onToggleMcpEnabled()}
         >
           <span />
         </button>
@@ -158,7 +163,8 @@ export function McpManagementView({
               aria-checked={server.enabled}
               aria-label={`启用 MCP 服务 ${server.name}`}
               className={`${styles.extensionSwitch} ${server.enabled ? styles.extensionSwitchOn : ''}`}
-              onClick={() => onToggleMcpServer(server.name)}
+              disabled={saving}
+              onClick={() => void onToggleMcpServer(server.name)}
             ><span /></button>
             </div>
             </div>
@@ -182,11 +188,12 @@ export function McpManagementView({
           requestJson={requestJson}
           onClose={() => setServerEditor(null)}
           onSave={(name, config) => {
-            const saved = onSaveMcpServer(serverEditor.name, name, config)
-            if (saved) {
-              if (expandedServer === serverEditor.name && serverEditor.name !== null) setExpandedServer(name)
-              setServerEditor(null)
-            }
+            void onSaveMcpServer(serverEditor.name, name, config).then((saved) => {
+              if (saved) {
+                if (expandedServer === serverEditor.name && serverEditor.name !== null) setExpandedServer(name)
+                setServerEditor(null)
+              }
+            })
           }}
         />
       )}
@@ -203,7 +210,7 @@ export function McpManagementView({
               </div>
               <button className={styles.extensionIconButton} onClick={() => setEditorOpen(false)} aria-label="关闭配置编辑器" title="关闭">×</button>
             </div>
-            <p className={styles.extensionDialogHint}>{mcpConfigDirty ? '有未保存的更改。' : '使用 mcpServers JSON 配置服务，配置保存在此浏览器中。'}</p>
+            <p className={styles.extensionDialogHint}>{mcpConfigDirty ? '有未保存的更改。' : '使用 mcpServers JSON 配置全局 MCP 服务，保存后对所有用户生效。'}</p>
             <textarea
               className={styles.extensionCodeEditor}
               value={mcpConfigDraft}
@@ -223,8 +230,8 @@ export function McpManagementView({
               <div className={styles.extensionDialogActions}>
                 <button className={styles.extensionSecondaryButton} onClick={() => setEditorOpen(false)}>取消</button>
                 <button className={styles.extensionPrimaryButton} onClick={() => {
-                  if (onSaveMcpConfig()) setEditorOpen(false)
-                }} disabled={Boolean(draftError)}>保存配置</button>
+                  void onSaveMcpConfig().then((saved) => { if (saved) setEditorOpen(false) })
+                }} disabled={Boolean(draftError) || saving}>{saving ? '正在保存…' : '保存配置'}</button>
               </div>
             </div>
           </section>

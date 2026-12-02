@@ -13,6 +13,7 @@ from loguru import logger
 
 from deepclaw.patch.ag_ui_langgraph import DeepClawLangGraphAgent, install_reasoning_text_split
 from deepclaw.web_backend.model_store import find_chat_model
+from deepclaw.web_backend.pg_pool_diagnostics import postgres_pool_diagnostics
 from deepclaw.settings import settings
 from deepclaw.utils.model_factory import RUN_CHAT_MODEL, get_chat_model
 from deepclaw.web_backend.agent.run_store import (
@@ -31,6 +32,26 @@ STREAM_BATCH_CHARS = 4096
 STREAM_DELTAS = frozenset({
     "TEXT_MESSAGE_CONTENT", "REASONING_MESSAGE_CONTENT", "TOOL_CALL_ARGS",
 })
+
+
+def _classify_agent_error(message: str) -> tuple[str, str]:
+    """把运行错误转换为稳定代码和可读文案。
+
+    Args:
+        message: AG-UI RUN_ERROR 的原始消息。
+    """
+    normalized = message.lower()
+    if "couldn't get a connection after" in normalized or "pool timeout" in normalized:
+        return (
+            "DATABASE_POOL_TIMEOUT",
+            f"数据库连接池繁忙，未能及时获取 PostgreSQL 连接（{message}）",
+        )
+    if message.startswith("Recursion limit ") and "GRAPH_RECURSION_LIMIT" in message:
+        return (
+            "GRAPH_RECURSION_LIMIT",
+            "本轮已达到智能体执行步数上限。可以发送「继续」，或将任务拆成几步。",
+        )
+    return "RUN_ERROR", message
 
 
 def _delta_identity(event: Any) -> tuple[str, str] | None:
@@ -669,6 +690,13 @@ class AgentRunManager:
             payload: 本次 AG-UI 输入。
         """
         encoder = EventEncoder()
+        run_started = time.monotonic()
+        logger.info(
+            "智能体运行开始 run_id={} thread_id={} agent_id={}",
+            run_id,
+            payload.thread_id,
+            self.agent_id,
+        )
         await self.store.update_run_status(run_id, "running")
         owner_user_id = self._owner_user_id(payload)
         await self._prepare_langgraph_store(owner_user_id)
@@ -682,6 +710,8 @@ class AgentRunManager:
             emit_raw_events=False,
         )
         model_token = None
+        started = time.monotonic()
+        first_event_at: float | None = None
         try:
             state_input = dict(payload.state or {})
             model_id = state_input.pop("chat_model_id", None)
@@ -701,14 +731,21 @@ class AgentRunManager:
                 try:
                     async with aclosing(agent.run(payload)) as stream:
                         async for event in stream:
+                            if first_event_at is None:
+                                first_event_at = time.monotonic()
+                                logger.info(
+                                    "智能体首事件 run_id={} thread_id={} first_event_ms={:.2f}",
+                                    run_id,
+                                    payload.thread_id,
+                                    (first_event_at - run_started) * 1000,
+                                )
                             if event.type == EventType.RUN_ERROR:
                                 run_error = event.message
-                                if run_error.startswith("Recursion limit ") and "GRAPH_RECURSION_LIMIT" in run_error:
-                                    run_error = "本轮已达到智能体执行步数上限。可以发送「继续」，或将任务拆成几步。"
-                                    event = event.model_copy(update={
-                                        "message": run_error,
-                                        "code": "GRAPH_RECURSION_LIMIT",
-                                    })
+                                error_code, readable_error = _classify_agent_error(run_error)
+                                event = event.model_copy(update={
+                                    "message": readable_error,
+                                    "code": error_code,
+                                })
                             await queue.put(event)
                 except (Exception, asyncio.CancelledError) as exc:
                     stream_error = exc
@@ -716,9 +753,26 @@ class AgentRunManager:
             if stream_error is not None:
                 raise stream_error
             if run_error is not None:
-                await self.store.update_run_status(run_id, "error", run_error)
+                error_code, readable_error = _classify_agent_error(run_error)
+                logger.error(
+                    "智能体运行失败 run_id={} thread_id={} agent_id={} code={} duration_ms={:.2f} error={} pools={}",
+                    run_id,
+                    payload.thread_id,
+                    self.agent_id,
+                    error_code,
+                    (time.monotonic() - started) * 1000,
+                    run_error,
+                    postgres_pool_diagnostics(),
+                )
+                await self.store.update_run_status(run_id, "error", readable_error)
             else:
                 await self.store.update_run_status(run_id, "finished")
+                logger.info(
+                    "智能体运行完成 run_id={} thread_id={} duration_ms={:.2f}",
+                    run_id,
+                    payload.thread_id,
+                    (time.monotonic() - run_started) * 1000,
+                )
         except asyncio.CancelledError:
             await self.store.append_event(
                 run_id,
@@ -726,6 +780,15 @@ class AgentRunManager:
             )
             await self.store.update_run_status(run_id, "cancelled", "运行已取消")
         except Exception as exc:
+            logger.opt(exception=exc).error(
+                "智能体运行异常 run_id={} thread_id={} agent_id={} duration_ms={:.2f} error={} pools={}",
+                run_id,
+                payload.thread_id,
+                self.agent_id,
+                (time.monotonic() - started) * 1000,
+                str(exc),
+                postgres_pool_diagnostics(),
+            )
             error_message = str(exc)
             await self.store.append_event(
                 run_id,

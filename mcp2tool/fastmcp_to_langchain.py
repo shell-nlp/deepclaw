@@ -4,6 +4,7 @@ import asyncio
 import json
 from collections.abc import Sequence
 from contextlib import AsyncExitStack
+from functools import partial
 from pathlib import Path
 from typing import Any, Self
 
@@ -14,6 +15,7 @@ from mcp import ClientSession
 from mcp.client.sse import sse_client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.shared._httpx_utils import MCP_DEFAULT_SSE_READ_TIMEOUT, MCP_DEFAULT_TIMEOUT
 from mcp.shared.session import ProgressFnT
 from mcp.types import (
     AudioContent,
@@ -399,6 +401,18 @@ async def load_langchain_tools_from_mcp_config(
     ]
 
 
+def resolve_mcp_verify_ssl(config: dict[str, Any]) -> bool:
+    """读取单个远程 MCP 服务的证书校验设置。
+
+    Args:
+        config: 单个服务的连接配置。
+    """
+    verify_ssl = config.get("verify_ssl", False)
+    if not isinstance(verify_ssl, bool):
+        raise ValueError("verify_ssl 必须是 JSON 布尔值。")
+    return verify_ssl
+
+
 class StreamableHttpMCPClient:
     """MCP client that supports stdio, SSE, and streamable-http server configs."""
 
@@ -468,6 +482,7 @@ class StreamableHttpMCPClient:
                 "headers": config.get("headers"),
                 "timeout": float(config.get("timeout", 5)),
                 "sse_read_timeout": float(config.get("sse_read_timeout", 300)),
+                "verify_ssl": resolve_mcp_verify_ssl(config),
             }
         else:
             url = config.get("url")
@@ -477,10 +492,12 @@ class StreamableHttpMCPClient:
                 )
 
             headers = config.get("headers")
+            verify_ssl = resolve_mcp_verify_ssl(config)
             timeout = config.get("timeout")
             read_timeout = config.get("sse_read_timeout")
             http_client: httpx.AsyncClient | None = None
-            if headers is not None or timeout is not None or read_timeout is not None:
+            has_http_options = headers is not None or timeout is not None or read_timeout is not None
+            if has_http_options or not verify_ssl:
                 timeout_obj = None
                 if timeout is not None or read_timeout is not None:
                     base_timeout = float(timeout if timeout is not None else 30.0)
@@ -491,10 +508,13 @@ class StreamableHttpMCPClient:
                         base_timeout,
                         read=base_read_timeout,
                     )
+                elif not has_http_options:
+                    timeout_obj = httpx.Timeout(MCP_DEFAULT_TIMEOUT, read=MCP_DEFAULT_SSE_READ_TIMEOUT)
                 http_client = httpx.AsyncClient(
                     headers=headers,
                     timeout=timeout_obj,
                     follow_redirects=True,
+                    verify=verify_ssl,
                 )
 
             options = {
@@ -542,6 +562,11 @@ class StreamableHttpMCPClient:
                     stdio_client(self.transport_options["server"])
                 )
             elif self.transport == "sse":
+                http_options: dict[str, Any] = {}
+                if self.transport_options.get("verify_ssl") is False:
+                    http_options["httpx_client_factory"] = partial(
+                        httpx.AsyncClient, verify=False, follow_redirects=True
+                    )
                 read_stream, write_stream = await stack.enter_async_context(
                     sse_client(
                         self.transport_options["url"],
@@ -551,6 +576,7 @@ class StreamableHttpMCPClient:
                             "sse_read_timeout",
                             300,
                         ),
+                        **http_options,
                     )
                 )
             elif self.transport == "streamable-http":
@@ -579,8 +605,9 @@ class StreamableHttpMCPClient:
             await self.session.initialize()
             self._exit_stack = stack
             return self
-        except Exception:
-            await stack.aclose()
+        except BaseException as exc:
+            self.session = None
+            await stack.__aexit__(type(exc), exc, exc.__traceback__)
             raise
 
     async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:

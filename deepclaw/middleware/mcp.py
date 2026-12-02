@@ -2,6 +2,7 @@ import asyncio
 import json
 from copy import deepcopy
 from inspect import signature
+from time import perf_counter
 from typing import Any, cast
 from uuid import uuid4
 
@@ -22,6 +23,7 @@ from loguru import logger
 from deepclaw.agents.general.state import StateSchema
 from deepclaw.middleware.common import get_request_header_info
 from deepclaw.settings import settings
+from deepclaw.web_backend.mcp_store import get_mcp_config_store
 from deepclaw.web_backend.auth.rbac.dependencies import agent_has_permission
 from mcp2tool.fastmcp_to_langchain import load_langchain_tools_from_mcp_config
 
@@ -34,7 +36,7 @@ class MCPMiddleware(AgentMiddleware):
     """MCP 中间件，用于处理 MCP 相关相关的逻辑"""
 
     state_schema = StateSchema
-    # 发布版默认配置，来自 MCP_CONFIG；与 state.mcp_config 按 server 融合。
+    # 部署级 MCP_CONFIG 用于全局配置首次入库播种。
     mcp_config: dict[str, Any] = settings.MCP_CONFIG
 
     def __init__(self) -> None:
@@ -126,27 +128,30 @@ class MCPMiddleware(AgentMiddleware):
         header_info["X-Turn-Id"] = str(uuid4())
         return header_info
 
-    def _resolve_mcp_config(self, request) -> dict[str, Any] | None:
-        """解析本次请求实际使用的 MCP 配置，文件内配置与 state 配置融合。
+    async def _load_global_mcp_config(self, request) -> dict[str, Any] | None:
+        """读取面向所有用户生效的全局 MCP 配置。
 
         Args:
-            request: 中间件包装请求对象，通过 state 携带运行参数。
-
-        同名服务优先使用部署配置，浏览器可停用其列表中的同名服务。
-        显式传入空值表示关闭总开关。
+            request: 当前请求，保留参数以便按运行上下文扩展。
         """
-        state = request.state or {}
-        if "mcp_config" in state and state["mcp_config"] is None:
+        enabled, configuration = await get_mcp_config_store().load_runtime()
+        if not enabled:
             return None
-        context_config = state.get("mcp_config")
-        defaults = self.normalize_mcp_config(self.mcp_config)["mcpServers"] if self.mcp_config else {}
-        local = self.normalize_mcp_config(context_config)["mcpServers"] if context_config else {}
-        servers = {}
-        for name, config in (local | defaults).items():
-            if config.get("disabled") is True or local.get(name, {}).get("disabled") is True:
-                continue
-            servers[name] = {key: value for key, value in config.items() if key != "disabled"}
+        normalized = self.normalize_mcp_config(configuration)
+        servers = {
+            name: config
+            for name, config in normalized["mcpServers"].items()
+            if isinstance(config, dict) and config.get("disabled") is not True
+        }
         return {"mcpServers": servers} if servers else None
+
+    async def _authorized_mcp_config(self, request) -> dict[str, Any] | None:
+        """读取服务端全局 MCP 配置，拒绝浏览器覆盖。
+
+        Args:
+            request: 带运行时身份的模型或工具调用请求。
+        """
+        return await self._load_global_mcp_config(request)
 
     def _inject_context_headers(
         self,
@@ -254,6 +259,7 @@ class MCPMiddleware(AgentMiddleware):
         tool_name_prefix: bool,
     ):
         server_config = self.get_mcp_server_config(mcp_config, server_name)
+        started = perf_counter()
         try:
             tools = await asyncio.wait_for(
                 load_langchain_tools_from_mcp_config(
@@ -264,19 +270,21 @@ class MCPMiddleware(AgentMiddleware):
                 timeout=MCP_SERVER_LOAD_TIMEOUT_SECONDS,
             )
             logger.info(
-                "MCP 服务加载成功: server_name={}, transport={}, url={}, tool_count={}",
+                "MCP 服务加载成功: server_name={}, transport={}, url={}, tool_count={}, duration_ms={:.2f}",
                 server_name,
                 server_config.get("type"),
                 server_config.get("url"),
                 len(tools),
+                (perf_counter() - started) * 1000,
             )
             return tools
         except asyncio.TimeoutError:
             logger.warning(
-                "MCP 服务连接超时，已跳过: server_name={}, transport={}, url={}",
+                "MCP 服务连接超时，已跳过: server_name={}, transport={}, url={}, timeout_s={}",
                 server_name,
                 server_config.get("type"),
                 server_config.get("url"),
+                MCP_SERVER_LOAD_TIMEOUT_SECONDS,
             )
             return []
         except asyncio.CancelledError:
@@ -342,7 +350,7 @@ class MCPMiddleware(AgentMiddleware):
 
     async def awrap_model_call(self, request: ModelRequest, handler):
         thread_id = request.runtime.execution_info.thread_id
-        mcp_config = self._resolve_mcp_config(request)
+        mcp_config = await self._authorized_mcp_config(request)
         cached_resources = self._mcp_resources_by_thread_id.get(thread_id)
         if cached_resources is not None and cached_resources[0] != mcp_config:
             self._mcp_resources_by_thread_id.pop(thread_id, None)
@@ -466,7 +474,7 @@ class MCPMiddleware(AgentMiddleware):
         progress_callback = self._build_progress_callback(request.tool_call["id"])
         user_id = (getattr(request, "state", {}) or {}).get("user_id", "default")
         cached_resources = self._mcp_resources_by_thread_id.get(thread_id)
-        mcp_config = self._resolve_mcp_config(request)
+        mcp_config = await self._authorized_mcp_config(request)
         if cached_resources is not None and cached_resources[0] != mcp_config:
             self._mcp_resources_by_thread_id.pop(thread_id, None)
             cached_resources = None

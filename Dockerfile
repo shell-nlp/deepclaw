@@ -1,4 +1,4 @@
-# 默认只安装核心依赖，构建完整能力时传入：
+# 默认安装核心依赖和 MinIO 适配依赖，构建完整能力时传入：
 # docker build --build-arg UV_EXTRAS="--all-extras" .
 ARG UV_EXTRAS=""
 
@@ -17,7 +17,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # 设置 UV 镜像源为阿里云源，并确保复制到运行镜像的虚拟环境不依赖构建缓存。
 ENV UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/ \
-    UV_LINK_MODE=copy
+    UV_LINK_MODE=copy \
+    TIKTOKEN_CACHE_DIR=/opt/tiktoken-cache
 
 WORKDIR /deepclaw
 
@@ -25,6 +26,10 @@ WORKDIR /deepclaw
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-group dev --no-install-project $UV_EXTRAS
+
+# 在联网构建阶段内置常用 tokenizer，运行镜像无需访问互联网。
+RUN mkdir -p /opt/tiktoken-cache \
+    && .venv/bin/python -c "import tiktoken; [tiktoken.get_encoding(name) for name in ('cl100k_base', 'o200k_base')]"
 
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS runtime
 
@@ -47,10 +52,12 @@ ENV PATH="/deepclaw/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     HOME=/deepclaw/.deepclaw \
     XDG_CACHE_HOME=/deepclaw/.deepclaw/.cache \
+    TIKTOKEN_CACHE_DIR=/opt/tiktoken-cache \
     TZ=Asia/Shanghai
 
-# 只复制运行时需要的虚拟环境、后端源码、MCP 工具和前端静态导出。
+# 只复制运行时需要的虚拟环境、后端源码与 MCP 工具。
 COPY --from=python-builder /deepclaw/.venv /deepclaw/.venv
+COPY --from=python-builder /opt/tiktoken-cache /opt/tiktoken-cache
 COPY deepclaw ./deepclaw
 COPY mcp2tool ./mcp2tool
 COPY .sandbox.toml ./.sandbox.toml

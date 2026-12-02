@@ -24,5 +24,6 @@ p, admin, /api/models, read
 p, admin, /api/models, write
 p, admin, /api/models/*, read
 p, admin, /api/models/*, write
+p, admin, /agent/tools/mcp, manage
 
 g, admin, user

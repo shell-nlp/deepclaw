@@ -45,6 +45,11 @@ class Settings(BaseSettings):
     PG_DATABASE_URL: str | None = None
     PG_DATABASE_SCHEMA: str | None = Field(default=None, pattern=r"^([a-z_][a-z0-9_]{0,62})?$")
     PG_DATABASE_MANAGED_MIGRATIONS: bool = False
+    # LangGraph 检查点与长期记忆各自使用连接池；按单 worker 并发量调整。
+    PG_AGENT_POOL_MIN_SIZE: int = Field(default=2, ge=1, le=50)
+    PG_CHECKPOINTER_POOL_MAX_SIZE: int = Field(default=20, ge=1, le=100)
+    PG_STORE_POOL_MAX_SIZE: int = Field(default=20, ge=1, le=100)
+    PG_AGENT_POOL_TIMEOUT_SECONDS: float = Field(default=30, ge=1, le=300)
     SQLITE_DB_PATH: str | None = None
     # 默认 sqlite：单文件 sqlite-vec，无需任何中间件；也可选 pgsql / elasticsearch / none
     VECTOR_STORE_BACKEND: Literal["elasticsearch", "pgsql", "sqlite", "none"] = "sqlite"

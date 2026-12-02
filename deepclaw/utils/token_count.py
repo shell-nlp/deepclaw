@@ -22,6 +22,17 @@ from deepclaw.settings import settings
 TokenCounter = Callable[[str], int]
 
 
+def prewarm_token_counter(*, model_name: str | None = None, encoding_name: str | None = None) -> None:
+    """在应用启动阶段加载 tokenizer，避免首次对话下载编码文件。
+
+    Args:
+        model_name: 当前聊天模型名称。
+        encoding_name: 可选的 tiktoken 编码名称。
+    """
+    counter = _resolve_token_counter(model_name=model_name, encoding_name=encoding_name)
+    counter("DeepClaw tokenizer prewarm")
+
+
 def _dump_token_payload(value: Any) -> str:
     """返回用于 token 计数的紧凑字符串表示。
 
