@@ -9,6 +9,7 @@ import pytest
 from docx import Document
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessage, ToolMessage
 
 from deepclaw.middleware.cron.schedule_store import ScheduleStore, next_occurrence, utc_now
 from deepclaw.middleware.cron.schemas import ScheduleRequest
@@ -76,6 +77,145 @@ def test_second_interval_keeps_cadence(tmp_path, monkeypatch):
     asyncio.run(run())
 
 
+def test_generate_mode_runs_full_agent_graph(tmp_path, monkeypatch):
+    """验证生成模式进入应用内完整智能体图并交付最终回答。
+
+    Args:
+        tmp_path: 对象存储测试目录。
+        monkeypatch: 测试替换工具。
+    """
+
+    from deepclaw.middleware.cron import executor
+    from deepclaw.middleware.cron.agent_runner import AppScheduleAgentRunner
+
+    captured: dict = {}
+
+    class FakeGraph:
+        """记录完整智能体调用参数的测试图。"""
+
+        async def ainvoke(self, state, config):
+            """保存图入参并返回工具调用后的最终回答。
+
+            Args:
+                state: 写入 LangGraph 的初始状态。
+                config: LangGraph 运行配置。
+            """
+
+            captured["state"] = state
+            captured["config"] = config
+            return {
+                "messages": [
+                    state["messages"][0],
+                    AIMessage(content="", tool_calls=[{"name": "read_file", "args": {}, "id": "call-1"}]),
+                    ToolMessage(content="工具结果", tool_call_id="call-1"),
+                    AIMessage(content=[{"type": "text", "text": "完整智能体最终结果"}]),
+                ]
+            }
+
+    class FakeRuntime:
+        """返回测试图的运行时缓存。"""
+
+        async def get_graph(self, app, agent, checkpointer, store):
+            """返回测试图并记录解析出的智能体。
+
+            Args:
+                app: 当前应用。
+                agent: 当前智能体类。
+                checkpointer: 检查点存储。
+                store: 长期存储。
+            """
+
+            captured["agent"] = agent
+            return FakeGraph()
+
+    app = FastAPI()
+    app.state.agent_registry = SimpleNamespace(resolve=lambda _: SimpleNamespace(agent_id="agent"))
+    app.state.agent_runtime_cache = FakeRuntime()
+    app.state.checkpointer = None
+    app.state.store = None
+    run = executor.ScheduledRun(
+        id="run-1",
+        job_id="job-1",
+        owner="owner",
+        name="智能体任务",
+        scheduled_at=datetime(2026, 12, 3, 8, 0),
+        lease_until=datetime(2026, 12, 3, 8, 5),
+    )
+    task = ScheduleRequest(
+        name="智能体任务",
+        content="读取文件并生成经营分析",
+        interval_seconds=60,
+        mode="generate",
+    )
+
+    async def execute():
+        """执行完整智能体并验证定时任务最终结果落库。
+
+        Args:
+            无。
+        """
+
+        content = await AppScheduleAgentRunner(app).generate(run, task)
+        assert content == "完整智能体最终结果"
+        assert captured["state"]["user_id"] == "owner"
+        assert captured["state"]["internet_search"] is True
+        assert "读取文件并生成经营分析" in captured["state"]["messages"][0].content
+        expected_run_path = run.response().scheduled_at.isoformat()
+        assert expected_run_path in captured["state"]["messages"][0].content
+        config = captured["config"]
+        assert config["configurable"]["thread_id"] == "scheduled-task-run-1"
+        assert config["configurable"]["checkpoint_ns"] == "scheduled-task"
+        assert config["configurable"]["langgraph_auth_user"].identity == "owner"
+
+        class FakeStore:
+            """记录定时任务完成状态的存储。"""
+
+            async def finish(self, target, *, status, message, filename=None):
+                """保存测试结果。
+
+                Args:
+                    target: 当前执行记录。
+                    status: 执行状态。
+                    message: 执行结果。
+                    filename: 可选产物名称。
+                """
+
+                captured["finished"] = (target.id, status, message, filename)
+                return True
+
+        class FakeRunner:
+            """返回固定智能体正文的运行器。"""
+
+            async def generate(self, target, settings):
+                """记录生成调用并返回正文。
+
+                Args:
+                    target: 当前执行记录。
+                    settings: 当前任务配置。
+                """
+
+                captured["delivered"] = (target.id, settings.mode)
+                return "完整智能体最终结果"
+
+        async def active_user(user_id):
+            """返回有效账号。
+
+            Args:
+                user_id: 执行者账号。
+            """
+
+            return SimpleNamespace(is_active=True)
+
+        monkeypatch.setattr(executor, "get_auth_service", lambda: SimpleNamespace(
+            store=SimpleNamespace(get_user_by_user_id=active_user)
+        ))
+        await executor.deliver(FakeStore(), run, task, FakeRunner())
+        assert captured["delivered"] == ("run-1", "generate")
+        assert captured["finished"] == (
+            "run-1", "succeeded", "完整智能体最终结果", None,
+        )
+
+    asyncio.run(execute())
 @pytest.mark.parametrize("backend", [
     "sqlite", pytest.param("postgresql", marks=pytest.mark.skipif(
         not POSTGRES_URL, reason="需要临时 PostgreSQL 测试库"
@@ -270,4 +410,3 @@ def test_workers_deliver_once_and_share_results(backend, tmp_path, monkeypatch):
         client.portal.call(library.engine.dispose)
         client.portal.call(second_store.engine.dispose)
         client.portal.call(store.engine.dispose)
-

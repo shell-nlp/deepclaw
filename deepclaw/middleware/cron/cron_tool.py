@@ -24,7 +24,7 @@ async def cron_tool(
     日历周期使用五段 cron（分 时 日 月 周）或六段 cron（秒 分 时 日 月 周），
     例如 */10 * * * * * 表示每分钟的第 0、10、20、30、40、50 秒执行。
     IANA timezone 默认 Asia/Shanghai。修改触发类型时把旧的触发字段设为 null。
-    mode 可选 literal（原样交付，默认）或 generate（调用模型生成正文）。
+    mode 可选 literal（原样交付，默认）或 generate（进入完整智能体流程生成正文）。
     output 可选 notification（铃铛文字提醒，默认）、md 或 docx（铃铛中下载）。
     enabled 可启用或暂停任务。删除和修改前用 list 确认任务 ID。时间有歧义时先询问用户。
 

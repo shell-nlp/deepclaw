@@ -1,16 +1,13 @@
 import asyncio
-from io import BytesIO
 
-from docx import Document
-from langchain_core.messages import HumanMessage, SystemMessage
 from loguru import logger
 
 from deepclaw.common.object_storage import create_object_storage
+from deepclaw.middleware.cron.agent_runner import ScheduledAgentRunner
 from deepclaw.middleware.cron.schedule_store import RUN_TIMEOUT, ScheduleStore, ScheduledRun
 from deepclaw.middleware.cron.schemas import ScheduleRequest
 from deepclaw.middleware.files.service import get_file_service
 from deepclaw.settings import settings
-from deepclaw.utils import get_chat_model
 from deepclaw.web_backend.auth.rbac.dependencies import agent_has_permission
 from deepclaw.web_backend.auth.service import get_auth_service
 
@@ -43,12 +40,9 @@ def render_artifact(content: str, extension: str) -> bytes:
     """
     if extension == "md":
         return content.encode("utf-8")
-    document = Document()
-    for line in content.splitlines():
-        document.add_paragraph(line)
-    stream = BytesIO()
-    document.save(stream)
-    return stream.getvalue()
+    from deepclaw.middleware.files.formats import generate_docx
+
+    return generate_docx(content)
 
 
 def write_artifact(run: ScheduledRun, extension: str, content: str) -> None:
@@ -118,13 +112,19 @@ async def artifact_backfill_worker(store: ScheduleStore) -> None:
         await asyncio.sleep(ARTIFACT_RETRY_SECONDS)
 
 
-async def deliver(store: ScheduleStore, run: ScheduledRun, task: ScheduleRequest) -> None:
+async def deliver(
+    store: ScheduleStore,
+    run: ScheduledRun,
+    task: ScheduleRequest,
+    agent_runner: ScheduledAgentRunner | None = None,
+) -> None:
     """生成本次结果并完成投递。
 
     Args:
         store: 定时任务存储。
         run: 已领取的执行记录。
         task: 领取时保存的配置快照。
+        agent_runner: 完整智能体运行器，生成模式必须提供。
     """
     filename = None
     try:
@@ -135,18 +135,11 @@ async def deliver(store: ScheduleStore, run: ScheduledRun, task: ScheduleRequest
                 return
             content = task.content
             if task.mode == "generate":
-                model = get_chat_model()
-                output = await model.ainvoke([
-                    SystemMessage(content=(
-                        "你正在生成定时任务交付物。直接输出用户要求的正文。"
-                        f"本次计划执行时间（UTC）：{run.response().scheduled_at.isoformat()}。"
-                        + ("请输出纯文本，不带 Markdown 标记。" if task.output == "docx" else "")
-                    )),
-                    HumanMessage(content=content),
-                ])
-                content = output.text.strip()
+                if agent_runner is None:
+                    raise RuntimeError("定时任务智能体运行时未就绪")
+                content = (await agent_runner.generate(run, task)).strip()
                 if not content:
-                    raise ValueError("模型未返回正文")
+                    raise ValueError("智能体未返回正文")
             if task.output != "notification":
                 await asyncio.to_thread(write_artifact, run, task.output, content)
                 filename = f"{task.name}.{task.output}"
@@ -166,7 +159,10 @@ async def deliver(store: ScheduleStore, run: ScheduledRun, task: ScheduleRequest
             await publish_artifact(store, run)
 
 
-async def schedule_worker(store: ScheduleStore) -> None:
+async def schedule_worker(
+    store: ScheduleStore,
+    agent_runner: ScheduledAgentRunner | None = None,
+) -> None:
     """持续领取到期任务并回收过期执行记录。
 
     Args:
@@ -188,7 +184,7 @@ async def schedule_worker(store: ScheduleStore) -> None:
                     await store.expire_runs()
                     next_expiration_check = loop.time() + 30
                 if len(tasks) < MAX_CONCURRENT_RUNS and (claimed := await store.claim()) is not None:
-                    tasks.add(asyncio.create_task(deliver(store, *claimed)))
+                    tasks.add(asyncio.create_task(deliver(store, *claimed, agent_runner=agent_runner)))
                     continue
             except Exception as exc:
                 logger.warning("定时任务轮询失败 type={}", type(exc).__name__)
@@ -201,4 +197,3 @@ async def schedule_worker(store: ScheduleStore) -> None:
         for task in tasks:
             task.cancel()
         await asyncio.gather(backfill, *tasks, return_exceptions=True)
-

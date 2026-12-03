@@ -13,6 +13,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from deepclaw.agent_registry import AgentRegistry
 from deepclaw.constant import HOME_PATH, resolve_frontend_path
+from deepclaw.middleware.cron.agent_runner import AppScheduleAgentRunner
 from deepclaw.middleware.cron.executor import schedule_worker
 from deepclaw.middleware.cron.schedule_store import get_schedule_store
 from deepclaw.middleware.files.service import close_file_service, file_retention_worker
@@ -368,7 +369,7 @@ async def app_lifespan(app: FastAPI):
         await upload_manager.start_upload_workers()
     rbac_watch = asyncio.create_task(watch_rbac_revision()) if settings.RBAC_STORE_ENABLED else None
     schedule_store = get_schedule_store()
-    schedule_task = asyncio.create_task(schedule_worker(schedule_store))
+    schedule_task = asyncio.create_task(schedule_worker(schedule_store, AppScheduleAgentRunner(app)))
     file_retention_task = asyncio.create_task(file_retention_worker())
     model_watch = asyncio.create_task(watch_model_catalog(runtime_cache))
     try:
@@ -378,13 +379,13 @@ async def app_lifespan(app: FastAPI):
         model_watch.cancel()
         with suppress(asyncio.CancelledError):
             await model_watch
+        schedule_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await schedule_task
         await model_store.engine.dispose()
         get_model_catalog_store.cache_clear()
         await mcp_store.engine.dispose()
         get_mcp_config_store.cache_clear()
-        schedule_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await schedule_task
         await schedule_store.engine.dispose()
         get_schedule_store.cache_clear()
         if rbac_watch is not None:
