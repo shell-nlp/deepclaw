@@ -7,7 +7,7 @@ from langgraph.config import get_config
 from loguru import logger
 
 from deepclaw.utils import get_chat_model
-from deepclaw.utils.model_factory import DISABLE_THINKING_EXTRA_BODY
+from deepclaw.utils.model_factory import DISABLE_THINKING_EXTRA_BODY, get_chat_structured_output_format
 
 
 class RecommendedQuestionsMiddleware(AgentMiddleware):
@@ -33,18 +33,21 @@ class RecommendedQuestionsMiddleware(AgentMiddleware):
         class RecommendQuestions(TypedDict):
             questions: List[str]
 
+        structured_output_format = get_chat_structured_output_format()
+        if structured_output_format == "none":
+            logger.info("当前模型未声明结构化输出能力，跳过推荐问题生成。")
+            return
+        structured_method = "json_schema" if structured_output_format == "json_schema" else "json_mode"
+        extra_body = dict(DISABLE_THINKING_EXTRA_BODY)
+        if structured_output_format == "json_object":
+            extra_body["response_format"] = {"type": "json_object"}
         recommend_model = (
             get_chat_model()
             .with_structured_output(
                 schema=RecommendQuestions,
-                method="json_mode",
+                method=structured_method,
             )
-            .bind(
-                extra_body={
-                    **DISABLE_THINKING_EXTRA_BODY,
-                    "response_format": {"type": "json_object"},
-                }
-            )
+            .bind(extra_body=extra_body)
         )
         recommend_result = await recommend_model.ainvoke(
             [

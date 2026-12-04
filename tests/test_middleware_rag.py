@@ -197,6 +197,8 @@ class RecordingRouterModel:
 
     def __init__(self):
         self.configs: list[dict] = []
+        self.structured_method = None
+        self.bound_kwargs: dict = {}
 
     def with_structured_output(self, schema=None, method=None):
         """忽略结构化参数，返回自身。
@@ -205,6 +207,7 @@ class RecordingRouterModel:
             schema: 结构化输出模型。
             method: 结构化输出方式。
         """
+        self.structured_method = method
         return self
 
     def bind(self, **kwargs):
@@ -213,6 +216,7 @@ class RecordingRouterModel:
         Args:
             kwargs: 绑定参数。
         """
+        self.bound_kwargs = kwargs
         return self
 
     def invoke(self, messages, config=None):
@@ -226,8 +230,9 @@ class RecordingRouterModel:
         return {"原因": "日常问候", "路由": "LLM"}
 
 
-def test_internal_model_calls_do_not_emit_stream_events():
+def test_internal_model_calls_do_not_emit_stream_events(monkeypatch):
     """改写与路由的内部模型调用必须清空 callbacks，避免正文被污染。"""
+    monkeypatch.setattr(rag_module, "get_chat_structured_output_format", lambda: "json_object")
     rewrite_model = RecordingRewriteModel()
     rewrite_middleware = RAGMiddleware(
         DummyVectorStore(), rewrite_query=True, model=rewrite_model
@@ -246,6 +251,8 @@ def test_internal_model_calls_do_not_emit_stream_events():
     assert rewrite_model.configs[0]["tags"] == ["rag_internal"]
     assert router_model.configs[0]["callbacks"] == []
     assert router_model.configs[0]["tags"] == ["rag_internal"]
+    assert router_model.structured_method == "json_mode"
+    assert router_model.bound_kwargs["extra_body"]["response_format"] == {"type": "json_object"}
 
 
 def test_before_model_retrieves_with_configured_top_k(monkeypatch):

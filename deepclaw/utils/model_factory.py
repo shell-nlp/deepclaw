@@ -10,6 +10,7 @@ from langchain_core.messages.ai import AIMessageChunk
 from langchain_core.language_models import LanguageModelInput
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 
+from deepclaw.model_config import DEFAULT_STRUCTURED_OUTPUT_FORMAT, StructuredOutputFormat
 from deepclaw.settings import settings
 
 # 兼容网关关闭思考的统一参数：只传 enable_thinking 不足以关闭，必须同时给 thinking。
@@ -17,7 +18,14 @@ DISABLE_THINKING_EXTRA_BODY: dict[str, Any] = {
     "chat_template_kwargs": {"enable_thinking": False},
     "thinking": {"type": "disabled"},
 }
+ENABLE_THINKING_EXTRA_BODY: dict[str, Any] = {
+    "chat_template_kwargs": {"enable_thinking": True},
+    "thinking": {"type": "enabled"},
+}
 RUN_CHAT_MODEL: ContextVar[ChatOpenAI | None] = ContextVar("run_chat_model", default=None)
+RUN_CHAT_STRUCTURED_OUTPUT_FORMAT: ContextVar[StructuredOutputFormat | None] = ContextVar(
+    "run_chat_structured_output_format", default=None
+)
 
 
 class ReasoningChatOpenAI(ChatOpenAI):
@@ -153,6 +161,21 @@ def get_chat_model(
         profile={"max_input_tokens": selected.get("context_window") or settings.MODEL_CONTEXT_WINDOW},
         extra_body=DISABLE_THINKING_EXTRA_BODY.copy(),
     )
+
+
+def get_chat_structured_output_format() -> StructuredOutputFormat:
+    """返回当前聊天模型声明的结构化输出方式。
+
+    Args:
+        无。
+    """
+    from deepclaw import model_config
+
+    selected = RUN_CHAT_STRUCTURED_OUTPUT_FORMAT.get()
+    if selected in {"json_schema", "json_object", "none"}:
+        return selected
+    return model_config.active_chat_structured_output_format or DEFAULT_STRUCTURED_OUTPUT_FORMAT
+
 
 
 def get_embedding_model() -> OpenAIEmbeddings:

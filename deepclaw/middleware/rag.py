@@ -16,7 +16,7 @@ from loguru import logger
 from deepclaw.agents.rag.state import StateSchema
 from deepclaw.common.vector_store import AbstractVectorStore
 from deepclaw.settings import settings
-from deepclaw.utils.model_factory import DISABLE_THINKING_EXTRA_BODY
+from deepclaw.utils.model_factory import DISABLE_THINKING_EXTRA_BODY, get_chat_structured_output_format
 
 # 中间件内部的辅助模型调用（问题改写、检索路由）不应进入 AG-UI 事件流，
 # 否则它们的原始输出会被当成助手正文流式返回。
@@ -358,14 +358,21 @@ class RAGMiddleware(AgentMiddleware[CustomState]):
 
         router = "RAG"
         if self.retrieve_router and self.model:
+            structured_output_format = get_chat_structured_output_format()
+            if structured_output_format == "none":
+                return router
 
             class Output(TypedDict):
                 原因: str
                 路由: Literal["LLM", "RAG"]
 
+            structured_method = "json_schema" if structured_output_format == "json_schema" else "json_mode"
+            extra_body = dict(DISABLE_THINKING_EXTRA_BODY)
+            if structured_output_format == "json_object":
+                extra_body["response_format"] = {"type": "json_object"}
             structured_model = self.model.with_structured_output(
-                schema=Output, method="json_mode"
-            ).bind(extra_body=dict(DISABLE_THINKING_EXTRA_BODY))
+                schema=Output, method=structured_method
+            ).bind(extra_body=extra_body)
             value = invoke_internal_model(
                 structured_model,
                 [

@@ -1,6 +1,12 @@
 from langchain_core.messages.ai import AIMessageChunk
 
-from deepclaw.utils.model_factory import DISABLE_THINKING_EXTRA_BODY, ReasoningChatOpenAI, get_chat_model
+from deepclaw.utils.model_factory import (
+    DISABLE_THINKING_EXTRA_BODY,
+    RUN_CHAT_STRUCTURED_OUTPUT_FORMAT,
+    ReasoningChatOpenAI,
+    get_chat_model,
+    get_chat_structured_output_format,
+)
 
 
 def _convert(model: ReasoningChatOpenAI, chunk: dict) -> AIMessageChunk:
@@ -80,3 +86,16 @@ def test_reasoning_effort_is_forwarded_only_when_configured() -> None:
     payload = responses._get_request_payload("hello")
     assert payload["reasoning"] == {"effort": "high"}
     assert "reasoning_effort" not in payload
+
+
+def test_chat_structured_output_format_follows_current_model_context() -> None:
+    """验证后处理结构化输出方式跟随本轮所选模型。
+
+    Args:
+        无。
+    """
+    token = RUN_CHAT_STRUCTURED_OUTPUT_FORMAT.set("json_object")
+    try:
+        assert get_chat_structured_output_format() == "json_object"
+    finally:
+        RUN_CHAT_STRUCTURED_OUTPUT_FORMAT.reset(token)

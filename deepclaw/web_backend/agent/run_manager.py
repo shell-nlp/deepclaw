@@ -15,7 +15,11 @@ from deepclaw.patch.ag_ui_langgraph import DeepClawLangGraphAgent, install_reaso
 from deepclaw.web_backend.model_store import find_chat_model
 from deepclaw.web_backend.pg_pool_diagnostics import postgres_pool_diagnostics
 from deepclaw.settings import settings
-from deepclaw.utils.model_factory import RUN_CHAT_MODEL, get_chat_model
+from deepclaw.utils.model_factory import (
+    RUN_CHAT_MODEL,
+    RUN_CHAT_STRUCTURED_OUTPUT_FORMAT,
+    get_chat_model,
+)
 from deepclaw.web_backend.agent.run_store import (
     RunState,
     RunStore,
@@ -710,6 +714,7 @@ class AgentRunManager:
             emit_raw_events=False,
         )
         model_token = None
+        structured_output_token = None
         started = time.monotonic()
         first_event_at: float | None = None
         try:
@@ -722,6 +727,9 @@ class AgentRunManager:
                     raise ValueError("所选模型已从目录移除，请重新选择模型。")
                 if selected is not None:
                     model_token = RUN_CHAT_MODEL.set(get_chat_model(catalog_model=selected, reasoning_effort=effort))
+                    structured_output_token = RUN_CHAT_STRUCTURED_OUTPUT_FORMAT.set(
+                        selected.get("structured_output_format", "json_schema")
+                    )
                 payload = payload.model_copy(update={"state": state_input})
             queue: asyncio.Queue[Any | None] = asyncio.Queue(maxsize=STREAM_BATCH_SIZE * 2)
             stream_error: Exception | asyncio.CancelledError | None = None
@@ -798,6 +806,8 @@ class AgentRunManager:
         finally:
             if model_token is not None:
                 RUN_CHAT_MODEL.reset(model_token)
+            if structured_output_token is not None:
+                RUN_CHAT_STRUCTURED_OUTPUT_FORMAT.reset(structured_output_token)
 
     async def shutdown(self) -> None:
         """取消活动任务但不关闭共享 Run 存储。

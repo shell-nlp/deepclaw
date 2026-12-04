@@ -1,3 +1,4 @@
+import asyncio
 import re
 import time
 from urllib.parse import urlparse
@@ -7,13 +8,15 @@ from openai import APIConnectionError, APIStatusError, APITimeoutError
 
 from deepclaw.model_config import (
     DEFAULT_CHAT_UPSTREAM_FORMAT,
+    DEFAULT_STRUCTURED_OUTPUT_FORMAT,
     KEYLESS_API_KEY,
+    ReasoningEffort,
     _new_model,
     public_model,
 )
 from deepclaw.web_backend.auth.dependencies import CurrentActor
 from deepclaw.web_backend.auth.rbac import require_permission
-from deepclaw.utils.model_factory import chat_gateway_options
+from deepclaw.utils.model_factory import ENABLE_THINKING_EXTRA_BODY, chat_gateway_options
 from deepclaw.web_backend.model_store import ModelCatalogChangedError, get_model_catalog_store
 from deepclaw.web_backend.model_schemas import (
     ModelActivateRequest,
@@ -23,6 +26,7 @@ from deepclaw.web_backend.model_schemas import (
     ModelHeaderRequest,
     ModelHeadersResponse,
     ModelItemResponse,
+    ModelReasoningDetectionResponse,
     ModelSecretResponse,
     ModelTestResponse,
     ModelUpdateRequest,
@@ -197,6 +201,7 @@ async def create_model(
     model["request_headers"] = _resolve_headers(request.request_headers, {})
     if request.type == "chat":
         model["upstream_format"] = request.upstream_format or DEFAULT_CHAT_UPSTREAM_FORMAT
+        model["structured_output_format"] = request.structured_output_format or DEFAULT_STRUCTURED_OUTPUT_FORMAT
         model["reasoning_efforts"] = list(dict.fromkeys(request.reasoning_efforts or []))
     state.setdefault("models", []).append(model)
     active_key = "active_chat_model_id" if request.type == "chat" else "active_embedding_model_id"
@@ -224,6 +229,33 @@ async def test_model(
     return await _probe_model(_find_model((await get_model_catalog_store().load()), model_id))
 
 
+async def _resolve_draft_model(request: ModelDraftTestRequest) -> dict:
+    """把编辑表单和已保存凭据合并成待测试模型配置。
+
+    Args:
+        request: 当前表单及可选的原模型标识。
+
+    Returns:
+        可供模型探测使用的完整配置。
+    """
+    saved = _find_model((await get_model_catalog_store().load()), request.model_id) if request.model_id else {}
+    if saved and saved["type"] != request.type:
+        raise HTTPException(status_code=422, detail="模型类型与原配置不符。")
+    return {
+        "type": request.type,
+        "name": request.name.strip(),
+        "api_base": _validate_api_base(request.api_base),
+        "api_key": (request.api_key or "").strip() or saved.get("api_key", ""),
+        "request_headers": _resolve_headers(request.request_headers, saved.get("request_headers", {})),
+        "upstream_format": request.upstream_format or saved.get("upstream_format"),
+        "structured_output_format": (
+            request.structured_output_format
+            or saved.get("structured_output_format")
+            or DEFAULT_STRUCTURED_OUTPUT_FORMAT
+        ),
+    }
+
+
 @router.post("/test-draft", response_model=ModelTestResponse, summary="测试当前表单配置")
 async def test_model_draft(
     request: ModelDraftTestRequest,
@@ -235,17 +267,30 @@ async def test_model_draft(
         request: 当前表单及可选的原模型标识。
         actor: 具备模型写权限的用户。
     """
-    saved = _find_model((await get_model_catalog_store().load()), request.model_id) if request.model_id else {}
-    if saved and saved["type"] != request.type:
-        raise HTTPException(status_code=422, detail="模型类型与原配置不符。")
-    return await _probe_model({
-        "type": request.type,
-        "name": request.name.strip(),
-        "api_base": _validate_api_base(request.api_base),
-        "api_key": (request.api_key or "").strip() or saved.get("api_key", ""),
-        "request_headers": _resolve_headers(request.request_headers, saved.get("request_headers", {})),
-        "upstream_format": request.upstream_format or saved.get("upstream_format"),
-    })
+    return await _probe_model(await _resolve_draft_model(request))
+
+
+@router.post(
+    "/detect-reasoning-efforts",
+    response_model=ModelReasoningDetectionResponse,
+    summary="自动检测模型支持的推理等级",
+)
+async def detect_reasoning_efforts(
+    request: ModelDraftTestRequest,
+    actor: CurrentActor = Depends(require_permission("/api/models", "write")),
+) -> ModelReasoningDetectionResponse:
+    """探测当前表单模型支持的推理等级。
+
+    Args:
+        request: 当前表单及可选的原模型标识。
+        actor: 具备模型写权限的用户。
+
+    Returns:
+        ModelReasoningDetectionResponse: 支持的等级、耗时和可读结果。
+    """
+    if request.type != "chat":
+        raise HTTPException(status_code=422, detail="只有大模型支持推理等级检测。")
+    return await _detect_reasoning_efforts(await _resolve_draft_model(request))
 
 
 @router.post("/{model_id}/reveal-key", response_model=ModelSecretResponse, summary="查看模型密钥")
@@ -282,6 +327,143 @@ async def get_model_headers(
     response.headers["Cache-Control"] = "no-store"
     model = _find_model((await get_model_catalog_store().load()), model_id)
     return ModelHeadersResponse(request_headers=model.get("request_headers", {}))
+
+
+REASONING_EFFORT_CANDIDATES: tuple[ReasoningEffort, ...] = (
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+)
+
+
+def _api_error_message(exc: APIStatusError) -> str:
+    """从 OpenAI 兼容错误中提取上游返回的说明。
+
+    Args:
+        exc: 上游返回的 HTTP 状态错误。
+
+    Returns:
+        供判断和展示的错误文本。
+    """
+    body = exc.body
+    if isinstance(body, dict):
+        error = body.get("error")
+        if isinstance(error, dict) and error.get("message"):
+            return str(error["message"])
+        if body.get("message"):
+            return str(body["message"])
+    return str(exc).strip()
+
+
+def _is_reasoning_effort_rejection(exc: APIStatusError) -> bool:
+    """判断 HTTP 参数错误是否明确由推理等级不受支持导致。
+
+    Args:
+        exc: 上游返回的 HTTP 状态错误。
+
+    Returns:
+        错误正文是否指向推理等级能力。
+    """
+    if exc.status_code not in {400, 422}:
+        return False
+    message = _api_error_message(exc).lower()
+    return "reasoning effort" in message or "reasoning_effort" in message
+
+
+async def _probe_reasoning_effort(model: dict, effort: ReasoningEffort) -> tuple[ReasoningEffort, bool, str]:
+    """验证一个推理等级，并区分能力不支持与其他请求错误。
+
+    Args:
+        model: 完整聊天模型配置。
+        effort: 待验证的推理等级。
+
+    Returns:
+        推理等级、是否支持以及不支持时的上游说明。
+    """
+    from langchain_openai import ChatOpenAI
+
+    options = {
+        "model": model["name"],
+        "base_url": model["api_base"],
+        "api_key": model.get("api_key") or KEYLESS_API_KEY,
+        "default_headers": model.get("request_headers", {}),
+        "timeout": 15,
+        "max_retries": 0,
+        "max_tokens": 1,
+        "reasoning_effort": effort,
+        "extra_body": (
+            ENABLE_THINKING_EXTRA_BODY.copy()
+            if model.get("upstream_format") != "responses"
+            else {}
+        ),
+        "use_responses_api": model.get("upstream_format") == "responses",
+        **chat_gateway_options(model.get("request_headers", {})),
+    }
+    try:
+        await ChatOpenAI(**options).ainvoke("请只回复 OK")
+        return effort, True, ""
+    except APIStatusError as exc:
+        if _is_reasoning_effort_rejection(exc):
+            return effort, False, _api_error_message(exc)
+        raise
+
+
+async def _detect_reasoning_efforts(model: dict) -> ModelReasoningDetectionResponse:
+    """并发探测固定推理等级，并返回模型接受的集合。
+
+    Args:
+        model: 完整聊天模型配置。
+
+    Returns:
+        ModelReasoningDetectionResponse: 探测结果与耗时。
+    """
+    started = time.perf_counter()
+    semaphore = asyncio.Semaphore(3)
+
+    async def probe_with_limit(effort: ReasoningEffort) -> tuple[ReasoningEffort, bool, str]:
+        """在有限并发内验证一个等级。
+
+        Args:
+            effort: 待验证的推理等级。
+
+        Returns:
+            单档探测结果。
+        """
+        async with semaphore:
+            return await _probe_reasoning_effort(model, effort)
+
+    results = await asyncio.gather(
+        *(probe_with_limit(effort) for effort in REASONING_EFFORT_CANDIDATES),
+        return_exceptions=True,
+    )
+    latency_ms = max(1, round((time.perf_counter() - started) * 1000))
+    for result in results:
+        if not isinstance(result, Exception):
+            continue
+        if isinstance(result, APITimeoutError):
+            detail = "推理等级检测超时，请稍后重试。"
+        elif isinstance(result, APIConnectionError):
+            detail = "无法连接模型服务，请检查地址和网络。"
+        elif isinstance(result, APIStatusError):
+            detail = f"检测被模型服务拒绝，HTTP {result.status_code}：{_api_error_message(result)[:160]}"
+        else:
+            detail = "推理等级检测失败，请检查模型配置。"
+        return ModelReasoningDetectionResponse(ok=False, message=detail, latency_ms=latency_ms)
+
+    supported = [result[0] for result in results if isinstance(result, tuple) and result[1]]
+    if supported:
+        message = f"检测到 {len(supported)} 个可用推理等级。"
+    else:
+        message = "未检测到可单独选择的推理等级，可留空并使用开启或关闭。"
+    return ModelReasoningDetectionResponse(
+        ok=True,
+        supported_efforts=supported,
+        message=message,
+        latency_ms=latency_ms,
+    )
 
 
 async def _probe_model(model: dict) -> ModelTestResponse:
@@ -357,6 +539,8 @@ async def update_model(
         model["context_window"] = request.context_window or 128_000
         if request.upstream_format is not None:
             model["upstream_format"] = request.upstream_format
+        if request.structured_output_format is not None:
+            model["structured_output_format"] = request.structured_output_format
         if request.reasoning_efforts is not None:
             model["reasoning_efforts"] = list(dict.fromkeys(request.reasoning_efforts))
     await _save_model_catalog(state)

@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from deepclaw.model_config import ChatUpstreamFormat, ReasoningEffort
+from deepclaw.model_config import ChatUpstreamFormat, ReasoningEffort, StructuredOutputFormat
 
 
 class ModelItemResponse(BaseModel):
@@ -13,6 +13,7 @@ class ModelItemResponse(BaseModel):
     name: str
     provider: str
     upstream_format: ChatUpstreamFormat | None = None
+    structured_output_format: StructuredOutputFormat | None = None
     api_base: str
     api_key: None = None
     api_key_masked: str
@@ -47,6 +48,7 @@ class ModelUpdateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     provider: str = Field(default="OpenAI Compatible", max_length=100)
     upstream_format: ChatUpstreamFormat | None = None
+    structured_output_format: StructuredOutputFormat | None = None
     api_base: str = Field(min_length=1, max_length=500)
     api_key: str | None = Field(default=None, max_length=2_000)
     context_window: int | None = Field(default=128_000, ge=1, le=10_000_000)
@@ -100,3 +102,12 @@ class ModelTestResponse(BaseModel):
     message: str
     latency_ms: int
     dimension: int | None = None
+
+
+class ModelReasoningDetectionResponse(BaseModel):
+    """模型推理等级自动检测结果。"""
+
+    ok: bool
+    supported_efforts: list[ReasoningEffort] = Field(default_factory=list)
+    message: str
+    latency_ms: int

@@ -14,13 +14,20 @@ export const CHAT_UPSTREAM_FORMAT_LABELS = {
   chat_completions: 'Chat Completions',
   responses: 'Responses（原生）',
 }
+export const STRUCTURED_OUTPUT_FORMAT_LABELS = {
+  json_schema: 'JSON Schema（严格）',
+  json_object: 'JSON Object（兼容）',
+  none: '不支持',
+}
 export type ChatUpstreamFormat = keyof typeof CHAT_UPSTREAM_FORMAT_LABELS
+export type StructuredOutputFormat = keyof typeof STRUCTURED_OUTPUT_FORMAT_LABELS
 
 export interface ModelDraft {
   type: 'chat' | 'embedding'
   name: string
   provider: string
   upstream_format: ChatUpstreamFormat
+  structured_output_format: StructuredOutputFormat
   api_base: string
   api_key: string
   context_window: string
@@ -28,6 +35,7 @@ export interface ModelDraft {
   request_headers: HeaderRow[]
 }
 export interface ModelTestResult { ok: boolean; message: string; latency_ms: number; dimension: number | null }
+interface ModelReasoningDetectionResult { ok: boolean; supported_efforts: ReasoningEffort[]; message: string; latency_ms: number }
 interface Props {
   draft: ModelDraft
   modelId: string | null
@@ -46,6 +54,7 @@ export function modelPayload(draft: ModelDraft) {
     name: draft.name.trim(),
     provider: draft.provider.trim(),
     upstream_format: draft.type === 'chat' ? draft.upstream_format : null,
+    structured_output_format: draft.type === 'chat' ? draft.structured_output_format : null,
     api_base: draft.api_base.trim(),
     api_key: draft.api_key.trim() || null,
     context_window: draft.type === 'chat' ? Number(draft.context_window) : null,
@@ -64,7 +73,9 @@ export function ModelEditor({ draft, modelId, hasSavedKey, busy, error, requestJ
   const [savedKey, setSavedKey] = useState('')
   const [keyError, setKeyError] = useState('')
   const [testing, setTesting] = useState(false)
+  const [detectingReasoning, setDetectingReasoning] = useState(false)
   const [result, setResult] = useState<ModelTestResult | null>(null)
+  const [reasoningResult, setReasoningResult] = useState<ModelReasoningDetectionResult | null>(null)
   const [testError, setTestError] = useState('')
 
   useEffect(() => {
@@ -76,6 +87,7 @@ export function ModelEditor({ draft, modelId, hasSavedKey, busy, error, requestJ
   /** 更新表单并清除旧配置的试连结果。Args: patch 为需要修改的字段。 */
   const change = (patch: Partial<ModelDraft>) => {
     setResult(null)
+    setReasoningResult(null)
     setTestError('')
     setKeyError('')
     onChange({ ...draft, ...patch })
@@ -124,14 +136,36 @@ export function ModelEditor({ draft, modelId, hasSavedKey, busy, error, requestJ
     }
   }
 
+  /** 使用当前未保存表单自动探测推理等级。 */
+  const detectReasoning = async () => {
+    if (!form.current?.reportValidity()) return
+    setDetectingReasoning(true)
+    setResult(null)
+    setReasoningResult(null)
+    setTestError('')
+    try {
+      const detected = await requestJson<ModelReasoningDetectionResult>(MODEL_API_PATH + '/detect-reasoning-efforts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...modelPayload(draft), type: draft.type, model_id: modelId }),
+      })
+      if (detected.ok) change({ reasoning_efforts: detected.supported_efforts })
+      setReasoningResult(detected)
+    } catch (cause) {
+      setReasoningResult({ ok: false, supported_efforts: [], message: cause instanceof Error ? cause.message : '无法完成推理等级检测。', latency_ms: 0 })
+    } finally {
+      setDetectingReasoning(false)
+    }
+  }
+
   /** 保存通过浏览器校验的表单。Args: event 为表单提交事件。 */
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!busy && !testing && !revealing) onSubmit()
+    if (!busy && !testing && !detectingReasoning && !revealing) onSubmit()
   }
 
   const keyLabel = visible ? '隐藏 API Key' : '显示 API Key'
-  const locked = busy || testing || revealing
+  const locked = busy || testing || detectingReasoning || revealing
   const valid = Boolean(draft.name.trim() && draft.api_base.trim())
   return (
     <dialog ref={dialog} className={editor.dialog} aria-labelledby="model-editor-title" onCancel={(event) => { event.preventDefault(); onClose() }}>
@@ -164,6 +198,15 @@ export function ModelEditor({ draft, modelId, hasSavedKey, busy, error, requestJ
                 <input className={styles.managementInput} value={draft.provider} onChange={(event) => change({ provider: event.target.value })} placeholder="OpenAI Compatible" maxLength={100} />
               </>}
             </label>
+            {draft.type === 'chat' && <label className={styles.managementField}>
+              <span>结构化输出</span>
+              <select className={styles.managementInput} value={draft.structured_output_format}
+                onChange={(event) => change({ structured_output_format: event.target.value as StructuredOutputFormat })}>
+                <option value="json_schema">{STRUCTURED_OUTPUT_FORMAT_LABELS.json_schema}</option>
+                <option value="json_object">{STRUCTURED_OUTPUT_FORMAT_LABELS.json_object}</option>
+                <option value="none">{STRUCTURED_OUTPUT_FORMAT_LABELS.none}</option>
+              </select>
+            </label>}
             <label className={styles.managementField + ' ' + editor.full}>
               <span>API Base URL</span>
               <input className={styles.managementInput + ' ' + editor.technical} type="url" value={draft.api_base} onChange={(event) => change({ api_base: event.target.value })} placeholder="https://api.example.com/v1" maxLength={500} required />
@@ -185,8 +228,11 @@ export function ModelEditor({ draft, modelId, hasSavedKey, busy, error, requestJ
           </div>
 
           {draft.type === 'chat' && <section className={editor.headers} aria-labelledby="model-reasoning-title">
-            <h4 id="model-reasoning-title">支持的推理等级</h4>
-            <p className={editor.empty}>勾选上游模型支持的等级。留空时，聊天中只提供开启和关闭。</p>
+            <div className={editor.headersHeading}>
+              <h4 id="model-reasoning-title">支持的推理等级</h4>
+              <button type="button" className={styles.managementMinorButton} disabled={locked || !valid} onClick={() => void detectReasoning()}>{detectingReasoning ? '检测中…' : '自动检测'}</button>
+            </div>
+            <p className={editor.empty}>勾选上游模型支持的等级。自动检测会发送最多 6 次仅生成 1 个 token 的最小请求。</p>
             <div className={editor.effortOptions}>
               {reasoningOptions.map(([level, label]) => (
                 <label key={level}>
@@ -200,6 +246,9 @@ export function ModelEditor({ draft, modelId, hasSavedKey, busy, error, requestJ
                 </label>
               ))}
             </div>
+            {reasoningResult && <p role={reasoningResult.ok ? 'status' : 'alert'} className={reasoningResult.ok ? editor.detected : editor.failed}>
+              {reasoningResult.message}{reasoningResult.latency_ms ? ' · ' + reasoningResult.latency_ms + ' ms' : ''}
+            </p>}
           </section>}
 
           <section className={editor.headers} aria-labelledby="model-headers-title">

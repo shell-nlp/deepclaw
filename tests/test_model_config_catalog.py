@@ -4,6 +4,7 @@ import json
 import pytest
 
 from deepclaw import model_config
+from deepclaw.model_config import DEFAULT_STRUCTURED_OUTPUT_FORMAT, public_model
 from deepclaw.web_backend.model_store import ModelCatalogChangedError, ModelCatalogStore
 
 
@@ -56,3 +57,23 @@ def test_legacy_model_config_migrates_with_stable_ids(monkeypatch, tmp_path):
     assert first["active_chat_model_id"] == next(
         model["id"] for model in first["models"] if model["type"] == "chat"
     )
+
+
+def test_chat_model_public_response_includes_structured_output_format():
+    """验证旧模型响应会补齐结构化输出默认能力。
+
+    Args:
+        无。
+    """
+    model = {
+        "id": "chat-1",
+        "type": "chat",
+        "name": "chat",
+        "provider": "OpenAI Compatible",
+        "api_base": "https://example.com/v1",
+        "api_key": "secret",
+    }
+
+    response = public_model(model, "chat-1")
+
+    assert response["structured_output_format"] == DEFAULT_STRUCTURED_OUTPUT_FORMAT

@@ -16,10 +16,13 @@ MODEL_CONFIG_PATH = HOME_PATH / MODEL_CONFIG_FILENAME
 KEYLESS_API_KEY = "deepclaw-no-key"
 ModelType = Literal["chat", "embedding"]
 ChatUpstreamFormat = Literal["chat_completions", "responses"]
+StructuredOutputFormat = Literal["json_schema", "json_object", "none"]
 ReasoningEffort = Literal["minimal", "low", "medium", "high", "xhigh", "max"]
 DEFAULT_CHAT_UPSTREAM_FORMAT: ChatUpstreamFormat = "chat_completions"
+DEFAULT_STRUCTURED_OUTPUT_FORMAT: StructuredOutputFormat = "json_schema"
 active_chat_headers: dict[str, str] = {}
 active_chat_upstream_format: ChatUpstreamFormat = DEFAULT_CHAT_UPSTREAM_FORMAT
+active_chat_structured_output_format: StructuredOutputFormat = DEFAULT_STRUCTURED_OUTPUT_FORMAT
 active_embedding_options: dict[str, Any] = {}
 
 
@@ -54,9 +57,11 @@ def _new_model(
         新模型记录。
     """
     timestamp = _now()
+    structured_output_format = DEFAULT_STRUCTURED_OUTPUT_FORMAT if model_type == "chat" else None
     return {
         "id": uuid.uuid4().hex,
         "type": model_type,
+        "structured_output_format": structured_output_format,
         "name": name.strip(),
         "provider": provider.strip() or "OpenAI Compatible",
         "api_base": api_base.rstrip("/"),
@@ -156,7 +161,7 @@ def apply_active_model_config(state: dict[str, Any]) -> None:
     Args:
         state: 模型目录状态。
     """
-    global active_chat_headers, active_chat_upstream_format, active_embedding_options
+    global active_chat_headers, active_chat_upstream_format, active_chat_structured_output_format, active_embedding_options
     models = state.get("models", [])
     active_chat = next((m for m in models if m.get("id") == state.get("active_chat_model_id")), None)
     active_embedding = next((m for m in models if m.get("id") == state.get("active_embedding_model_id")), None)
@@ -164,6 +169,11 @@ def apply_active_model_config(state: dict[str, Any]) -> None:
     active_chat_upstream_format = (
         "responses" if active_chat and active_chat.get("upstream_format") == "responses"
         else DEFAULT_CHAT_UPSTREAM_FORMAT
+    )
+    active_chat_structured_output_format = (
+        active_chat.get("structured_output_format")
+        if active_chat and active_chat.get("structured_output_format") in {"json_schema", "json_object", "none"}
+        else DEFAULT_STRUCTURED_OUTPUT_FORMAT
     )
     active_embedding_options = (
         {
@@ -218,6 +228,11 @@ def public_model(model: dict[str, Any], active_id: str | None) -> dict[str, Any]
         "upstream_format": (
             model.get("upstream_format") or DEFAULT_CHAT_UPSTREAM_FORMAT
             if model["type"] == "chat" else None
+        ),
+        "structured_output_format": (
+            model.get("structured_output_format") or DEFAULT_STRUCTURED_OUTPUT_FORMAT
+            if model["type"] == "chat"
+            else None
         ),
         "active": model.get("id") == active_id,
     }

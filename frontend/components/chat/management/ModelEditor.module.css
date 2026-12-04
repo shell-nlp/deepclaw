@@ -1,5 +1,6 @@
 .dialog {
   width: min(680px, calc(100% - 32px));
+  height: min(840px, calc(100dvh - 32px));
   max-height: calc(100dvh - 32px);
   margin: auto;
   padding: 0;
@@ -12,12 +13,12 @@
 }
 
 .dialog::backdrop { background: #202b485c; backdrop-filter: blur(3px); }
-.form { display: flex; flex-direction: column; max-height: inherit; }
+.form { display: flex; flex-direction: column; height: 100%; min-height: 0; max-height: 100%; }
 .heading, .footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 18px 26px; }
 .heading { border-bottom: 1px solid #e5e9f2; background: #f6f8fe; }
 .heading h3 { margin: 0 0 4px; font-size: 22px; letter-spacing: -.025em; }
 .heading p, .empty { margin: 0; color: #59667d; font-size: 13px; }
-.content { margin: 0; border: 0; min-width: 0; min-height: 0; padding: 22px 26px 24px; overflow: auto; }
+.content { flex: 1 1 0; margin: 0; border: 0; min-width: 0; min-height: 0; padding: 22px 26px 24px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .content h4 { margin: 0 0 14px; font-size: 14px; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
 .full { grid-column: 1 / -1; }
@@ -90,3 +91,10 @@
 }
 
 .effortOptions input { margin: 0; accent-color: #486bc6; }
+
+.detected {
+  margin: 9px 0 0;
+  color: #17624e;
+  font-size: 12px;
+  line-height: 1.5;
+}
