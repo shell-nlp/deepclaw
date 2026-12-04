@@ -38,6 +38,7 @@ MIME_TYPES = {
     ".txt": "text/plain",
     ".md": "text/markdown",
     ".pdf": "application/pdf",
+    ".doc": "application/msword",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }

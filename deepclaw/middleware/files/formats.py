@@ -1,12 +1,19 @@
 """文件格式解析和生成，供文件服务在线程中调用。"""
 
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 from datetime import date, datetime, time, timedelta
 from io import BytesIO
+from pathlib import Path
 from threading import Lock
 from zipfile import ZipFile
 
 from docx import Document
+from docx.enum.style import WD_STYLE_TYPE
+from docx.oxml.ns import qn
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
 
@@ -69,6 +76,8 @@ def extract_document(extension: str, data: bytes) -> dict:
         return _extract_workbook(data)
     if extension == ".pdf":
         return _extract_pdf(data)
+    if extension == ".doc":
+        return _extract_pdf(convert_office_to_pdf(data, extension))
     if extension == ".docx":
         _check_archive(data)
         blocks = []
@@ -242,6 +251,25 @@ def _add_picture(document: Document, data: bytes) -> None:
     document.add_picture(BytesIO(data), width=min(available, Inches(6.5)))
 
 
+def _configure_docx_fonts(document: Document) -> None:
+    """统一 Word 段落的西文与中文字体，保证导出 PDF 时不丢字。
+
+    Args:
+        document: 目标 Word 文档。
+    """
+
+    font_name = "WenQuanYi Zen Hei"
+    for style in document.styles:
+        if style.type != WD_STYLE_TYPE.PARAGRAPH:
+            continue
+        style.font.name = font_name
+        r_fonts = style.element.get_or_add_rPr().get_or_add_rFonts()
+        for attribute in ("ascii", "hAnsi", "eastAsia", "cs"):
+            r_fonts.set(qn(f"w:{attribute}"), font_name)
+        for attribute in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
+            r_fonts.attrib.pop(qn(f"w:{attribute}"), None)
+
+
 def generate_docx(markdown: str, images: dict[str, bytes] | None = None) -> bytes:
     """将 Markdown 的基础结构导出为 Word，并嵌入可用的图片。
 
@@ -250,6 +278,7 @@ def generate_docx(markdown: str, images: dict[str, bytes] | None = None) -> byte
         images: 图片地址到图片字节的映射，命中的独立图片行会插入为 Word 图片。
     """
     document = Document()
+    _configure_docx_fonts(document)
     lines = _split_lines(markdown)
     index = 0
     while index < len(lines):
@@ -284,3 +313,93 @@ def generate_docx(markdown: str, images: dict[str, bytes] | None = None) -> byte
     document.save(output)
     return output.getvalue()
 
+
+def find_soffice() -> Path | None:
+    """查找当前运行环境中可用的 LibreOffice 命令。
+
+    Args:
+        无。
+
+    Returns:
+        LibreOffice 可执行文件路径，未安装时返回 None。
+    """
+
+    for executable_name in ("soffice", "soffice.exe", "libreoffice", "libreoffice.exe"):
+        executable = shutil.which(executable_name)
+        if executable:
+            return Path(executable)
+    for root in (os.environ.get("PROGRAMFILES"), os.environ.get("PROGRAMFILES(X86)")):
+        if not root:
+            continue
+        candidate = Path(root) / "LibreOffice" / "program" / "soffice.exe"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def convert_office_to_pdf(data: bytes, extension: str) -> bytes:
+    """使用 LibreOffice 将 Office 文件转换为 PDF。
+
+    Args:
+        data: 原始 Office 文件字节。
+        extension: 带点的源文件后缀。
+
+    Returns:
+        PDF 文件字节。
+
+    Raises:
+        ValueError: LibreOffice 不可用或转换失败时抛出。
+    """
+
+    soffice = find_soffice()
+    if soffice is None:
+        raise ValueError("读取该文件需要 LibreOffice，请确认运行镜像已安装 libreoffice-writer。")
+    with tempfile.TemporaryDirectory(prefix="deepclaw-office-pdf-") as temp_dir:
+        root = Path(temp_dir)
+        source = root / f"source{extension}"
+        output = root / "source.pdf"
+        profile = root / "libreoffice-profile"
+        profile.mkdir()
+        source.write_bytes(data)
+        try:
+            completed = subprocess.run(
+                [
+                    str(soffice),
+                    f"-env:UserInstallation={profile.as_uri()}",
+                    "--headless",
+                    "--nologo",
+                    "--nodefault",
+                    "--nolockcheck",
+                    "--convert-to",
+                    "pdf",
+                    "--outdir",
+                    str(root),
+                    str(source),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError("LibreOffice 转换 PDF 失败，请检查运行环境。") from exc
+        if completed.returncode != 0 or not output.is_file():
+            raise ValueError("LibreOffice 转换 PDF 失败，请检查运行环境。")
+        result = output.read_bytes()
+    if not result.startswith(b"%PDF-"):
+        raise ValueError("LibreOffice 未返回有效的 PDF 文件。")
+    return result
+
+
+def generate_pdf(markdown: str, images: dict[str, bytes] | None = None) -> bytes:
+    """将 Markdown 经 Word 渲染并转换为 PDF，保留已解析的图片。
+
+    Args:
+        markdown: 原始 Markdown 正文。
+        images: 图片地址到已解析图片字节的映射。
+
+    Returns:
+        PDF 文件字节。
+    """
+
+    return convert_office_to_pdf(generate_docx(markdown, images), ".docx")

@@ -293,6 +293,17 @@ def test_chat_file_permissions_and_tool_roundtrip(guarded_client, monkeypatch, t
 
     from deepclaw.common.object_storage import LocalObjectStorage
     from deepclaw.middleware.files import middleware as files
+
+    def fake_generate_pdf(content, images):
+        """为工具路由测试返回可下载的最小 PDF。
+
+        Args:
+            content: Markdown 正文。
+            images: 已解析图片字节。
+        """
+
+        return b"%PDF-1.4\n%%EOF\n"
+    monkeypatch.setattr(files, "generate_pdf", fake_generate_pdf)
     from deepclaw.middleware.files.service import BUCKET, SUMMARY_FILENAME, FileService, utc_now
     from deepclaw.web_backend import files as file_routes
     from deepclaw.web_backend.agent.run_manager import AgentAuthUser

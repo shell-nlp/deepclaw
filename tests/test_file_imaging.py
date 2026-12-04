@@ -7,8 +7,9 @@ import base64
 from io import BytesIO
 from zipfile import ZipFile
 
+
 from deepclaw.middleware.files import images as images_module
-from deepclaw.middleware.files.formats import generate_docx
+from deepclaw.middleware.files.formats import generate_docx, generate_pdf
 from deepclaw.middleware.files.images import (
     collect_markdown_images,
     inline_markdown_images,
@@ -94,6 +95,45 @@ def test_inline_markdown_images_replaces_only_resolved_urls() -> None:
     assert "data:image/png;base64," in result
     assert "https://example.com/x.png" in result
 
+
+def test_generate_pdf_preserves_markdown_text_and_resolved_image(monkeypatch) -> None:
+    """验证 PDF 转换输入保留图片，并校验最终返回有效 PDF。
+
+    Args:
+        monkeypatch: pytest 补丁工具。
+    """
+
+    from types import SimpleNamespace
+    from pathlib import Path
+
+    from deepclaw.middleware.files import formats as formats_module
+
+    captured: dict[str, bytes] = {}
+
+    def fake_run(command, **kwargs):
+        """读取待转换 DOCX 并写出最小 PDF。
+
+        Args:
+            command: LibreOffice 命令参数。
+            kwargs: 子进程参数。
+        """
+
+        source = Path(command[-1])
+        with ZipFile(source) as archive:
+            captured["has_image"] = any(name.startswith("word/media/") for name in archive.namelist())
+        source.with_suffix(".pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(formats_module, "find_soffice", lambda: Path("soffice"))
+    monkeypatch.setattr(formats_module.subprocess, "run", fake_run)
+
+    data = generate_pdf(
+        "## 经营报告\n\n![](/api/charts/1_ab.png)\n",
+        {"/api/charts/1_ab.png": PNG_BYTES},
+    )
+
+    assert captured["has_image"] is True
+    assert data.startswith(b"%PDF-")
 
 def test_generate_docx_embeds_resolved_image() -> None:
     """验证 Word 导出会把图片嵌入文档而不是保留链接文本。

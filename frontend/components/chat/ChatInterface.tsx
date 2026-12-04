@@ -1,5 +1,7 @@
 'use client'
 
+import { useEffect } from 'react'
+
 import styles from '../ChatInterface.module.css'
 import { ChatView } from './ChatView'
 import { ScheduleManagementView } from './management/ScheduleManagementView'
@@ -190,6 +192,18 @@ export default function ChatInterface() {
     mcpStatusLabel,
   } = useChatPageController()
 
+  const route_forbidden =
+    (viewMode === 'schedules' && !actorCapabilities.canViewSchedules) ||
+    (viewMode === 'skills' && !actorCapabilities.canManageSkills) ||
+    (viewMode === 'mcp' && !actorCapabilities.canManageMcp) ||
+    (viewMode === 'models' && !actorCapabilities.canViewModels) ||
+    (viewMode === 'knowledge' && knowledgePage === 'users' && !actorCapabilities.canManageUsers) ||
+    (viewMode === 'knowledge' && knowledgePage === 'roles' && !actorCapabilities.canViewRoles)
+
+  useEffect(() => {
+    // 旧账号的管理员哈希不能带入新登录的普通用户会话。
+    if (route_forbidden) navigateTo('chat', undefined, undefined, true)
+  }, [navigateTo, route_forbidden])
   const roleCatalog = useRoleCatalog(requestJson, actorCapabilities.canManageRoles)
   const scheduleBell = actorCapabilities.canViewSchedules && (
     <ScheduleBell key={actor.userId} requestJson={requestJson} withAuthHeaders={withAuthHeaders}
@@ -249,7 +263,7 @@ export default function ChatInterface() {
               </a>
             </nav>
           )}
-          {viewMode === 'chat' ? (
+          {route_forbidden ? (<div className={styles.managementViewport}><p>当前账号无权访问该页面，正在返回工作台。</p></div>) : viewMode === 'chat' ? (
             <ChatView
               notifications={scheduleBell}
               devices={deviceState.available}
@@ -375,7 +389,7 @@ export default function ChatInterface() {
             </div>
           ) : knowledgePage === 'files' ? (
             <div className={styles.managementViewport}>
-              <FileKnowledgeView key={actor.userId} isGuest={actor.isGuest}
+              <FileKnowledgeView key={actor.userId} isGuest={actor.isGuest} ownerId={actor.userId}
                 canRead={actorCapabilities.canReadChatFiles}
                 canWrite={actorCapabilities.canWriteChatFiles}
                 requestJson={requestJson} withAuthHeaders={withAuthHeaders} />

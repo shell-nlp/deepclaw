@@ -9,14 +9,15 @@ from deepclaw.middleware.files.formats import extract_document, generate_xlsx
 from deepclaw.middleware.files.query import inspect_document, read_lines, search_lines
 
 
-@pytest.mark.parametrize("keep_workspace_tools, pages", [(False, None), (True, [1])])
-def test_pdf_read_reaches_model_as_an_image(monkeypatch, keep_workspace_tools, pages):
+@pytest.mark.parametrize("keep_workspace_tools, pages, extension", [(False, None, ".pdf"), (True, [1], ".pdf"), (False, None, ".doc")])
+def test_page_document_read_reaches_model_as_an_image(monkeypatch, keep_workspace_tools, pages, extension):
     """验证只有图片的 PDF 通过工具进入模型请求，图状态只保留页码。
 
     Args:
         monkeypatch: 替换文件服务与读取权限。
         keep_workspace_tools: 保留 DeepAgent 工作区工具时使用聊天文件别名。
         pages: 显式选页，或自动选取无文字页。
+        extension: 文件后缀。
     """
     from langchain.agents import create_agent
     from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
@@ -33,7 +34,7 @@ def test_pdf_read_reaches_model_as_an_image(monkeypatch, keep_workspace_tools, p
         original = pdf.tobytes()
     document = extract_document(".pdf", original)
     assert document["pages_without_text"] == [1]
-    record = SimpleNamespace(name="report.pdf", extension=".pdf")
+    record = SimpleNamespace(name=f"report{extension}", extension=extension)
 
     async def get(owner, file_id):
         """替换原件归属校验。
@@ -73,6 +74,7 @@ def test_pdf_read_reaches_model_as_an_image(monkeypatch, keep_workspace_tools, p
 
     service = SimpleNamespace(get=get, parsed=parsed, download=download)
     monkeypatch.setattr(middleware, "get_file_service", lambda: service)
+    monkeypatch.setattr(middleware, "convert_office_to_pdf", lambda data, suffix: original)
     monkeypatch.setattr(middleware, "agent_has_permission", permission)
     observed = []
 
@@ -125,6 +127,36 @@ def test_pdf_read_reaches_model_as_an_image(monkeypatch, keep_workspace_tools, p
     assert url not in str(state["messages"])
 
 
+def test_legacy_doc_uses_libreoffice_conversion(monkeypatch):
+    """验证 DOC 输入会经过 LibreOffice 转换链路读取正文。
+
+    Args:
+        monkeypatch: pytest 补丁工具。
+    """
+
+    from deepclaw.middleware.files import formats
+
+    with pymupdf.open() as pdf:
+        pdf.new_page().insert_text((40, 40), "legacy doc")
+        converted = pdf.tobytes()
+
+    def convert(data, extension):
+        """返回包含 DOC 正文的模拟 PDF。
+
+        Args:
+            data: 原始 DOC 字节。
+            extension: 文件后缀。
+        """
+
+        assert data.startswith(b"\xd0\xcf\x11\xe0")
+        assert extension == ".doc"
+        return converted
+
+    monkeypatch.setattr(formats, "convert_office_to_pdf", convert)
+    parsed = extract_document(".doc", b"\xd0\xcf\x11\xe0doc")
+
+    assert parsed["page_count"] == 1
+    assert parsed["lines"] == ["legacy doc"]
 def test_workbook_roundtrip_preserves_sheets_rows_and_coordinates():
     """验证多 Sheet 生成和解析共享相同的原始坐标。
 

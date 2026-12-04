@@ -39,6 +39,7 @@ RUN sed -i 's/deb.debian.org/mirrors.ustc.edu.cn/g' /etc/apt/sources.list.d/debi
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
+    libreoffice-writer \
     fontconfig \
     fonts-wqy-zenhei \
     curl \

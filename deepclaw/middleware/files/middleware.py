@@ -11,7 +11,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.config import get_config
 from pydantic import BaseModel, Field
 
-from deepclaw.middleware.files.formats import generate_docx, generate_xlsx, render_pdf_images
+from deepclaw.middleware.files.formats import convert_office_to_pdf, generate_docx, generate_pdf, generate_xlsx, render_pdf_images
 from deepclaw.middleware.files.images import collect_markdown_images, inline_markdown_images
 from deepclaw.middleware.files.query import read_lines, search_lines
 from deepclaw.middleware.files.service import file_details, get_file_service
@@ -56,7 +56,7 @@ async def list_files(
     offset: Annotated[int, Field(ge=0)] = 0,
     limit: Annotated[int, Field(ge=1, le=50)] = 20,
     keyword: Annotated[str, Field(max_length=255)] | None = None,
-    format: Literal["txt", "md", "pdf", "docx", "xlsx"] | None = None,
+    format: Literal["txt", "md", "pdf", "doc", "docx", "xlsx"] | None = None,
     favorite: bool | None = None,
 ) -> str:
     """列出当前账号上传或生成的聊天文件。
@@ -128,7 +128,7 @@ async def read_file(
         limit: 本次最多返回的行数。
         sheet: Excel 工作表名称，省略时读取第一张。
         columns: 可选 Excel 列标列表，例如 ["A", "D"]。
-        pages: 按图片查看的 PDF 原始页码，从 1 开始，每次最多两页。
+        pages: 按图片查看的 PDF 或 DOC 原始页码，从 1 开始，每次最多两页。
         mode: content 读取正文或页面图片，summary 只读结构与可选的 Excel 预览。
     """
     try:
@@ -140,10 +140,10 @@ async def read_file(
                 raise ValueError("查看文件结构时请省略页码和列。")
             summary = _file_summary(await service.summary(record), sheet)
             return json.dumps({**file_details(record), **summary}, ensure_ascii=False), None
-        if pages is not None and record.extension != ".pdf":
-            raise ValueError("只有 PDF 文件可以指定页码查看图片。")
+        if pages is not None and record.extension not in {".pdf", ".doc"}:
+            raise ValueError("只有 PDF 或 DOC 文件可以指定页码查看图片。")
         if pages is not None and (sheet is not None or columns is not None):
-            raise ValueError("按 PDF 页码查看时不能指定 Excel 工作表或列。")
+            raise ValueError("按文档页码查看时不能指定 Excel 工作表或列。")
         document = await service.parsed(record)
         missing_text = document.get("pages_without_text", [])
         if pages is not None:
@@ -218,20 +218,20 @@ async def grep_file(
 async def write_file(
     runtime: ToolRuntime,
     name: str | None = None,
-    format: Literal["md", "xlsx", "docx"] = "md",
+    format: Literal["md", "xlsx", "docx", "pdf"] = "md",
     content: str | None = None,
     sheets: list[SheetRequest] | None = None,
     source_file_id: str | None = None,
 ) -> str:
-    """用正文或表格生成文件，或将已有 Markdown 导出为 Word。成功后必须在最终回答中使用 `[文件名](download_url)` 展示全部生成文件，不得只给 file_id 或纯文本链接。
+    """用正文或表格生成文件，或将已有 Markdown 导出为 Word、PDF。成功后必须在最终回答中使用 `[文件名](download_url)` 展示全部生成文件，不得只给 file_id 或纯文本链接。
 
     Args:
         runtime: 框架注入的运行时。
         name: 生成的文件名，可省略后缀。导出已有文件时可省略，默认沿用源文件名。
-        format: Markdown 使用 md，Excel 使用 xlsx，Word 使用 docx。
-        content: Markdown 正文，用于 md 和 docx。
+        format: Markdown 使用 md，Excel 使用 xlsx，Word 使用 docx，PDF 使用 pdf。
+        content: Markdown 正文，用于 md、docx 和 pdf。
         sheets: Excel 工作表与数据行，日期单元格使用 {"date": "2026-11-25"}。
-        source_file_id: 已有 Markdown 的文件 ID，仅用于 docx。content、sheets、source_file_id 三选一。
+        source_file_id: 已有 Markdown 的文件 ID，用于导出 docx 或 pdf。content、sheets、source_file_id 三选一。
     """
     try:
         actions = ("read", "write") if source_file_id is not None else ("write",)
@@ -240,29 +240,31 @@ async def write_file(
             return "请在 content、sheets、source_file_id 中只提供一项。"
         service = get_file_service()
         if source_file_id is not None:
-            if format != "docx":
-                return "使用 source_file_id 导出 Markdown 时，请将 format 设为 docx。"
+            if format not in {"docx", "pdf"}:
+                return "使用 source_file_id 导出 Markdown 时，请将 format 设为 docx 或 pdf。"
             source = await service.get(owner, source_file_id)
             if source.extension != ".md":
-                return "当前支持将 Markdown 导出为 Word。"
+                return "当前支持将 Markdown 导出为 Word 或 PDF。"
             parsed = await service.parsed(source)
             content = "\n".join(parsed["lines"])
-            name = name or source.name[:-3] + ".docx"
+            name = name or source.name[:-3] + f".{format}"
         if name is None:
             return "生成新文件时请提供 name。"
 
         images: dict[str, bytes] = {}
-        if content is not None and format in {"md", "docx"}:
-            # 站内图表和聊天文件链接要内联成字节，Markdown 与 Word 才能离线渲染。
+        if content is not None and format in {"md", "docx", "pdf"}:
+            # 站内图表和聊天文件链接要内联成字节，Markdown、Word 与 PDF 才能离线渲染。
             images = await collect_markdown_images(content, owner)
         if format == "md" and content is not None:
             data = inline_markdown_images(content, images).encode("utf-8")
         elif format == "docx" and content is not None:
             data = await asyncio.to_thread(generate_docx, content, images)
+        elif format == "pdf" and content is not None:
+            data = await asyncio.to_thread(generate_pdf, content, images)
         elif format == "xlsx" and sheets is not None:
             data = await asyncio.to_thread(generate_xlsx, [sheet.model_dump() for sheet in sheets])
         else:
-            return "生成 Markdown 或 Word 请提供 content，生成 Excel 请提供 sheets。"
+            return "生成 Markdown、Word 或 PDF 请提供 content，生成 Excel 请提供 sheets。"
         suffix = f".{format}"
         filename = name if name.lower().endswith(suffix) else name + suffix
         record = await service.save(owner, filename, data)
@@ -289,7 +291,7 @@ class FileMiddleware(AgentMiddleware):
         self.tools = [list_files, read, grep_file, write]
 
     async def awrap_model_call(self, request, handler):
-        """将最新一批 PDF 工具请求转换为本次模型可见的图像输入。
+        """将最新一批 PDF 或 DOC 工具请求转换为本次模型可见的图像输入。
 
         Args:
             request: 本次模型调用的消息和模型配置。
@@ -308,7 +310,7 @@ class FileMiddleware(AgentMiddleware):
         owner = getattr(config.get("langgraph_auth_user"), "identity", None)
         if not owner or owner == "guest" or not await agent_has_permission(owner, "/api/files", "read"):
             return await handler(request.override(messages=[
-                *request.messages, HumanMessage(content="文件读取权限已失效，PDF 页面图片未提供。"),
+                *request.messages, HumanMessage(content="文件读取权限已失效，文档页面图片未提供。"),
             ]))
         blocks = []
         remaining = PDF_IMAGE_BATCH
@@ -323,14 +325,16 @@ class FileMiddleware(AgentMiddleware):
                 service = get_file_service()
                 record = await service.get(owner, artifact["file_id"])
                 data = await service.download(record)
+                if record.extension == ".doc":
+                    data = await asyncio.to_thread(convert_office_to_pdf, data, ".doc")
                 images = await asyncio.to_thread(render_pdf_images, data, pages)
             except (LookupError, ValueError, OSError, RuntimeError):
-                blocks.append({"type": "text", "text": "PDF 页面图片生成失败，请检查原件或换页。"})
+                blocks.append({"type": "text", "text": "文档页面图片生成失败，请检查原件或换页。"})
                 continue
             for number, image in zip(pages, images, strict=True):
                 url = "data:image/jpeg;base64," + b64encode(image).decode("ascii")
                 blocks.extend([
-                    {"type": "text", "text": f"PDF「{record.name}」第 {number} 页。"},
+                    {"type": "text", "text": f"「{record.name}」第 {number} 页。"},
                     {"type": "image_url", "image_url": {"url": url}},
                 ])
             remaining -= len(images)

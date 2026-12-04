@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from 'react'
 import { CHAT_FILE_TYPES, downloadChatFile, uploadChatFile, type ChatFile } from '../utils/chatFiles'
 import { formatDateTime } from '../utils'
 import { FileMarkdownPreview } from './FileMarkdownPreview'
+import { FilePdfPreview } from './FilePdfPreview'
 import styles from './FileKnowledgeView.module.css'
 import file_icon from '../shared/FileFormatIcon.module.css'
+import { getCachedFilePage, invalidateFilePageCache, setCachedFilePage, type FilePage } from './filePageCache'
 
-type FilePage = { files: ChatFile[]; next_offset: number | null }
 type Retention = { retention_days: number | null }
 type Cell = { value: string | number | boolean | null; formula?: string | null }
 type Preview = {
@@ -19,10 +20,11 @@ type Preview = {
 }
 
 /** 显示并预览当前账号的上传文件和模型产物。Args: 请求、鉴权及当前账号的权限。 */
-export function FileKnowledgeView({ canRead, canWrite, isGuest, requestJson, withAuthHeaders }: {
+export function FileKnowledgeView({ canRead, canWrite, isGuest, ownerId, requestJson, withAuthHeaders }: {
   canRead: boolean
   canWrite: boolean
   isGuest: boolean
+  ownerId: string
   requestJson: <T>(path: string, init?: RequestInit) => Promise<T>
   withAuthHeaders: () => HeadersInit
 }) {
@@ -47,19 +49,25 @@ export function FileKnowledgeView({ canRead, canWrite, isGuest, requestJson, wit
   const [preview, setPreview] = useState<Preview | null>(null)
   const [previewError, setPreviewError] = useState('')
   const isMarkdown = selected?.extension.toLowerCase() === '.md'
+  const is_pdf = selected?.extension.toLowerCase() === '.pdf'
   const start = starts.at(-1) ?? 1
 
   useEffect(() => {
     if (!canRead) return
     let active = true
-    setPage(null)
+    const cached = getCachedFilePage(ownerId, favorites, offset)
+    setPage(cached)
     setListError('')
     void requestJson<FilePage>(`/api/files?offset=${offset}&favorite=${favorites}`).then(
-      (data) => { if (active) setPage(data) },
+      (data) => {
+        if (!active) return
+        setPage(data)
+        setCachedFilePage(ownerId, favorites, offset, data)
+      },
       (error: Error) => { if (active) setListError(error.message) },
     )
     return () => { active = false }
-  }, [canRead, favorites, offset, refresh, requestJson])
+  }, [canRead, favorites, offset, ownerId, refresh, requestJson])
 
   useEffect(() => {
     if (!canRead) return
@@ -76,7 +84,7 @@ export function FileKnowledgeView({ canRead, canWrite, isGuest, requestJson, wit
   }, [canRead, requestJson])
 
   useEffect(() => {
-    if (!canRead || !selected || isMarkdown) return
+    if (!canRead || !selected || isMarkdown || is_pdf) return
     let active = true
     const params = new URLSearchParams({ start_line: String(start), limit: '50' })
     if (sheet) params.set('sheet', sheet)
@@ -86,7 +94,7 @@ export function FileKnowledgeView({ canRead, canWrite, isGuest, requestJson, wit
       (error: Error) => { if (active) setPreviewError(error.message) },
     )
     return () => { active = false }
-  }, [canRead, isMarkdown, requestJson, selected, sheet, start])
+  }, [canRead, isMarkdown, is_pdf, requestJson, selected, sheet, start])
 
   /** 切换选中文件并重置行号。Args: file 为待预览的文件。 */
   function open(file: ChatFile) {
@@ -117,6 +125,7 @@ export function FileKnowledgeView({ canRead, canWrite, isGuest, requestJson, wit
         }
       }
       if (latest) {
+        invalidateFilePageCache(ownerId)
         setFavorites(false)
         setOffset(0)
         setRefresh((value) => value + 1)
@@ -152,6 +161,7 @@ export function FileKnowledgeView({ canRead, canWrite, isGuest, requestJson, wit
         body: JSON.stringify({ favorite: !file.favorite }),
       })
       setSelected((current) => current?.file_id === file.file_id ? null : current)
+      invalidateFilePageCache(ownerId)
       setOffset(0)
       setRefresh((value) => value + 1)
     } catch (error) {
@@ -174,6 +184,7 @@ export function FileKnowledgeView({ canRead, canWrite, isGuest, requestJson, wit
     try {
       await requestJson<void>('/api/files/' + encodeURIComponent(file.file_id), { method: 'DELETE' })
       setSelected((current) => current?.file_id === file.file_id ? null : current)
+      invalidateFilePageCache(ownerId)
       setOffset(0)
       setRefresh((value) => value + 1)
     } catch (error) {
@@ -291,7 +302,7 @@ export function FileKnowledgeView({ canRead, canWrite, isGuest, requestJson, wit
                 onClick={() => void removeFile(selected)}>{deleting ? '正在删除…' : '删除'}</button>}
             </div>}
           </header>
-          {selected && !isMarkdown && preview?.sheets && <label className={styles.sheet}>
+          {selected && !isMarkdown && !is_pdf && preview?.sheets && <label className={styles.sheet}>
             工作表
             <select value={sheet || preview.sheet || ''} onChange={(event) => {
               setSheet(event.target.value)
@@ -302,6 +313,8 @@ export function FileKnowledgeView({ canRead, canWrite, isGuest, requestJson, wit
           </label>}
           {selected && isMarkdown ? <FileMarkdownPreview key={selected.file_id} path={selected.download_url}
             withAuthHeaders={withAuthHeaders} /> :
+            selected && is_pdf ? <FilePdfPreview key={selected.file_id} path={selected.download_url}
+              withAuthHeaders={withAuthHeaders} /> :
             previewError ? <p className={styles.error} role="alert">{previewError}</p> :
             !selected ? <p className={styles.empty}>选择左侧文件查看内容。</p> :
             !preview || preview.sheet !== (sheet || preview.sheet) || (preview.lines.length > 0 && preview.lines[0].line !== start)

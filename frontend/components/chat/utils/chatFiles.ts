@@ -1,7 +1,7 @@
 import { getApiUrl } from './index'
 import type { ToolData } from './types'
 
-export const CHAT_FILE_TYPES = '.docx,.txt,.md,.pdf,.xlsx'
+export const CHAT_FILE_TYPES = '.doc,.docx,.txt,.md,.pdf,.xlsx'
 export const CHAT_ATTACHMENTS_HEADING = '聊天附件（链接中的 ID 用于文件工具）'
 const CHAT_FILE_PATH = /^\/api\/files\/[a-f0-9]{32}\/download$/
 const CHAT_FILE_ID_PATH = /(?:^|\/)([a-f0-9]{32})\/download(?:\?[^#]*)?(?:#.*)?$/i
@@ -110,6 +110,11 @@ export async function readChatMarkdown(path: string, headers: HeadersInit, signa
   }
 }
 
+/** 读取文件原件字节。Args: path 为文件地址，headers 为认证头，signal 用于取消。 */
+export async function readChatFileBytes(path: string, headers: HeadersInit, signal: AbortSignal) {
+  const response = await fetchChatFile(path, headers, signal)
+  return response.arrayBuffer()
+}
 /** 请求已授权的文件原件。Args: path 为文件地址，headers 为认证头，signal 用于取消。 */
 async function fetchChatFile(path: string, headers: HeadersInit, signal?: AbortSignal) {
   if (!isChatFileLink(path)) throw new Error('无效的文件地址。')

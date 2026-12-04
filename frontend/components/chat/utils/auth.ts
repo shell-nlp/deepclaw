@@ -210,6 +210,80 @@ export function redirectToLogin(): void {
   window.location.assign(`/login?next=${encodeURIComponent(next)}`)
 }
 
+const AUTH_ACTOR_SNAPSHOT_PREFIX = 'deepclaw_actor_snapshot:'
+const AUTH_ACTOR_SNAPSHOT_TTL_MS = 60 * 1000
+
+type StoredActorSnapshot = {
+  actor: ActorState
+  expires_at: number
+}
+
+/**
+ * 返回指定令牌对应的短期身份快照键。
+ *
+ * Args:
+ *   token: 当前认证令牌。
+ */
+function actorSnapshotKey(token: string) {
+  const normalized = token.trim()
+  return `${AUTH_ACTOR_SNAPSHOT_PREFIX}${normalized.length}:${normalized.slice(-24)}`
+}
+
+/**
+ * 清理位于 sessionStorage 中的身份快照。
+ *
+ * Args:
+ *   无。
+ */
+function clearActorSnapshots() {
+  if (typeof window === 'undefined') return
+  const keys: string[] = []
+  for (let index = 0; index < sessionStorage.length; index += 1) {
+    const key = sessionStorage.key(index)
+    if (key?.startsWith(AUTH_ACTOR_SNAPSHOT_PREFIX)) keys.push(key)
+  }
+  for (const key of keys) sessionStorage.removeItem(key)
+}
+
+/**
+ * 保存登录校验得到的一分钟身份快照。
+ *
+ * Args:
+ *   token: 当前认证令牌。
+ *   actor: 已确认的账号与权限。
+ */
+export function storeActorSnapshot(token: string, actor: ActorState) {
+  if (typeof window === 'undefined' || !token.trim()) return
+  const snapshot: StoredActorSnapshot = {
+    actor,
+    expires_at: Date.now() + AUTH_ACTOR_SNAPSHOT_TTL_MS,
+  }
+  sessionStorage.setItem(actorSnapshotKey(token), JSON.stringify(snapshot))
+}
+
+/**
+ * 读取当前令牌仍在有效期内的身份快照。
+ *
+ * Args:
+ *   token: 当前认证令牌。
+ */
+export function getActorSnapshot(token: string): ActorState | null {
+  if (typeof window === 'undefined' || !token.trim()) return null
+  const key = actorSnapshotKey(token)
+  const raw = sessionStorage.getItem(key)
+  if (!raw) return null
+  try {
+    const snapshot = JSON.parse(raw) as Partial<StoredActorSnapshot>
+    if (!snapshot.actor || typeof snapshot.expires_at !== 'number' || snapshot.expires_at <= Date.now()) {
+      sessionStorage.removeItem(key)
+      return null
+    }
+    return snapshot.actor
+  } catch {
+    sessionStorage.removeItem(key)
+    return null
+  }
+}
 export function getStoredAuthToken(): string {
   if (typeof window === 'undefined') return ''
   return localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) || ''
@@ -223,6 +297,7 @@ export function storeAuthToken(token: string): void {
 export function clearStoredAuthToken(): void {
   if (typeof window === 'undefined') return
   localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY)
+  clearActorSnapshots()
 }
 
 export function getRememberedLogin(): RememberedLogin | null {
@@ -267,21 +342,25 @@ export async function submitAuthRequest(
   const payload: Record<string, string> = { username, password }
   const normalizedEmail = email?.trim()
   if (normalizedEmail) payload.email = normalizedEmail
-  return fetchJson<AuthLoginResponse>(
-    getApiUrl(mode === 'login' ? AUTH_LOGIN_API_PATH : AUTH_REGISTER_API_PATH),
+  const response = await fetchJson<AuthLoginResponse>(
+    getApiUrl(mode === "login" ? AUTH_LOGIN_API_PATH : AUTH_REGISTER_API_PATH),
     {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }
   )
+  storeActorSnapshot(response.token, normalizeUserToActor(response.user))
+  return response
 }
 
 export async function fetchCurrentActor(token: string): Promise<ActorState> {
   const payload = await fetchJson<ActorPayload>(getApiUrl(AUTH_ME_API_PATH), {
     headers: buildAuthorizationHeaders(token),
   })
-  return normalizeActorPayload(payload)
+  const actor = normalizeActorPayload(payload)
+  storeActorSnapshot(token, actor)
+  return actor
 }
 
 export async function revokeAuthToken(token: string): Promise<void> {

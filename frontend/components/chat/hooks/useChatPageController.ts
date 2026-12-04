@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   fetchAuthRuntimeConfig,
   fetchCurrentActor,
+  getActorSnapshot,
   getStoredAuthToken,
   redirectToLogin,
 } from '../utils/auth'
@@ -523,6 +524,11 @@ export function useChatPageController() {
     }
 
     setAuthToken(storedToken)
+    const cachedActor = getActorSnapshot(storedToken)
+    if (cachedActor) {
+      applyActorState(cachedActor)
+      return
+    }
     void fetchCurrentActor(storedToken)
       .then((nextActor) => {
         applyActorState(nextActor)
