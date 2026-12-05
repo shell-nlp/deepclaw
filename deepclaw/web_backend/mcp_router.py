@@ -4,16 +4,14 @@ import socket
 from typing import Any
 
 import httpx
+import httpx2
 from fastapi import APIRouter, Depends, HTTPException
-from mcp import ClientSession
-from mcp.client.sse import sse_client
-from mcp.client.streamable_http import streamable_http_client
 from pydantic import BaseModel, Field
 
 from deepclaw.middleware.mcp import MCPMiddleware, MCP_SERVER_LOAD_TIMEOUT_SECONDS
 from deepclaw.web_backend.auth.rbac.dependencies import require_permission
 from deepclaw.web_backend.mcp_store import McpGlobalConfigChangedError, get_mcp_config_store
-from mcp2tool.fastmcp_to_langchain import StreamableHttpMCPClient, list_mcp_tools, resolve_mcp_verify_ssl
+from mcp2tool.fastmcp_to_langchain import StreamableHttpMCPClient, resolve_mcp_verify_ssl
 
 router = APIRouter(prefix="/api/mcp", tags=["mcp"])
 _BLOCKED_HEADERS = {"host", "content-length", "transfer-encoding", "connection", "proxy-authorization", "upgrade"}
@@ -46,7 +44,7 @@ class McpToolResponse(BaseModel):
     input_schema: dict[str, Any]
 
 
-class _DiscoveryTransport(httpx.AsyncHTTPTransport):
+class _DiscoveryTransport(httpx2.AsyncHTTPTransport):
     def __init__(self, endpoint: httpx.URL, address: str, *, verify_ssl: bool) -> None:
         """绑定本次发现请求的原始地址与已校验的目标 IP。
 
@@ -59,7 +57,7 @@ class _DiscoveryTransport(httpx.AsyncHTTPTransport):
         self.endpoint = endpoint
         self.address = address
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         """仅向本次会话的原始来源发请求，保留 HTTP Host 与 TLS 校验。
 
         Args:
@@ -67,9 +65,9 @@ class _DiscoveryTransport(httpx.AsyncHTTPTransport):
         """
         url = request.url
         if (url.scheme, url.host, url.port) != (self.endpoint.scheme, self.endpoint.host, self.endpoint.port):
-            raise httpx.ConnectError("MCP origin changed")
+            raise httpx2.ConnectError("MCP origin changed")
         pinned_url = url.copy_with(host=self.address)
-        pinned = httpx.Request(
+        pinned = httpx2.Request(
             request.method,
             pinned_url,
             headers=request.headers,
@@ -128,34 +126,28 @@ async def _discover_tools(payload: McpToolsRequest) -> list[McpToolResponse]:
             if name.lower() not in _BLOCKED_HEADERS and isinstance(value, str)
         }
 
-        def make_client(**kwargs: Any) -> httpx.AsyncClient:
+        def make_client(**kwargs: Any) -> httpx2.AsyncClient:
             """构造固定连接目标且禁止跟随重定向的 HTTP 客户端。
 
             Args:
                 kwargs: MCP SSE 客户端传入的请求参数。
             """
-            return httpx.AsyncClient(
+            return httpx2.AsyncClient(
                 transport=_DiscoveryTransport(endpoint, address, verify_ssl=verify_ssl), trust_env=False, **kwargs
             )
 
-        if transport == "sse":
-            async with sse_client(str(endpoint), headers=headers, httpx_client_factory=make_client) as (read, write):
-                async with ClientSession(read, write) as session:
-                    await session.initialize()
-                    tools = await list_mcp_tools(session)
-        else:
-            async with (
-                make_client(headers=headers) as http_client,
-                streamable_http_client(str(endpoint), http_client=http_client) as (read, write, _),
-                ClientSession(read, write) as session,
-            ):
-                await session.initialize()
-                tools = await list_mcp_tools(session)
+        server_for_discovery = {**server, "headers": headers}
+        async with StreamableHttpMCPClient.from_server_config(
+            payload.name,
+            server_for_discovery,
+            http_client_factory=make_client,
+        ) as client:
+            tools = await client.list_tools()
     else:
         raise HTTPException(422, "此 MCP 传输方式不支持工具预览。")
 
     return [
-        McpToolResponse(name=tool.name, description=tool.description or "", input_schema=tool.inputSchema)
+        McpToolResponse(name=tool.name, description=tool.description or "", input_schema=tool.input_schema)
         for tool in tools
     ]
 

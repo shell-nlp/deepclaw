@@ -1,19 +1,17 @@
 import asyncio
 
 from loguru import logger
-from mcp.server.fastmcp import Context, FastMCP
+from fastmcp import Context, FastMCP
 
 
-mcp = FastMCP("Math", host="0.0.0.0", port=48000)
+mcp = FastMCP("Math")
 
 
 @mcp.tool()
 async def add(a: int, b: int, ctx: Context) -> int:
-    """Add two numbers with streamed progress over SSE."""
-    meta = ctx.request_context.meta
-    extra_meta: dict[str, object] = {}
-    if meta is not None:
-        extra_meta = meta.model_extra or {}
+    """Add two numbers with streamed progress over streamable HTTP."""
+    meta = ctx.request_context.meta or {}
+    extra_meta: dict[str, object] = meta if isinstance(meta, dict) else {}
     user_id = extra_meta.get("userId") or "unknown"
     logger.warning(f"User ID: {user_id}")
 
@@ -33,4 +31,4 @@ async def add(a: int, b: int, ctx: Context) -> int:
 
 
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http")
+    mcp.run(transport="streamable-http", host="0.0.0.0", port=49000)

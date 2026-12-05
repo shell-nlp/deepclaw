@@ -13,9 +13,9 @@ requires-python = ">=3.12"
 dependencies = [
     "anyio>=4",
     "deepagents[quickjs]>=0.7.42",
-    "fastapi>=0.118.1,<0.119.0",
+    "fastapi>=0.133.0,<0.134.0",
+    "fastmcp>=4.2.0,<5",
     "langchain>=1.5.2",
-    "langchain-mcp-adapters>=0.3.2",
     "langchain-tavily>=0.2.18",
     "loguru>=0.7.3",
     "pydantic-settings>=2.12.0",

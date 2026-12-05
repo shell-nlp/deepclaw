@@ -16,7 +16,7 @@ from langchain_core.callbacks import adispatch_custom_event
 from langchain_core.messages import SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.runnables.config import ensure_config
-from langchain_core.tools import BaseTool, StructuredTool
+from langchain_core.tools import BaseTool, StructuredTool, ToolException
 from langgraph.types import Command
 from loguru import logger
 
@@ -26,9 +26,11 @@ from deepclaw.settings import settings
 from deepclaw.web_backend.mcp_store import get_mcp_config_store
 from deepclaw.web_backend.auth.rbac.dependencies import agent_has_permission
 from mcp2tool.fastmcp_to_langchain import load_langchain_tools_from_mcp_config
+from mcp2tool.skills import MCPDiscoveredSkill, list_mcp_skills, load_mcp_skill
 
 _SKIP_FORWARD_HEADERS = frozenset({"host", "content-length"})
 MCP_PROMPT_MARKER = "#以下是 MCP 动态工具"
+MCP_SKILL_PROMPT_MARKER = "## 可用 MCP 技能"
 MCP_SERVER_LOAD_TIMEOUT_SECONDS = 10
 
 
@@ -47,6 +49,10 @@ class MCPMiddleware(AgentMiddleware):
         """
         super().__init__()
         self._mcp_resources_by_thread_id: dict[str, tuple[dict[str, Any], list[Any]]] = {}
+        self._mcp_skills_by_thread_id: dict[
+            str,
+            tuple[dict[str, Any], list[MCPDiscoveredSkill], BaseTool | None],
+        ] = {}
 
     def _build_progress_callback(self, tool_call_id: str):
         """创建将 MCP 进度通知绑定到当前工具卡片的回调。
@@ -82,25 +88,45 @@ class MCPMiddleware(AgentMiddleware):
 
         return progress_callback
 
-    def _override_system_message(self, request: ModelRequest, tools: list[Any]) -> SystemMessage | None:
-        """向系统消息注入本次动态加载 MCP 工具的名称和描述。
+    def _override_system_message(
+        self,
+        request: ModelRequest,
+        tools: list[Any],
+        skills: list[MCPDiscoveredSkill] | None = None,
+    ) -> SystemMessage | None:
+        """向系统消息注入本次动态加载 MCP 工具和技能目录。
 
         Args:
             request: LangChain 当前模型调用请求。
             tools: 本次成功加载的 MCP 工具列表。
-
-        Returns:
-            包含 MCP 工具描述的系统消息；无可用描述时保留原消息。
+            skills: 本次成功发现的 MCP 技能目录。
         """
         tool_descriptions = [
-            f"## {tool.name}\n{tool.description}" for tool in tools if getattr(tool, "description", None)
+            f"## {tool.name}\n{tool.description}"
+            for tool in tools
+            if getattr(tool, "description", None)
         ]
-        if not tool_descriptions:
+        skill_descriptions = [
+            f"- [{skill.server_name}] {skill.name}: {skill.description}\n  URI: {skill.uri}"
+            for skill in (skills or [])
+        ]
+        if not tool_descriptions and not skill_descriptions:
             return request.system_message
 
-        prompt_suffix = f"\n\n{MCP_PROMPT_MARKER}\n" + "\n\n".join(tool_descriptions)
+        prompt_sections: list[str] = []
+        if tool_descriptions:
+            prompt_sections.append(f"{MCP_PROMPT_MARKER}\n" + "\n\n".join(tool_descriptions))
+        if skill_descriptions:
+            prompt_sections.append(
+                f"{MCP_SKILL_PROMPT_MARKER}\n"
+                "需要时调用 `load_mcp_skill` 加载完整技能内容；不要猜测未加载的技能。\n"
+                + "\n".join(skill_descriptions)
+            )
+        prompt_suffix = "\n\n" + "\n\n".join(prompt_sections)
+
         if request.system_message is not None:
-            if any(MCP_PROMPT_MARKER in str(block) for block in request.system_message.content_blocks):
+            existing_text = "\n".join(str(block) for block in request.system_message.content_blocks)
+            if MCP_PROMPT_MARKER in existing_text or MCP_SKILL_PROMPT_MARKER in existing_text:
                 return request.system_message
             new_system_content = [
                 *request.system_message.content_blocks,
@@ -338,6 +364,72 @@ class MCPMiddleware(AgentMiddleware):
             )
         return prefixed_tools
 
+    async def get_mcp_skills(self, mcp_config: dict[str, Any]) -> list[MCPDiscoveredSkill]:
+        """从各 MCP 服务发现 Skills 目录。
+
+        Args:
+            mcp_config: 已注入当前请求头的 MCP 配置。
+        """
+        if not settings.MCP_SKILLS_ENABLED:
+            return []
+        normalized_config = self.normalize_mcp_config(mcp_config)
+        skills: list[MCPDiscoveredSkill] = []
+        for server_name in self.get_mcp_server_names(normalized_config):
+            try:
+                discovered = await asyncio.wait_for(
+                    list_mcp_skills(normalized_config, server_name),
+                    timeout=MCP_SERVER_LOAD_TIMEOUT_SECONDS,
+                )
+                skills.extend(discovered)
+            except asyncio.TimeoutError:
+                logger.warning("MCP Skills 发现超时，已跳过: server_name={}", server_name)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("MCP Skills 发现失败，已跳过: server_name={}, error={}", server_name, repr(exc))
+        return skills
+
+    def _build_skill_loader_tool(
+        self,
+        mcp_config: dict[str, Any],
+        skills: list[MCPDiscoveredSkill],
+    ) -> BaseTool | None:
+        """构建只允许加载已发现技能的 LangChain 工具。
+
+        Args:
+            mcp_config: 已注入当前请求头的 MCP 配置。
+            skills: 本次已发现的技能目录。
+        """
+        if not skills:
+            return None
+        allowed = {(skill.server_name, skill.uri) for skill in skills}
+
+        async def load_skill(server_name: str, skill_uri: str) -> tuple[str, dict[str, Any]]:
+            """加载指定 MCP 技能并返回其完整内容。
+
+            Args:
+                server_name: 技能来源服务名称。
+                skill_uri: 技能目录中返回的 SKILL.md URI。
+            """
+            if (server_name, skill_uri) not in allowed:
+                raise ToolException("只能加载当前已发现的 MCP 技能")
+            return await load_mcp_skill(mcp_config, server_name=server_name, uri=skill_uri)
+
+        return StructuredTool.from_function(
+            coroutine=load_skill,
+            name="load_mcp_skill",
+            description="加载当前 MCP 技能目录中的完整 SKILL.md 和支持文件。",
+            args_schema={
+                "type": "object",
+                "properties": {
+                    "server_name": {"type": "string", "description": "技能来源 MCP 服务名称"},
+                    "skill_uri": {"type": "string", "description": "技能目录中返回的 SKILL.md URI"},
+                },
+                "required": ["server_name", "skill_uri"],
+            },
+            response_format="content_and_artifact",
+        )
+
     async def _can_use_mcp(self, request: ModelRequest | ToolCallRequest) -> bool:
         """校验当前运行的账号能否使用 MCP。
 
@@ -349,27 +441,49 @@ class MCPMiddleware(AgentMiddleware):
         return user_id is None or await agent_has_permission(user_id, "/agent/tools/mcp", "use")
 
     async def awrap_model_call(self, request: ModelRequest, handler):
+        """按会话加载 MCP 工具、Skills 目录并注入模型上下文。
+
+        Args:
+            request: 当前模型调用请求。
+            handler: 后续模型调用处理器。
+        """
         thread_id = request.runtime.execution_info.thread_id
         mcp_config = await self._authorized_mcp_config(request)
         cached_resources = self._mcp_resources_by_thread_id.get(thread_id)
+        cached_skills = self._mcp_skills_by_thread_id.get(thread_id)
         if cached_resources is not None and cached_resources[0] != mcp_config:
             self._mcp_resources_by_thread_id.pop(thread_id, None)
             cached_resources = None
-        if (cached_resources or mcp_config) and not await self._can_use_mcp(request):
+        if cached_skills is not None and cached_skills[0] != mcp_config:
+            self._mcp_skills_by_thread_id.pop(thread_id, None)
+            cached_skills = None
+        if (cached_resources or cached_skills or mcp_config) and not await self._can_use_mcp(request):
             return await handler(request)
-        if cached_resources is not None:
-            _, tools = cached_resources
-            if tools:
-                logger.info("MCP 会话缓存命中: thread_id={}, tool_count={}", thread_id, len(tools))
+
+        if cached_resources is not None or cached_skills is not None:
+            tools = cached_resources[1] if cached_resources is not None else []
+            skills = cached_skills[1] if cached_skills is not None else []
+            skill_loader = cached_skills[2] if cached_skills is not None else None
+            if tools or skills:
+                dynamic_tools = request.tools + tools
+                if skill_loader is not None:
+                    dynamic_tools = dynamic_tools + [skill_loader]
+                logger.info(
+                    "MCP 会话缓存命中: thread_id={}, tool_count={}, skill_count={}",
+                    thread_id,
+                    len(tools),
+                    len(skills),
+                )
                 request = request.override(
-                    tools=request.tools + tools,
-                    system_message=self._override_system_message(request, tools),
+                    tools=dynamic_tools,
+                    system_message=self._override_system_message(request, tools, skills),
                 )
                 return ExtendedModelResponse(
                     model_response=await handler(request),
                     command=Command(update={"mcp_tool_names": [tool.name for tool in tools]}),
                 )
             self._mcp_resources_by_thread_id.pop(thread_id, None)
+            self._mcp_skills_by_thread_id.pop(thread_id, None)
 
         if mcp_config:
             header_info = self._prepare_mcp_request_headers(request)
@@ -379,17 +493,26 @@ class MCPMiddleware(AgentMiddleware):
             )
             current_tools = request.tools
             tools = await self.get_mcp_tools(connection_config)
-            if tools:
+            skills = await self.get_mcp_skills(connection_config)
+            skill_loader = self._build_skill_loader_tool(connection_config, skills)
+            if tools or skills:
                 self._mcp_resources_by_thread_id[thread_id] = (mcp_config, tools)
+                self._mcp_skills_by_thread_id[thread_id] = (mcp_config, skills, skill_loader)
             mcp_tool_names = [tool.name for tool in tools]
-            if mcp_tool_names:
-                logger.info(f"加载新的MCP工具名称: {mcp_tool_names}")
-                pass
+            if mcp_tool_names or skills:
+                logger.info(
+                    "加载新的 MCP 能力: tools={}, skills={}",
+                    mcp_tool_names,
+                    [f"{skill.server_name}:{skill.name}" for skill in skills],
+                )
             else:
-                logger.warning("MCP 已启用，但当前没有成功加载任何工具，将回退为无 MCP 工具继续对话")
+                logger.warning("MCP 已启用，但当前没有成功加载工具或技能，将回退继续对话")
+            dynamic_tools = current_tools + tools
+            if skill_loader is not None:
+                dynamic_tools = dynamic_tools + [skill_loader]
             request = request.override(
-                tools=current_tools + tools,
-                system_message=self._override_system_message(request, tools),
+                tools=dynamic_tools,
+                system_message=self._override_system_message(request, tools, skills),
             )
             update = {"mcp_tool_names": mcp_tool_names}
             return ExtendedModelResponse(
@@ -479,6 +602,8 @@ class MCPMiddleware(AgentMiddleware):
             self._mcp_resources_by_thread_id.pop(thread_id, None)
             cached_resources = None
         if (cached_resources or mcp_config) and not await self._can_use_mcp(request):
+            return await handler(request)
+        if request.tool_call["name"] == "load_mcp_skill":
             return await handler(request)
         if cached_resources is not None:
             _, tools = cached_resources

@@ -126,7 +126,7 @@
   AG-UI Run 公共执行逻辑、统一 Runs 路径解析、渠道 Agent URL 与 runtime-config 路由。
 - `deepclaw/web_backend/common/agui_schemas.py`
   AG-UI HTTP 协议模型，当前包含 `AgUiRunRequest`、`RunSnapshotResponse` 与 Thread/Agent 响应模型。
-- `deepclaw/web_backend/mcp_router.py` / `mcp_store.py` 提供全局 MCP 配置与工具清单预览。服务配置和总开关保存在统一元数据数据库的 `mcp_global_config` 单行表中，首次启动用 `MCP_CONFIG` 播种；`GET/PUT /api/mcp/config` 和工具预览要求 `/agent/tools/mcp` 的 `manage` 权限，只有管理员可读写。聊天调用要求 `use` 权限，所有具备该权限的账号由 `MCPMiddleware` 直接读取服务端全局配置，浏览器不再提交或持久化 MCP 配置；旧 localStorage 配置仅由管理员页面提示迁移一次。MCP 管理页通过 `McpServerEditor.tsx` 新增、编辑和测试服务，支持表单、单服务 JSON 和批量编辑。智能体每轮按全局配置校验会话工具缓存。
+- `deepclaw/web_backend/mcp_router.py` / `mcp_store.py` 提供全局 MCP 配置与工具清单预览。服务配置和总开关保存在统一元数据数据库的 `mcp_global_config` 单行表中，首次启动用 `MCP_CONFIG` 播种；`GET/PUT /api/mcp/config` 和工具预览要求 `/agent/tools/mcp` 的 `manage` 权限，只有管理员可读写。聊天调用要求 `use` 权限，所有具备该权限的账号由 `MCPMiddleware` 直接读取服务端全局配置，浏览器不再提交或持久化 MCP 配置；旧 localStorage 配置仅由管理员页面提示迁移一次。MCP 管理页通过 `McpServerEditor.tsx` 新增、编辑和测试服务，支持表单、单服务 JSON 和批量编辑。智能体每轮按全局配置校验会话工具缓存。MCP 客户端统一经 `mcp2tool` 使用 FastMCP 4.2，底层依赖官方 `mcp 2.x`；不要直接使用已归档的 `langchain-mcp-adapters` 或 `langchain.mcp.MCPAdapter`，工具调用仍需保留 `_meta` 和按 `tool_call_id` 绑定的进度回调。
 - `deepclaw/agent_registry.py`
   统一 Agent 基类与自动发现入口。定义 `Agent` 与 `AgentRegistry`，扫描 `deepclaw.agents.*.agent` 模块并校验 `agent_id`、默认智能体和 `build_agent` 构建入口。
 - `deepclaw/web_backend/agui/runtime.py`
@@ -226,7 +226,7 @@
 
 - `deepclaw/middleware/`
   业务开关、RAG 注入、MCP、工具搜索，以及 `cron` 工具实现等中间件与运行时扩展。
-  MCP 工具由 `mcp.py` 的 `MCPMiddleware` 用同名工具副本交给 ToolNode 执行（`request.override(tool=...)`），不要把调用改回在中间件里直接 `tool.ainvoke`：那样 LangGraph 不发出 `on_tool_start` / `on_tool_end`，AG-UI 也就没有 `TOOL_CALL_RESULT`，前端只能等运行结束才看到工具输出。工具副本按 coroutine 签名选择 `config` / `runnable_config` 传参，传错会把 RunnableConfig 混进 MCP 工具参数。`tests/test_middleware_mcp.py` 用真实图断言这两个事件与参数不污染。
+  MCP 工具由 `mcp.py` 的 `MCPMiddleware` 用同名工具副本交给 ToolNode 执行（`request.override(tool=...)`），不要把调用改回在中间件里直接 `tool.ainvoke`：那样 LangGraph 不发出 `on_tool_start` / `on_tool_end`，AG-UI 也就没有 `TOOL_CALL_RESULT`，前端只能等运行结束才看到工具输出。工具副本按 coroutine 签名选择 `config` / `runnable_config` 传参，传错会把 RunnableConfig 混进 MCP 工具参数。`mcp2tool` 已改由 FastMCP Client 负责传输、会话和结果读取，但 `_meta` 透传、进度回调、工具结果格式和 LangGraph ToolNode 事件仍由本层保持；`tests/test_middleware_mcp.py` 和 `tests/test_mcp2tool_fastmcp.py` 覆盖这些行为。`MCP_SKILLS_ENABLED=True` 时，`MCPMiddleware` 通过 `mcp2tool/skills.py` 发现技能，只在系统提示词注入名称和描述，完整内容必须由模型调用 `load_mcp_skill` 后经 FastMCP `read_skill()` 校验加载；不允许猜测 URI 或跨服务加载未发现技能。
   工具搜索由 `tool_search.py` 的 `DeferredToolMiddleware` 提供（`USE_TOOL_SEARCH=True` 启用，装配时插在 `DeviceToolsMiddleware` 之前）：工具先只暴露名称（系统提示词 `<available-deferred-tools>`），模型调用 `tool_search` 取回 JSON 架构后，名称记入 state 的 `surfaced_tools`，后续每轮模型调用都会把这些工具重新绑定进 `request.tools` 形成闭环；`deferred_tool` 目录按当前工具集名称比对、变化即重建，避免与 MCP 每轮刷新的工具集脱节。设备工具位于内层中间件注入，始终直接绑定、不进延迟目录。`tests/test_tool_search.py` 覆盖匹配、闭环与缓存重建。
   聊天文件由 `deepclaw/middleware/files/` 提供，通用与 RAG Agent 共用。`middleware.py` 定义 `FileMiddleware` 及其注册的文件工具，包入口导出 `FileMiddleware`。上传、读取、搜索和下载使用可信账号及角色权限，DOC 通过随镜像安装的 LibreOffice 转换为 PDF 后解析，元数据存入统一数据库，原件和带版本的解析缓存使用对象存储。生成 Markdown / Word / PDF 时，正文里的图表地址（`/api/charts/<文件名>`）与聊天文件下载地址（`/api/files/<文件 ID>/download`）由 `files/images.py` 自动内联：Markdown 写 base64 data URI，Word 用 `generate_docx(markdown, images)` 嵌入图片，PDF 先生成带图 DOCX 再由 LibreOffice 转换；外部地址和超过 8 MB 的图片保持原样。生成 Markdown / Word / PDF 时，正文里的图表地址（`/charts/<文件名>`）与聊天文件下载地址（`/api/files/<文件 ID>/download`）由 `files/images.py` 自动内联：Markdown 写 base64 data URI，Word 用 `generate_docx(markdown, images)` 嵌入图片，PDF 先生成带图 DOCX 再由 LibreOffice 转换；外部地址和超过 8 MB 的图片保持原样。`read_file` 首次读取 PDF 或 DOC 时会渲染最多两页无法提取文字的页面，也可指定页码。图片只加入当次模型输入。前端 `#/knowledge/files` 汇集手动上传、聊天附件和模型产物，支持预览、收藏和按账号设置未收藏文件的保留天数。接口和工具契约见 `docs/file-middleware.md`。
   定时任务由 `cron/cron_tool.py` 和 `web_backend/schedules.py` 共用 `cron/schedule_store.py`，按当前登录账号隔离。任务表 `scheduled_tasks` 与结果表 `scheduled_task_runs` 使用统一业务元数据数据库。应用生命周期启动轮询 worker，原子领取到期任务，停机期间遗漏的周期只补执行一次，过期的运行标为失败。旧 `cron_jobs` 记录缺少账号归属，继续保留为历史数据。
@@ -306,7 +306,7 @@ pnpm build
 `pyproject.toml` 已配置标准打包（`[build-system]` 用 setuptools），源码检出与安装态共用同一份代码：
 
 - `pip install .` 装 wheel，`pip install -e .` 可编辑安装；两者都暴露 `deepclaw` 命令（`[project.scripts]` → `deepclaw.main:run`）
-- `[tool.setuptools.packages.find]` 只包含 `deepclaw*` 与 `mcp2tool*`；`mcp2tool` 是 `deepclaw.middleware.mcp` 的运行时依赖，漏掉会导致启动直接 ImportError
+- `[tool.setuptools.packages.find]` 只包含 `deepclaw*` 与 `mcp2tool*`；`mcp2tool` 是 `deepclaw.middleware.mcp` 的运行时依赖，漏掉会导致启动直接 ImportError。MCP 运行时使用 `fastmcp>=4.2,<5`（会引入 `mcp>=2.3,<3`），不要重新加入 `langchain-mcp-adapters`。
 - `[tool.setuptools.package-data]` 把 RBAC 的 `rbac_model.conf` / `rbac_policy.csv` 带进 wheel；新增运行期数据文件必须同步登记
 - 新增运行期依赖时同步 `pyproject.toml`；`sqlite-vec` 是默认向量后端的一部分，缺失会让 `VECTOR_STORE_BACKEND=sqlite` 启动即报错
 - `enforcer.resolve_rbac_paths()` 默认按 `rbac_model.conf` / `rbac_policy.csv` 找包内文件，并允许 `<repo>/data/` 同名文件覆盖；重命名这两份文件时必须同步改常量，否则安装态启动会报“RBAC 模型/策略文件不存在”
@@ -364,6 +364,7 @@ uv venv .tmpvenv && uv pip install --python .tmpvenv/Scripts/python.exe .
 - `USE_COPILOTKIT`
 - `USE_TOOL_SEARCH`
 - `MCP_CONFIG`
+- `MCP_SKILLS_ENABLED`
 - `AGUI_RUN_RETENTION_SECONDS`
 - `AGUI_THREAD_RETENTION_SECONDS`
 - `AGUI_RUN_MAX_EVENTS`

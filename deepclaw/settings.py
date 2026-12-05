@@ -84,6 +84,9 @@ class Settings(BaseSettings):
     # MCP 服务配置。不同发布版本可通过环境变量 MCP_CONFIG 注入 JSON 配置。
     MCP_CONFIG: dict[str, Any] = Field(default_factory=dict)
 
+    # 是否发现并入宿主上下文 MCP Skills；默认关闭，避免未预期的目录连接。
+    MCP_SKILLS_ENABLED: bool = False
+
     # AG-UI Run 存储与过期清理配置
     AGUI_RUN_RETENTION_SECONDS: int = Field(default=3600, ge=60)
     # Thread 元数据保留秒数；0 表示只允许用户显式删除，不自动过期。

@@ -5,7 +5,7 @@ import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from mcp.server.fastmcp import FastMCP
+from fastmcp import FastMCP
 
 from deepclaw.middleware.mcp import MCPMiddleware
 from deepclaw.web_backend.auth.dependencies import CurrentActor, require_authenticated_actor
@@ -26,7 +26,7 @@ def test_list_mcp_tools_without_invoking_them(monkeypatch, free_tcp_port):
     import uvicorn
 
     calls = []
-    mcp = FastMCP("预览测试", stateless_http=True, json_response=True)
+    mcp = FastMCP("预览测试")
 
     @mcp.tool()
     def greet(name: str) -> str:
@@ -39,7 +39,7 @@ def test_list_mcp_tools_without_invoking_them(monkeypatch, free_tcp_port):
         return name
 
     upstream = uvicorn.Server(uvicorn.Config(
-        mcp.streamable_http_app(), host="127.0.0.1", port=free_tcp_port, log_level="error",
+        mcp.http_app(stateless_http=True, json_response=True), host="127.0.0.1", port=free_tcp_port, log_level="error",
     ))
     started = threading.Event()
     original_startup = upstream.startup
