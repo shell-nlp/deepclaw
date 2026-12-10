@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 
 import styles from '../ChatInterface.module.css'
 import { ChatView } from './ChatView'
@@ -211,7 +211,10 @@ export default function ChatInterface() {
     if (route_forbidden) navigateTo('chat', undefined, undefined, true)
   }, [navigateTo, route_forbidden])
 
-  const withAuthHeadersForPresence = () => withAuthHeaders()
+  const withAuthHeadersForPresence = useCallback(
+    (headers?: HeadersInit) => withAuthHeaders(headers),
+    [withAuthHeaders]
+  )
   useOnlinePresence({
     user_id: currentUserId,
     enabled: !actor.isGuest,

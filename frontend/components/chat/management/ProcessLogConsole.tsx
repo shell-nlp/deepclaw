@@ -36,6 +36,7 @@ export function ProcessLogConsole({ request_json }: { request_json: RequestJson 
   const [follow, set_follow] = useState(false)
   const [loading, set_loading] = useState(true)
   const [loading_older, set_loading_older] = useState(false)
+  const [available, set_available] = useState<boolean | null>(null)
   const [error, set_error] = useState('')
   const [notice, set_notice] = useState('')
   const consoleRef = useRef<HTMLPreElement | null>(null)
@@ -70,19 +71,28 @@ export function ProcessLogConsole({ request_json }: { request_json: RequestJson 
       .then((meta) => {
         if (controller.signal.aborted) return
         set_segments(meta.segments)
+        set_available(meta.available)
         if (meta.segments.length && !meta.segments.some((item) => item.segment === segmentRef.current)) {
           set_segment(meta.segments[0].segment)
         }
       })
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted) set_error(error_text(reason))
+        if (!controller.signal.aborted) {
+          set_available(false)
+          set_error(error_text(reason))
+        }
       })
     return () => controller.abort()
   }, [request_json])
 
   useEffect(() => {
+    // 没有 console.log 时不再请求列表，避免把空状态渲染成 404 错误。
+    if (available !== true) {
+      set_loading(false)
+      return
+    }
     void load_latest()
-  }, [load_latest])
+  }, [available, load_latest])
 
   useEffect(() => {
     if (!follow) return
@@ -153,15 +163,18 @@ export function ProcessLogConsole({ request_json }: { request_json: RequestJson 
   return <div className={styles.rawPanel}>
     <div className={styles.rawToolbar}>
       <label>日志文件<select value={segment} onChange={(event) => set_segment(event.target.value)}>
+        {segments.length === 0 ? <option value="current">未找到控制台日志</option> : null}
         {segments.map((item) => <option key={item.segment} value={item.segment}>{item.label}</option>)}
       </select></label>
-      <label>显示行数<select value={limit} onChange={(event) => set_limit(Number(event.target.value))}>
+      <label>显示行数<select value={limit} disabled={available !== true}
+        onChange={(event) => set_limit(Number(event.target.value))}>
         <option value="200">200 行</option><option value="500">500 行</option>
         <option value="1000">1000 行</option>
       </select></label>
-      <label className={styles.followToggle}><input type="checkbox" checked={follow}
+      <label className={styles.followToggle}><input type="checkbox" checked={follow} disabled={available !== true}
         onChange={(event) => set_follow(event.target.checked)} />实时跟随</label>
-      <button type="button" className={styles.secondary} disabled={loading} onClick={() => void load_latest()}>刷新</button>
+      <button type="button" className={styles.secondary} disabled={loading || available !== true}
+        onClick={() => void load_latest()}>刷新</button>
       <button type="button" className={styles.secondary} disabled={!has_more || loading_older}
         onClick={() => void load_older()}>{loading_older ? '加载中…' : '加载更早'}</button>
     </div>
@@ -169,7 +182,9 @@ export function ProcessLogConsole({ request_json }: { request_json: RequestJson 
     {error && <p className={styles.stateError} role="alert">{error}</p>}
     {notice && <p className={styles.scanNotice} role="status">{notice}</p>}
     <pre className={styles.rawConsole} ref={consoleRef} aria-label="App 进程原始日志">
-      {loading ? '正在读取原始进程日志…' : lines.length ? lines.map((line) => line.text).join('\n') : '暂无可显示的原始进程日志。'}
+      {available === false
+        ? `当前部署未生成进程控制台日志文件。\n\n原始日志需要把 App 进程的 stdout 重定向到 ${'console.log'} 才能查看；\n本地直接运行 python -m deepclaw.main 时输出在你的终端里，不会落到该文件。`
+        : loading ? '正在读取原始进程日志…' : lines.length ? lines.map((line) => line.text).join('\n') : '暂无可显示的原始进程日志。'}
     </pre>
   </div>
 }

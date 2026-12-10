@@ -2,7 +2,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 from loguru import logger
-from sqlalchemy import case, func, or_
+from sqlalchemy import case, func, or_, text
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import delete, select
@@ -55,7 +55,7 @@ class SystemAnalyticsStore:
         self._last_presence_prune_at = 0.0
 
     async def initialize(self) -> None:
-        """确保非托管数据库已创建统计表。
+        """确保统计表存在，并把历史 Run 回填为使用量记录。
 
         Args:
             无。
@@ -65,7 +65,33 @@ class SystemAnalyticsStore:
         if not uses_managed_postgres(self.db_url):
             async with self.engine.begin() as connection:
                 await connection.run_sync(create_metadata_tables)
+        await self._backfill_usage_from_runs()
         self._init_done = True
+
+    async def _backfill_usage_from_runs(self) -> None:
+        """仅在统计表为空时，用已有 AG-UI Run 回填使用量。
+
+        托管 PostgreSQL 由 Alembic 迁移负责回填；这里覆盖迁移未启用的部署，
+        避免概览长期显示历史上从未使用。
+
+        Args:
+            无。
+        """
+        try:
+            async with self.async_session() as session:
+                existing = (
+                    await session.exec(select(func.count()).select_from(ChatUsageRecord))
+                ).one()
+                if existing:
+                    return
+                await session.exec(text(
+                    "INSERT INTO chat_usage_records (run_id, user_id, created_at) "
+                    "SELECT run_id, owner_user_id, created_at FROM agui_runs "
+                    "ON CONFLICT (run_id) DO NOTHING"
+                ))
+                await session.commit()
+        except Exception as exc:
+            logger.warning("使用量历史回填跳过：{}", exc)
 
     async def set_presence(self, *, user_id: str, session_id: str, active: bool) -> None:
         """登记或撤销一个浏览器标签页的在线心跳。
