@@ -44,6 +44,7 @@ from deepclaw.web_backend.pg_pool_diagnostics import register_postgres_pool, unr
 from deepclaw.web_backend.postgres_bootstrap import initialize_postgres
 from deepclaw.web_backend.postgres_migrate import check_postgres_version, repair_dev_checkpoints
 from deepclaw.web_backend.sqlite_migration import migrate_sqlite_metadata
+from deepclaw.web_backend.system_logs.lifespan import system_log_lifespan
 
 
 def validate_runtime_settings() -> None:
@@ -301,6 +302,22 @@ def _bootstrap_postgres(database_url: str, schema_name: str | None, enable_vecto
 
 @asynccontextmanager
 async def app_lifespan(app: FastAPI):
+    """在业务启动前启用日志，并记录启动或关闭异常。
+
+    Args:
+        app: 当前 FastAPI 应用。
+    """
+    async with system_log_lifespan(app):
+        try:
+            async with _business_lifespan(app):
+                yield
+        except Exception:
+            logger.exception("后端生命周期异常")
+            raise
+
+
+@asynccontextmanager
+async def _business_lifespan(app: FastAPI):
     """管理应用启动初始化与关闭清理。
 
     Args:

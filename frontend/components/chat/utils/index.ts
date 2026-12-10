@@ -49,6 +49,8 @@ export function getRouteHash(
   if (viewMode === 'schedules') return '#/schedules'
   if (viewMode === 'models') return '#/models'
   if (viewMode === 'channels') return `#/channels/${channelPage}`
+  if (viewMode === 'usage-overview') return '#/usage-overview'
+  if (viewMode === 'system-logs') return '#/system-logs'
   return `#/knowledge/${knowledgePage}`
 }
 
@@ -92,6 +94,22 @@ export function parseRouteHash(hash: string): {
       viewMode: 'channels',
       knowledgePage: DEFAULT_KNOWLEDGE_PAGE,
       channelPage: parts[1] === 'feishu' ? 'feishu' : DEFAULT_CHANNEL_PAGE,
+    }
+  }
+
+  if (parts[0] === 'usage-overview') {
+    return {
+      viewMode: 'usage-overview',
+      knowledgePage: DEFAULT_KNOWLEDGE_PAGE,
+      channelPage: DEFAULT_CHANNEL_PAGE,
+    }
+  }
+
+  if (parts[0] === 'system-logs') {
+    return {
+      viewMode: 'system-logs',
+      knowledgePage: DEFAULT_KNOWLEDGE_PAGE,
+      channelPage: DEFAULT_CHANNEL_PAGE,
     }
   }
 

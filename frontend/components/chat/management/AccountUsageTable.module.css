@@ -1,0 +1,48 @@
+.panel { margin-top: 22px; overflow: hidden; border: 1px solid #dce5ef; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px rgba(32, 65, 108, .045); }
+.header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 21px 22px 17px; }
+.header h2 { margin: 0; color: #20344d; font-size: 16px; letter-spacing: -.01em; }
+.header p { margin: 7px 0 0; color: #738398; font-size: 12px; line-height: 1.65; }
+.totalBadge { flex: none; padding: 6px 10px; border-radius: 999px; background: #eef4ff; color: #315eac; font-size: 11px; font-weight: 650; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 14px 22px; border-top: 1px solid #edf1f6; border-bottom: 1px solid #e6edf5; background: #f8fafe; }
+.searchForm { display: grid; flex: 1 1 280px; gap: 6px; max-width: 430px; color: #50647c; font-size: 11px; font-weight: 600; }
+.searchControl { display: flex; }
+.searchControl input { min-width: 0; flex: 1; height: 36px; padding: 6px 10px; border: 1px solid #cdd9e7; border-right: 0; border-radius: 7px 0 0 7px; background: #fff; color: #20344d; font: inherit; font-size: 12px; font-weight: 400; }
+.searchControl button { min-width: 58px; border: 1px solid #2d65c9; border-radius: 0 7px 7px 0; background: #2d65c9; color: #fff; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+.sortSelect { display: grid; gap: 6px; color: #50647c; font-size: 11px; font-weight: 600; }
+.sortSelect select { height: 36px; min-width: 155px; padding: 5px 28px 5px 9px; border: 1px solid #cdd9e7; border-radius: 7px; background: #fff; color: #29405a; font: inherit; font-size: 12px; font-weight: 400; }
+.refresh { height: 36px; padding: 6px 13px; border: 1px solid #cdd9e7; border-radius: 7px; background: #fff; color: #365477; font: inherit; font-size: 12px; cursor: pointer; }
+.refresh:hover:not(:disabled) { border-color: #9ab6dc; background: #f4f8ff; }
+.toolbar button:disabled { opacity: .55; cursor: default; }
+.tableWrap { min-height: 150px; overflow-x: auto; }
+.table { width: 100%; min-width: 820px; border-collapse: collapse; color: #344b64; font-size: 12px; text-align: left; }
+.table th { padding: 11px 16px; border-bottom: 1px solid #e6edf5; background: #f4f7fb; color: #65778d; font-size: 11px; font-weight: 650; }
+.table td { padding: 13px 16px; border-bottom: 1px solid #edf1f6; vertical-align: middle; }
+.table tbody tr:hover { background: #f9fbff; }
+.table tr:last-child td { border-bottom: 0; }
+.accountName { color: #1d3552; font-size: 13px; font-weight: 650; }
+.accountMeta { display: flex; gap: 8px; margin-top: 4px; color: #8694a6; font-size: 10px; }
+.status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.status i { width: 7px; height: 7px; border-radius: 50%; background: #a9b4c1; }
+.status[data-status="online"] { color: #18765f; }
+.status[data-status="online"] i { background: #1c9a79; box-shadow: 0 0 0 3px #e4f7f1; }
+.status[data-status="disabled"] { color: #a24b4d; }
+.status[data-status="disabled"] i { background: #bd5e61; }
+.count { color: #50657e; font-variant-numeric: tabular-nums; }
+.totalCount { color: #1f4f96; font-size: 15px; font-weight: 720; font-variant-numeric: tabular-nums; }
+.totalCount small { margin-left: 4px; color: #8190a2; font-size: 10px; font-weight: 500; }
+.lastUsed { color: #6e8095; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.state { margin: 0; padding: 38px 20px; color: #738398; font-size: 12px; text-align: center; }
+.error { margin: 14px 22px 0; padding: 10px 12px; border: 1px solid #edc9cc; border-radius: 7px; background: #fff6f6; color: #a13c43; font-size: 12px; }
+.footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 22px; border-top: 1px solid #e7edf4; background: #fafbfd; color: #738398; font-size: 11px; }
+.footer div { display: flex; gap: 8px; }
+.footer button { min-height: 31px; padding: 4px 11px; border: 1px solid #cfdae7; border-radius: 6px; background: #fff; color: #365477; font: inherit; font-size: 11px; cursor: pointer; }
+.footer button:hover:not(:disabled) { background: #f0f5fc; }
+.searchControl :is(input, button):focus-visible, .sortSelect select:focus-visible, .refresh:focus-visible, .footer button:focus-visible { outline: 2px solid #2d65c9; outline-offset: 2px; }
+@media (max-width: 720px) {
+  .header { padding: 18px 16px 14px; }
+  .toolbar { padding: 13px 16px; }
+  .searchForm { flex-basis: 100%; max-width: none; }
+  .sortSelect { flex: 1; }
+  .sortSelect select { width: 100%; }
+  .footer { padding-inline: 16px; }
+}

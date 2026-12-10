@@ -20,6 +20,10 @@ import { useChatPageController } from './hooks/useChatPageController'
 import { useRoleCatalog } from './hooks/useRoleCatalog'
 import { DeviceManagementView } from './management/DeviceManagementView'
 import { ModelManagementView } from './management/ModelManagementView'
+import { UsageOverviewView } from './management/UsageOverviewView'
+import { SystemLogView } from './management/SystemLogView'
+import { useOnlinePresence } from './hooks/useOnlinePresence'
+import { useBrowserErrorLog } from './hooks/useBrowserErrorLog'
 
 export default function ChatInterface() {
   const {
@@ -197,6 +201,8 @@ export default function ChatInterface() {
     (viewMode === 'skills' && !actorCapabilities.canManageSkills) ||
     (viewMode === 'mcp' && !actorCapabilities.canManageMcp) ||
     (viewMode === 'models' && !actorCapabilities.canViewModels) ||
+    (viewMode === 'usage-overview' && !actorCapabilities.canViewUsageOverview) ||
+    (viewMode === 'system-logs' && !actorCapabilities.canViewLogs) ||
     (viewMode === 'knowledge' && knowledgePage === 'users' && !actorCapabilities.canManageUsers) ||
     (viewMode === 'knowledge' && knowledgePage === 'roles' && !actorCapabilities.canViewRoles)
 
@@ -204,6 +210,14 @@ export default function ChatInterface() {
     // 旧账号的管理员哈希不能带入新登录的普通用户会话。
     if (route_forbidden) navigateTo('chat', undefined, undefined, true)
   }, [navigateTo, route_forbidden])
+
+  const withAuthHeadersForPresence = () => withAuthHeaders()
+  useOnlinePresence({
+    user_id: currentUserId,
+    enabled: !actor.isGuest,
+    with_auth_headers: withAuthHeadersForPresence,
+  })
+  useBrowserErrorLog(!actor.isGuest, withAuthHeadersForPresence)
   const roleCatalog = useRoleCatalog(requestJson, actorCapabilities.canManageRoles)
   const scheduleBell = actorCapabilities.canViewSchedules && (
     <ScheduleBell key={actor.userId} requestJson={requestJson} withAuthHeaders={withAuthHeaders}
@@ -246,6 +260,8 @@ export default function ChatInterface() {
           canManageUsers={actorCapabilities.canManageUsers}
           canManageRoles={actorCapabilities.canManageRoles}
           canManageMcp={actorCapabilities.canManageMcp}
+          canViewUsageOverview={actorCapabilities.canViewUsageOverview}
+          canViewLogs={actorCapabilities.canViewLogs}
           accountMenuOpen={accountMenuOpen}
           onAccountMenuOpenChange={setAccountMenuOpen}
           onLogout={handleLogout}
@@ -386,6 +402,17 @@ export default function ChatInterface() {
                 channelPage={channelPage}
                 requestJson={requestJson}
               />
+            </div>
+          ) : viewMode === 'usage-overview' ? (
+            <div className={styles.managementViewport}>
+              <UsageOverviewView
+                request_json={requestJson}
+                can_view_accounts={actorCapabilities.canViewUsageOverview}
+              />
+            </div>
+          ) : viewMode === 'system-logs' ? (
+            <div className={styles.managementViewport}>
+              <SystemLogView request_json={requestJson} />
             </div>
           ) : knowledgePage === 'files' ? (
             <div className={styles.managementViewport}>

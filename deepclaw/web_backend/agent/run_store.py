@@ -21,6 +21,7 @@ from deepclaw.utils.db import (
     create_metadata_tables,
     uses_managed_postgres,
 )
+from deepclaw.web_backend.system_analytics.models import ChatUsageRecord
 
 
 PERSISTENT_THREAD_EXPIRES_AT = datetime(9999, 12, 30)
@@ -1863,6 +1864,13 @@ class SqlRunStore(BaseRunStore):
             state.updated_at = now
             state.expires_at = self._expires_at(now)
             session.add(self._to_record(state))
+            session.add(
+                ChatUsageRecord(
+                    run_id=state.run_id,
+                    user_id=state.owner_user_id,
+                    created_at=datetime.fromtimestamp(state.created_at, UTC).replace(tzinfo=None),
+                )
+            )
             try:
                 await session.commit()
             except IntegrityError:

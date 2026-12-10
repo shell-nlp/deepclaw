@@ -62,6 +62,9 @@ export function usePageRouting(
       if (nextViewMode === 'knowledge' && (safeKnowledgePage === 'users' || safeKnowledgePage === 'roles')) {
         setSystemNavExpanded(true)
       }
+      if (nextViewMode === 'usage-overview' || nextViewMode === 'system-logs') {
+        setSystemNavExpanded(true)
+      }
 
       if (typeof window === 'undefined') return
       const nextHash = getRouteHash(nextViewMode, safeKnowledgePage, nextChannelPage)
@@ -100,6 +103,9 @@ export function usePageRouting(
       if (route.viewMode === 'knowledge' && (route.knowledgePage === 'users' || route.knowledgePage === 'roles')) {
         setSystemNavExpanded(true)
       }
+      if (route.viewMode === 'usage-overview' || route.viewMode === 'system-logs') {
+        setSystemNavExpanded(true)
+      }
 
       const expectedHash = getRouteHash(
         route.viewMode,
@@ -135,12 +141,23 @@ export function usePageRouting(
   }, [lastChannelPage, navigateTo, viewMode])
 
   const handleSystemNavClick = useCallback(() => {
-    if (viewMode !== 'knowledge' || (knowledgePage !== 'users' && knowledgePage !== 'roles')) {
+    if (
+      viewMode !== 'knowledge' ||
+      (knowledgePage !== 'users' && knowledgePage !== 'roles')
+    ) {
       navigateTo('knowledge', 'users')
       return
     }
     setSystemNavExpanded((current) => !current)
   }, [knowledgePage, navigateTo, viewMode])
+
+  const navigateToUsageOverview = useCallback(() => {
+    navigateTo('usage-overview')
+  }, [navigateTo])
+
+  const navigateToSystemLogs = useCallback(() => {
+    navigateTo('system-logs')
+  }, [navigateTo])
 
   const toggleSidebar = useCallback(() => {
     setSidebarCollapsed((collapsed) => !collapsed)
@@ -174,6 +191,8 @@ export function usePageRouting(
     navigateTo,
     handleChannelsNavClick,
     handleSystemNavClick,
+    navigateToUsageOverview,
+    navigateToSystemLogs,
     toggleSidebar,
     navigateToKnowledgeView,
   }

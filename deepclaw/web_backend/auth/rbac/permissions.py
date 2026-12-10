@@ -11,6 +11,24 @@ from deepclaw.web_backend.auth.rbac.schemas import (
 
 PERMISSION_DEFINITIONS = (
     RbacPermissionDefinitionResponse(
+        code="system.usage.view",
+        group="系统管理",
+        name="查看使用概览",
+        description="查看当前在线用户数、今日问答次数和本月问答次数。",
+        rules=[
+            RbacPermissionRuleResponse(path="/api/system/usage/overview", action="read"),
+            RbacPermissionRuleResponse(path="/api/system/usage/accounts", action="read"),
+        ],
+    ),
+
+    RbacPermissionDefinitionResponse(
+        code="logs.view",
+        group="日志管理",
+        name="查看系统日志",
+        description="查询和查看脱敏后的系统日志及链路详情。",
+        rules=[RbacPermissionRuleResponse(path="/api/system/logs", action="read")],
+    ),
+    RbacPermissionDefinitionResponse(
         code="chat.view",
         group="聊天",
         name="查看聊天",

@@ -47,6 +47,8 @@ interface AppSidebarProps {
   canManageUsers?: boolean
   canManageRoles?: boolean
   canManageMcp?: boolean
+  canViewUsageOverview?: boolean
+  canViewLogs?: boolean
   accountMenuOpen: boolean
   onAccountMenuOpenChange: (open: boolean) => void
   onLogout: () => void
@@ -106,11 +108,20 @@ export function AppSidebar({
   canManageUsers = actor.role === 'admin',
   canManageRoles = actor.role === 'admin',
   canManageMcp = actor.role === 'admin',
+  canViewUsageOverview = actor.role === 'admin',
+  canViewLogs = actor.role === 'admin',
   accountMenuOpen,
   onAccountMenuOpenChange,
   onLogout,
 }: AppSidebarProps) {
-  const knowledgeActive = viewMode === 'knowledge' && knowledgePage !== 'users' && knowledgePage !== 'roles'
+const knowledgeActive = viewMode === 'knowledge' && knowledgePage !== 'users' && knowledgePage !== 'roles'
+const systemActive =
+  (viewMode === 'knowledge' &&
+    (knowledgePage === 'users' || knowledgePage === 'roles')) ||
+  viewMode === 'usage-overview' ||
+  viewMode === 'system-logs'
+const hasSystemNavItems =
+  canManageUsers || canManageRoles || canViewUsageOverview || canViewLogs
 
   return (
     <aside
@@ -341,18 +352,24 @@ export function AppSidebar({
             </button>
           </div>
         ) : null}
-        {canManageUsers || canManageRoles ? (
+        {hasSystemNavItems ? (
           <>
             <button
-              className={`${styles.sidebarButton} ${
-                viewMode === 'knowledge' &&
-                (knowledgePage === 'users' || knowledgePage === 'roles')
-                  ? styles.sidebarButtonActive
-                  : ''
-              }`}
+              className={`${styles.sidebarButton} ${systemActive ? styles.sidebarButtonActive : ''}`}
               onClick={() => {
-                if (!canManageUsers && viewMode !== 'knowledge') onNavigate('knowledge', 'roles')
-                else onSystemNavClick()
+                if (
+                  viewMode !== 'usage-overview' &&
+                  viewMode !== 'system-logs' &&
+                  (viewMode !== 'knowledge' ||
+                    (knowledgePage !== 'users' && knowledgePage !== 'roles'))
+                ) {
+                  // 有使用概览权限时优先落在此入口。
+                  if (canViewUsageOverview) onNavigate('usage-overview')
+                  else if (canManageUsers) onNavigate('knowledge', 'users')
+                  else onSystemNavClick()
+                } else {
+                  onSystemNavClick()
+                }
               }}
               aria-expanded={systemNavExpanded}
             >
@@ -370,44 +387,62 @@ export function AppSidebar({
             </button>
             {systemNavExpanded ? (
               <div className={styles.channelSubnav}>
-                {canManageUsers ? <button
-                  className={`${styles.channelSubnavItem} ${
-                    viewMode === 'knowledge' && knowledgePage === 'users'
-                      ? styles.channelSubnavItemActive
-                      : ''
-                  }`}
-                  onClick={() => onNavigate('knowledge', 'users')}
-                >
-                  <span className={styles.channelSubnavLabel}>用户管理</span>
-                  <span className={styles.channelSubnavMeta}>账号与状态</span>
-                </button> : null}
-                {canManageRoles ? <button
-                  className={`${styles.channelSubnavItem} ${
-                    viewMode === 'knowledge' && knowledgePage === 'roles'
-                      ? styles.channelSubnavItemActive
-                      : ''
-                  }`}
-                  onClick={() => onNavigate('knowledge', 'roles')}
-                >
-                  <span className={styles.channelSubnavLabel}>角色管理</span>
-                  <span className={styles.channelSubnavMeta}>权限配置</span>
-                </button> : null}
+                {canViewUsageOverview ? (
+                  <button
+                    className={`${styles.channelSubnavItem} ${
+                      viewMode === 'usage-overview'
+                        ? styles.channelSubnavItemActive
+                        : ''
+                    }`}
+                    onClick={() => onNavigate('usage-overview')}
+                  >
+                    <span className={styles.channelSubnavLabel}>使用概览</span>
+                    <span className={styles.channelSubnavMeta}>活跃账号与问答量</span>
+                  </button>
+                ) : null}
+                {canViewLogs ? (
+                  <button
+                    className={`${styles.channelSubnavItem} ${
+                      viewMode === 'system-logs'
+                        ? styles.channelSubnavItemActive
+                        : ''
+                    }`}
+                    onClick={() => onNavigate('system-logs')}
+                  >
+                    <span className={styles.channelSubnavLabel}>日志管理</span>
+                    <span className={styles.channelSubnavMeta}>检索系统运行日志</span>
+                  </button>
+                ) : null}
+                {canManageUsers ? (
+                  <button
+                    className={`${styles.channelSubnavItem} ${
+                      viewMode === 'knowledge' && knowledgePage === 'users'
+                        ? styles.channelSubnavItemActive
+                        : ''
+                    }`}
+                    onClick={() => onNavigate('knowledge', 'users')}
+                  >
+                    <span className={styles.channelSubnavLabel}>用户管理</span>
+                    <span className={styles.channelSubnavMeta}>账号与状态</span>
+                  </button>
+                ) : null}
+                {canManageRoles ? (
+                  <button
+                    className={`${styles.channelSubnavItem} ${
+                      viewMode === 'knowledge' && knowledgePage === 'roles'
+                        ? styles.channelSubnavItemActive
+                        : ''
+                    }`}
+                    onClick={() => onNavigate('knowledge', 'roles')}
+                  >
+                    <span className={styles.channelSubnavLabel}>角色管理</span>
+                    <span className={styles.channelSubnavMeta}>权限配置</span>
+                  </button>
+                ) : null}
               </div>
             ) : null}
           </>
-        ) : (
-          <button
-            className={`${styles.sidebarButton} ${
-              viewMode === 'knowledge' && knowledgePage === 'users'
-                ? styles.sidebarButtonActive
-                : ''
-            }`}
-            onClick={() => onNavigate('knowledge', 'users')}
-          >
-            <SidebarIcon name="users" />
-            <span className={styles.sidebarButtonLabel}>系统管理</span>
-          </button>
-        )}
+        ) : null}
       </div>
       <div className={styles.sidebarAccount}>
         <AccountPanel

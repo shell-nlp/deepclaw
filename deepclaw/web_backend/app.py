@@ -2,7 +2,8 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from loguru import logger
 
 from deepclaw.middleware.chart import storage as chart_storage
 from deepclaw.settings import settings
@@ -23,13 +24,36 @@ from deepclaw.web_backend.files import router as files_router
 from deepclaw.web_backend.lifespan import app_lifespan
 from deepclaw.web_backend.skills.router import router as skills_router
 from deepclaw.web_backend.devices.router import router as devices_router
+from deepclaw.web_backend.system_logs.capture import ApiLogMiddleware, business_module_for_path
+from deepclaw.web_backend.system_logs.router import router as system_logs_router
+from deepclaw.web_backend.system_analytics.router import router as system_analytics_router
+
+
+async def handle_internal_error(request: Request, exc: Exception) -> Response:
+    """记录未处理异常并返回通用错误文案和链路编号。
+
+    Args:
+        request: 当前 FastAPI 请求。
+        exc: 未捕获的异常。
+    """
+    trace_id = getattr(request.state, "trace_id", None)
+    headers = {"X-Trace-Id": trace_id} if trace_id else None
+    logger.bind(business_module=business_module_for_path(request.url.path)).opt(
+        exception=(type(exc), exc, exc.__traceback__),
+    ).error(
+        "API 未处理异常 trace_id={} method={} path={}",
+        trace_id,
+        request.method,
+        request.url.path,
+    )
+    return PlainTextResponse("Internal Server Error", status_code=500, headers=headers)
 
 
 async def handle_business_rule_error(
     request: Request,
     exc: BusinessRuleError,
 ) -> JSONResponse:
-    """把业务规则异常转换为统一 HTTP 错误响应。
+    """记录业务规则异常并转换为统一 HTTP 错误响应。
 
     Args:
         request: 当前 FastAPI 请求。
@@ -38,6 +62,15 @@ async def handle_business_rule_error(
     Returns:
         包含 detail 字段的 JSON 响应。
     """
+    logger.bind(business_module=business_module_for_path(request.url.path)).opt(
+        exception=(type(exc), exc, exc.__traceback__),
+    ).warning(
+        "业务规则异常 trace_id={} status={} method={} path={}",
+        getattr(request.state, "trace_id", None),
+        exc.status_code,
+        request.method,
+        request.url.path,
+    )
     return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
 
 
@@ -107,13 +140,16 @@ def create_app() -> FastAPI:
     app = FastAPI(lifespan=app_lifespan)
     app.state.agent_runtime_cache = AgentRuntimeCache()
     app.add_exception_handler(BusinessRuleError, handle_business_rule_error)
+    app.add_exception_handler(Exception, handle_internal_error)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Trace-Id"],
     )
+    app.add_middleware(ApiLogMiddleware)
 
     @app.get("/health", include_in_schema=False)
     async def health():
@@ -139,6 +175,8 @@ def create_app() -> FastAPI:
     app.include_router(mcp_router)
     app.include_router(schedules_router)
     app.include_router(files_router)
+    app.include_router(system_logs_router)
+    app.include_router(system_analytics_router)
 
     register_charts_static(app)
     return app

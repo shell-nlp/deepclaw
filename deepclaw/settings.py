@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     PG_CHECKPOINTER_POOL_MAX_SIZE: int = Field(default=20, ge=1, le=100)
     PG_STORE_POOL_MAX_SIZE: int = Field(default=20, ge=1, le=100)
     PG_AGENT_POOL_TIMEOUT_SECONDS: float = Field(default=30, ge=1, le=300)
+    SYSTEM_LOG_BACKEND: Literal["file"] = "file"
+    SYSTEM_LOG_DIR: str | None = None
+    SYSTEM_LOG_RETENTION_DAYS: int = Field(default=15, ge=1, le=90)
     SQLITE_DB_PATH: str | None = None
     # 默认 sqlite：单文件 sqlite-vec，无需任何中间件；也可选 pgsql / elasticsearch / none
     VECTOR_STORE_BACKEND: Literal["elasticsearch", "pgsql", "sqlite", "none"] = "sqlite"
