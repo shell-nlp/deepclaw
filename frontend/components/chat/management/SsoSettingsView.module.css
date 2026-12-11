@@ -43,8 +43,8 @@
   user-select: none; flex: none;
 }
 .help::after {
-  content: attr(data-tip); position: absolute; z-index: 30; left: 50%; bottom: calc(100% + 8px);
-  transform: translateX(-50%); width: max-content; max-width: 280px; padding: 8px 10px;
+  content: attr(data-tip); position: absolute; z-index: 30; left: 0; bottom: calc(100% + 8px);
+  width: max-content; max-width: 280px; padding: 8px 10px;
   border-radius: 7px; background: #1f2f45; color: #fff; font-size: 12px; font-weight: 400;
   line-height: 1.6; text-align: left; white-space: normal; opacity: 0; visibility: hidden;
   transition: opacity 0.12s ease; pointer-events: none; box-shadow: 0 6px 18px rgba(16, 32, 52, 0.18);
@@ -68,7 +68,6 @@
 .fieldWide textarea:focus-visible { outline: 2px solid #245feb; outline-offset: 2px; }
 @media (max-width: 760px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
-  .help::after { left: 0; transform: none; }
   .editorFooter { flex-direction: column; align-items: stretch; }
   .editorActions { justify-content: flex-end; }
 }
