@@ -213,9 +213,10 @@ deepclaw/
 ├── .env.example             # 环境变量示例（不要提交 .env）
 ├── .sandbox.toml            # OpenSandbox Server 配置（sandbox 模式必需）
 ├── deploy/                        # 标准 Compose、环境配置、PostgreSQL 与 OpenResty
+│   ├── deploy.sh                  # 部署脚本入口（bash deploy/deploy.sh ...）
 │   ├── docker-compose.app.yml     # 后端应用
 │   ├── docker-compose.middleware.yml # RustFS、PostgreSQL、OpenResty
-│   ├── environments/              # dev、test、pro 配置和证书
+│   ├── environments/              # local、dev、test、pro 配置和证书
 │   ├── openresty/                 # 网关配置
 │   └── postgresql/                # PostgreSQL 镜像与初始化脚本
 ├── Dockerfile                     # 主服务镜像
@@ -475,37 +476,39 @@ uv run python -m deepclaw.main
 
 ### 5. 使用标准 Compose 部署
 
-标准部署由 `deploy.sh` 管理，前端静态资源随后端镜像发布，RustFS 保存文件，PostgreSQL 保存业务数据与向量，OpenResty 提供统一入口。部署配置位于 `deploy/environments/{dev,test,pro}`，不需要复制 `.env`。
+标准部署由 `deploy/deploy.sh` 管理，前端静态资源随后端镜像发布，RustFS 保存文件，PostgreSQL 保存业务数据与向量，OpenResty 提供统一入口。部署配置位于 `deploy/environments/{local,dev,test,pro}`，不需要复制 `.env`。
 
 ```bash
 cd frontend
 pnpm build
 cd ..
-bash deploy.sh dev deploy
+bash deploy/deploy.sh dev deploy
 ```
 
 常用命令：
 
 ```bash
-bash deploy.sh dev deploy backend       # 只重建并部署应用
-bash deploy.sh dev deploy rustfs        # 只启动 RustFS
-bash deploy.sh dev deploy postgres      # 只启动 PostgreSQL
-bash deploy.sh dev deploy gateway       # 只重启 OpenResty
-bash deploy.sh dev deploy middleware    # 部署全部基础服务
-bash deploy.sh dev restart backend
-bash deploy.sh dev ps
-bash deploy.sh dev logs
-bash deploy.sh dev down
+bash deploy/deploy.sh dev deploy app         # 只重建并部署应用
+bash deploy/deploy.sh dev deploy rustfs      # 只启动 RustFS
+bash deploy/deploy.sh dev deploy postgres    # 只启动 PostgreSQL
+bash deploy/deploy.sh dev deploy gateway     # 只重启 OpenResty
+bash deploy/deploy.sh dev deploy middleware  # 部署全部基础服务
+bash deploy/deploy.sh dev restart backend
+bash deploy/deploy.sh dev ps
+bash deploy/deploy.sh dev logs
+bash deploy/deploy.sh dev down
 ```
 
-开发环境默认入口为 `http://127.0.0.1:8081/`，HTTPS 为 `https://127.0.0.1:8444/`。HTTP 和 HTTPS 同时生效，不会强制跳转。RustFS 控制台位于 `/rustfs/`，对象存储 API 经同一网关按 AWS SigV4 请求分流。应用、数据库和 RustFS 都不映射宿主机端口，只通过 `deepclaw` Docker 网络通信。
+持久化数据落在 `config.env` 的 `DATA_BASE_DIR` 下：后端数据与应用日志分别在 `data/backend`、`logs/backend`，PostgreSQL、RustFS、网关配置与网关日志各自独立成目录。Compose 用具名卷绑定这些目录，卷名带路径后缀，改了 `DATA_BASE_DIR` 不会复用指向旧目录的卷；脚本会创建缺失目录、修正属主，并在检测到旧数据挂载且新目录为空时询问迁移、使用空目录或取消。
+
+开发环境默认入口为 `http://127.0.0.1:8081/`。`GATEWAY_HTTPS_ENABLED=false`（默认）时网关只监听 HTTP；改成 `true` 后脚本生成 HTTPS 监听片段并要求 `GATEWAY_CERT_DIR` 下存在 `deepclaw.crt` 与 `deepclaw.key`。RustFS 控制台位于 `/rustfs/`，对象存储 API 经同一网关按 AWS SigV4 请求分流。应用、数据库和 RustFS 都不映射宿主机端口，只通过 `deepclaw` Docker 网络通信。
 
 离线部署包：
 
 ```bash
-bash deploy.sh save rustfs-20261130
-bash deploy.sh save app 1.0.0
-bash deploy.sh save middleware 1.0.0
+bash deploy/deploy.sh save app 1.0.0
+bash deploy/deploy.sh save middleware 1.0.0
+bash deploy/deploy.sh pro save all 1.0.0
 ```
 
 详细说明见 [生产发布与数据库迁移](docs/生产发布与数据库迁移.md)。
@@ -957,4 +960,4 @@ allowed_host_paths = ["/path/to/deepclaw"]
 
 Apache-2.0
 
-生产发布使用 `bash deploy.sh`。脚本在启动新版前执行数据库迁移，说明见 [生产发布与数据库迁移](docs/生产发布与数据库迁移.md)。开发环境仍可直接启动，不强制走托管迁移。
+生产发布使用 `bash deploy/deploy.sh`。脚本在启动新版前执行数据库迁移，说明见 [生产发布与数据库迁移](docs/生产发布与数据库迁移.md)。开发环境仍可直接启动，不强制走托管迁移。

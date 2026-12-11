@@ -4,8 +4,6 @@ x-backend: &backend
   image: ${BACKEND_IMAGE:-${IMAGE_REPOSITORY:-deepclaw}/backend:${RELEASE_TAG:-dev}}
   env_file:
     - path: ${BACKEND_ENV_FILE:-${DEFAULT_BACKEND_ENV_FILE:-deploy/environments/pro/backend.env}}
-    - path: ${BACKEND_LOCAL_ENV_FILE:-${DEFAULT_BACKEND_LOCAL_ENV_FILE:-deploy/environments/pro/backend.local.env}}
-      required: false
   environment:
     PG_DATABASE_MANAGED_MIGRATIONS: "true"
   networks:
@@ -15,6 +13,7 @@ services:
   migrate:
     <<: *backend
     profiles: [release]
+    pull_policy: never
     command: ["python", "-m", "deepclaw.web_backend.postgres_migrate"]
 
   backend:
@@ -24,19 +23,47 @@ services:
       PG_DATABASE_MANAGED_MIGRATIONS: "true"
       HOST: "0.0.0.0"
       PORT: "7869"
+      SYSTEM_LOG_DIR: /var/log/deepclaw
+      PROCESS_LOG_MAX_BYTES: "104857600"
+      PROCESS_LOG_BACKUPS: "5"
       TIKTOKEN_CACHE_DIR: /opt/tiktoken-cache
       OBJECT_STORAGE_PROVIDER: ${OBJECT_STORAGE_PROVIDER:-rustfs}
       RUSTFS_ENDPOINT_URL: ${RUSTFS_ENDPOINT_URL:-http://rustfs:9000}
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?请填写 RustFS 管理账号}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?请填写 RustFS 管理密码}
     volumes:
-      - ${BACKEND_DATA_DIR:?请填写后端持久化目录}:/deepclaw/.deepclaw
+      - type: volume
+        source: backend-data
+        target: /deepclaw/.deepclaw
+        volume:
+          nocopy: true
+      - type: volume
+        source: backend-logs
+        target: /var/log/deepclaw
+        volume:
+          nocopy: true
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:7869/health"]
       interval: 5s
-      timeout: 3s
-      retries: 12
-      start_period: 30s
+      timeout: 5s
+      retries: 24
+      start_period: 120s
+
+volumes:
+  backend-data:
+    name: ${COMPOSE_PROJECT_NAME}_backend-data${BACKEND_DATA_VOLUME_SUFFIX:-}
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${BACKEND_DATA_DIR:-${DATA_BASE_DIR:?请填写挂载根目录}/data/backend}
+  backend-logs:
+    name: ${COMPOSE_PROJECT_NAME}_backend-logs${DATA_BASE_VOLUME_SUFFIX:-}
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${DATA_BASE_DIR:?请填写挂载根目录}/logs/backend
 
 networks:
   application:

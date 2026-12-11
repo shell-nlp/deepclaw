@@ -1,0 +1,12 @@
+name: deepclaw-local
+
+services:
+  backend:
+    environment:
+      PG_DATABASE_MANAGED_MIGRATIONS: "false"
+    extra_hosts:
+      - host.docker.internal:host-gateway
+
+networks:
+  application:
+    name: deepclaw-local

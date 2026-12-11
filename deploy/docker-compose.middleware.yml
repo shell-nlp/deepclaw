@@ -4,19 +4,36 @@ services:
   postgres:
     profiles: [postgres]
     image: ${POSTGRES_IMAGE:-deepclaw-postgresql-hybrid:pg16}
-    build: ./deploy/postgresql
+    build:
+      context: ./deploy/postgresql
+      args:
+        PG_SEARCH_VERSION: ${PG_SEARCH_VERSION:-0.24.1}
+        PG_SEARCH_PACKAGE_URL: ${PG_SEARCH_PACKAGE_URL:-}
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-Talkweb2026}
       POSTGRES_DB: ${POSTGRES_DB:-deepclaw}
     volumes:
-      - postgres-data:/var/lib/postgresql/data
-      - ./deploy/postgresql/initdb:/docker-entrypoint-initdb.d:ro
+      - type: volume
+        source: postgres-data
+        target: /var/lib/postgresql/data
+        volume:
+          nocopy: true
+      - type: volume
+        source: postgres-initdb
+        target: /docker-entrypoint-initdb.d
+        read_only: true
+        volume:
+          nocopy: true
     networks:
       - application
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD" psql -X -w -h 127.0.0.1
+          -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1 -c 'SELECT 1' >/dev/null
       interval: 5s
       timeout: 3s
       retries: 12
@@ -32,7 +49,11 @@ services:
       RUSTFS_CONSOLE_ENABLE: "true"
       RUSTFS_CONSOLE_PREFIX: /rustfs/console
     volumes:
-      - rustfs-data:/data
+      - type: volume
+        source: rustfs-data
+        target: /data
+        volume:
+          nocopy: true
     networks:
       - application
     healthcheck:
@@ -47,36 +68,96 @@ services:
     restart: unless-stopped
     ports:
       - "${GATEWAY_BIND_HOST:-127.0.0.1}:${GATEWAY_HTTP_PORT:-80}:80"
-      - "${GATEWAY_BIND_HOST:-127.0.0.1}:${GATEWAY_HTTPS_PORT:-443}:443"
+      # 默认不暴露 443（GATEWAY_HTTPS_ENABLED 默认 false）。需要 HTTPS 时恢复下面一行并放置证书。
+      # - "${GATEWAY_BIND_HOST:-127.0.0.1}:${GATEWAY_HTTPS_PORT:-443}:443"
     volumes:
-      - ./deploy/openresty:/etc/openresty/gateway:ro
-      - type: bind
-        source: ${GATEWAY_CERT_DIR:-./deploy/environments/pro/certs}
+      - type: volume
+        source: gateway-config
+        target: /etc/openresty/gateway
+        read_only: true
+        volume:
+          nocopy: true
+      # 证书目录仅在启用 HTTPS 时使用；HTTP-only 部署时该挂载仍存在但不被 nginx 引用。
+      - type: volume
+        source: gateway-certs
         target: /etc/openresty/certs
         read_only: true
-        bind:
-          create_host_path: false
+        volume:
+          nocopy: true
+      - type: volume
+        source: gateway-logs
+        target: /var/log/gateway
+        volume:
+          nocopy: true
     command:
       - /bin/sh
       - -ec
       - |
         cp /etc/openresty/gateway/deepclaw.conf /etc/nginx/conf.d/default.conf
+        (
+          while sleep 86400; do
+            stamp=$$(date -u +%Y%m%d-%H%M%S)
+            if [ -s /var/log/gateway/access.jsonl ]; then
+              mv /var/log/gateway/access.jsonl "/var/log/gateway/access-$$stamp.jsonl"
+              kill -USR1 1
+            fi
+            find /var/log/gateway -maxdepth 1 -type f -name 'access-*.jsonl' -mtime +14 -exec rm -f {} +
+          done
+        ) &
         exec openresty -g 'daemon off;'
     networks:
       - application
     healthcheck:
-      test: ["CMD", "wget", "--no-check-certificate", "-q", "-O", "/dev/null", "https://127.0.0.1/health"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
       interval: 5s
       timeout: 3s
       retries: 12
+
+volumes:
+  postgres-data:
+    name: ${COMPOSE_PROJECT_NAME}_postgres-data${DATA_BASE_VOLUME_SUFFIX:-}
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${DATA_BASE_DIR:?请填写挂载根目录}/data/postgres
+  postgres-initdb:
+    name: ${COMPOSE_PROJECT_NAME}_postgres-initdb${DATA_BASE_VOLUME_SUFFIX:-}
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${DATA_BASE_DIR:?请填写挂载根目录}/config/postgresql/initdb
+  rustfs-data:
+    name: ${COMPOSE_PROJECT_NAME}_rustfs-data${DATA_BASE_VOLUME_SUFFIX:-}
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${DATA_BASE_DIR:?请填写挂载根目录}/data/rustfs
+  gateway-config:
+    name: ${COMPOSE_PROJECT_NAME}_gateway-config${GATEWAY_CONFIG_VOLUME_SUFFIX:-}
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ./deploy/openresty
+  gateway-certs:
+    name: ${COMPOSE_PROJECT_NAME}_gateway-certs${GATEWAY_CERT_VOLUME_SUFFIX:-}
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${GATEWAY_CERT_DIR:-${DATA_BASE_DIR:?请填写挂载根目录}/certs}
+  gateway-logs:
+    name: ${COMPOSE_PROJECT_NAME}_gateway-logs${DATA_BASE_VOLUME_SUFFIX:-}
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${DATA_BASE_DIR:?请填写挂载根目录}/logs/gateway
 
 networks:
   application:
     name: deepclaw
     external: true
-
-volumes:
-  rustfs-data:
-  postgres-data:
-    external: true
-    name: ${POSTGRES_DATA_VOLUME:-deepclaw-local-postgres-data}

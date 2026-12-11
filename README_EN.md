@@ -225,9 +225,10 @@ deepclaw/
 ├── .env.example             # Environment variable template (do not commit .env)
 ├── .sandbox.toml            # OpenSandbox Server config (required in sandbox mode)
 ├── deploy/                        # Compose files, environments, PostgreSQL and OpenResty
+│   ├── deploy.sh                  # Deployment entry point (bash deploy/deploy.sh ...)
 │   ├── docker-compose.app.yml     # Backend application
 │   ├── docker-compose.middleware.yml # RustFS, PostgreSQL and OpenResty
-│   ├── environments/              # dev/test/pro configuration and certificates
+│   ├── environments/              # local/dev/test/pro configuration and certificates
 │   ├── openresty/                 # Gateway configuration
 │   └── postgresql/                # PostgreSQL image and init scripts
 ├── Dockerfile                     # Main service image
@@ -491,37 +492,39 @@ default (`AUTH_ALLOW_REGISTRATION=false`); admins create accounts from user mana
 
 ### 5. Deploy with the standard Compose workflow
 
-`deploy.sh` owns the standard deployment. The backend image includes the exported frontend, RustFS stores files, PostgreSQL stores business data and vectors, and OpenResty is the single entry point. Environment files live under `deploy/environments/{dev,test,pro}`; no `.env` copy is required for Compose deployment.
+`deploy/deploy.sh` owns the standard deployment. The backend image includes the exported frontend, RustFS stores files, PostgreSQL stores business data and vectors, and OpenResty is the single entry point. Environment files live under `deploy/environments/{local,dev,test,pro}`; no `.env` copy is required for Compose deployment.
 
 ```bash
 cd frontend
 pnpm build
 cd ..
-bash deploy.sh dev deploy
+bash deploy/deploy.sh dev deploy
 ```
 
 Common commands:
 
 ```bash
-bash deploy.sh dev deploy backend
-bash deploy.sh dev deploy rustfs
-bash deploy.sh dev deploy postgres
-bash deploy.sh dev deploy gateway
-bash deploy.sh dev deploy middleware
-bash deploy.sh dev restart backend
-bash deploy.sh dev ps
-bash deploy.sh dev logs
-bash deploy.sh dev down
+bash deploy/deploy.sh dev deploy app
+bash deploy/deploy.sh dev deploy rustfs
+bash deploy/deploy.sh dev deploy postgres
+bash deploy/deploy.sh dev deploy gateway
+bash deploy/deploy.sh dev deploy middleware
+bash deploy/deploy.sh dev restart backend
+bash deploy/deploy.sh dev ps
+bash deploy/deploy.sh dev logs
+bash deploy/deploy.sh dev down
 ```
 
-The development entry point is `http://127.0.0.1:8081/`, with HTTPS also enabled at `https://127.0.0.1:8444/`. HTTP does not redirect to HTTPS. The RustFS console is served from `/rustfs/`, and signed S3 requests are routed through the same gateway. The app, PostgreSQL and RustFS stay on the internal `deepclaw` Docker network without host port mappings.
+Persistent data lives under `DATA_BASE_DIR` from `config.env`: backend data and application logs in `data/backend` and `logs/backend`, while PostgreSQL, RustFS, gateway config and gateway logs each get their own directory. Compose binds these directories through named volumes whose names carry a path suffix, so changing `DATA_BASE_DIR` never reuses a volume pointing at the old directory. The script creates missing directories, fixes ownership, and asks whether to migrate, use an empty directory, or abort when an old data mount is detected.
+
+The development entry point is `http://127.0.0.1:8081/`. With `GATEWAY_HTTPS_ENABLED=false` (default) the gateway only listens on HTTP; set it to `true` and the script generates the HTTPS listener and requires `deepclaw.crt` and `deepclaw.key` under `GATEWAY_CERT_DIR`. The RustFS console is served from `/rustfs/`, and signed S3 requests are routed through the same gateway. The app, PostgreSQL and RustFS stay on the internal `deepclaw` Docker network without host port mappings.
 
 Offline packages:
 
 ```bash
-bash deploy.sh save rustfs-20261130
-bash deploy.sh save app 1.0.0
-bash deploy.sh save middleware 1.0.0
+bash deploy/deploy.sh save app 1.0.0
+bash deploy/deploy.sh save middleware 1.0.0
+bash deploy/deploy.sh pro save all 1.0.0
 ```
 
 See [Production Deployment and Database Migration](docs/生产发布与数据库迁移.md) for details.

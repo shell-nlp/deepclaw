@@ -63,6 +63,10 @@ build/
 
 # 反代证书与私钥，禁止提交
 deploy/openresty/certs/
+deploy/environments/*/certs/
+
+# 网关 HTTPS 监听片段由 deploy/deploy.sh 按环境生成，禁止提交
+/deploy/openresty/https.listen.conf
 
 # deploy.sh 导出的镜像包
 images/

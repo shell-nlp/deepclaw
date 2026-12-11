@@ -121,7 +121,7 @@
   - 渠道 runtime 生命周期接入与关闭清理
 
 - `deepclaw/web_backend/postgres_migrate.py`
-  生产迁移和版本核对入口。`migrations/versions/` 保存 Alembic revision，管理生产业务元数据与 LangGraph 表。新版本通过新增 revision 交付结构和数据变化。发布入口为根目录 `deploy.sh`，见 `docs/生产发布与数据库迁移.md`。开发默认仍在启动时建表；`PG_DATABASE_MANAGED_MIGRATIONS=true` 时各存储跳过运行时建表，只核对已迁移版本。
+  生产迁移和版本核对入口。`migrations/versions/` 保存 Alembic revision，管理生产业务元数据与 LangGraph 表。新版本通过新增 revision 交付结构和数据变化。发布入口为 `deploy/deploy.sh`，见 `docs/生产发布与数据库迁移.md`。开发默认仍在启动时建表；`PG_DATABASE_MANAGED_MIGRATIONS=true` 时各存储跳过运行时建表，只核对已迁移版本。
 - `deepclaw/web_backend/db.py`
   Web 侧统一异步数据库辅助入口。负责：
   - 同步/异步数据库 URL 转换
@@ -221,7 +221,7 @@
   Elasticsearch、向量数据库抽象、混合检索（BM25 + 向量 + RRF）、PDF 切分等通用算法实现。
 
 - `deepclaw/common/object_storage/`
-  对象存储抽象与实现。`ObjectStorage` 是 ABC 端口，统一提供写入、读取、删除和前缀列举能力；`LocalObjectStorage` 用 `root/bucket_name/file_path` 模拟对象存储，`MinioObjectStorage` 与 `RustfsObjectStorage` 使用 S3 兼容协议；`ObjectStoragePDFReader` 把对象存储适配给 PDF/Docling 解析器。知识库上传和图表资源都默认走本地实现，配置 `OBJECT_STORAGE_PROVIDER=minio` 或 `OBJECT_STORAGE_PROVIDER=rustfs` 后统一切换远端。标准 Compose 部署使用 `deploy/docker-compose.app.yml`、`deploy/docker-compose.middleware.yml` 和 `deploy.sh`，Docker 网络统一为 `deepclaw`。
+  对象存储抽象与实现。`ObjectStorage` 是 ABC 端口，统一提供写入、读取、删除和前缀列举能力；`LocalObjectStorage` 用 `root/bucket_name/file_path` 模拟对象存储，`MinioObjectStorage` 与 `RustfsObjectStorage` 使用 S3 兼容协议；`ObjectStoragePDFReader` 把对象存储适配给 PDF/Docling 解析器。知识库上传和图表资源都默认走本地实现，配置 `OBJECT_STORAGE_PROVIDER=minio` 或 `OBJECT_STORAGE_PROVIDER=rustfs` 后统一切换远端。标准 Compose 部署使用 `deploy/deploy.sh`、`deploy/docker-compose.app.yml` 与 `deploy/docker-compose.middleware.yml`，Docker 网络统一为 `deepclaw`。
 
 - `deepclaw/common/docling_parser.py`
   Docling 统一文档解析适配器。按文件后缀选择 Docling 或回退解析器，将 PDF、DOCX、PPTX、XLSX、HTML、Markdown、TXT 转换为现有知识库兼容的 LangChain Document 切片，并保留标题路径、页码和 Docling 元数据。
@@ -286,6 +286,15 @@
   - `WORKSPACE_PATH = HOME_PATH/workspace`
   - `BUNDLED_FRONTEND_PATH` / `resolve_frontend_path()`（源码检出取 `frontend/out`，wheel 安装取包内 `web_static/frontend`）
   模块级常量统一使用全大写命名；新增常量必须沿用该约定。运行期数据目录禁止写进 `site-packages`，新增路径一律走这里的解析函数。
+
+### 部署目录
+
+- `deploy/deploy.sh`
+  唯一部署入口（`bash deploy/deploy.sh ENV ACTION`），`repo_dir` 取脚本上一级，因此也支持在 `deploy/` 目录内直接 `bash deploy.sh`。命令覆盖构建、发布、按环境打包、离线包导入、单服务重启与运维；失败时输出停留阶段与退出码，应用启动失败会额外打印容器状态、健康检查详情和最近 200 行日志。
+- 持久化目录统一由环境配置的 `DATA_BASE_DIR` 派生：`data/backend`、`logs/backend`、`data/postgres`、`config/postgresql/initdb`、`data/rustfs`、`certs`、`logs/gateway`。Compose 用具名卷绑定这些目录，卷名带宿主机路径摘要后缀，路径变化不会复用旧卷；脚本负责创建目录、按容器内 UID/GID 修正属主，检测到旧数据挂载而新目录为空时询问迁移、使用空目录或取消，也可用 `--migrate-data` / `--fresh-data` 免交互指定。
+- 应用只有后端一个镜像，`frontend/out` 在构建期打进镜像；因此 `deploy/docker-compose.app.yml` 只有 `backend` 与 `migrate` 两个服务，发布、打包和镜像清理都按单镜像处理。
+- `deploy/environments/{local,dev,test,pro}` 各含 `config.env`（Compose 与宿主机挂载参数）、`backend.env`（应用变量）和可选 `docker-compose.override.yml`（项目名、托管迁移开关）。local 使用独立网络 `deepclaw-local`，其余环境共用 `deepclaw` 网络。
+- `deploy/openresty/deepclaw.conf` 只写 HTTP 入口和公共代理规则，HTTPS 监听由 `deploy/deploy.sh` 按 `GATEWAY_HTTPS_ENABLED` 生成到 `deploy/openresty/https.listen.conf`；网关 access 日志写入 `logs/gateway/access.jsonl`，容器内按天轮转并保留 14 天。
 
 ### 启动入口
 
@@ -619,7 +628,7 @@ node --test "tests/*.test.mjs"
 - 知识库管理归属 `/api/rag/knowledge-bases/*`
 - 渠道管理归属 `/api/channels/*`
 - 前端默认以游客模式进入，点击右上角头像会跳转到独立 `/login` 页面进入登录/注册流程；登录和会话校验得到的账号权限会写入一分钟 sessionStorage 快照，进入工作台时优先复用，避免重复请求 `/api/auth/me`；账号切换或直接打开管理员哈希路由时，前端必须按权限 replace 到默认聊天页，禁止普通用户停留在用户、角色、MCP、模型、技能或无权限任务页；`GET /api/auth/config` 公开返回 `allow_guest`、`allow_registration`，前端据此决定未登录跳转、注册入口与游客卡片展示。`ALLOW_GUEST_ACCESS=False` 时匿名请求统一返回 401 并跳转 `/login?next=...`，`AUTH_ALLOW_REGISTRATION=False` 时注册接口直接拒绝且登录页隐藏注册入口。
-- 登录连续失败达到 `AUTH_LOGIN_MAX_ATTEMPTS` 后按 `AUTH_LOGIN_LOCK_MINUTES` 临时锁定；失败计数与锁定时间存放在 `authuser.failed_login_attempts` / `authuser.locked_until`，旧库启动时自动补列。公网部署的反代示例位于 `deploy/openresty/`（`deepclaw.conf` 单文件配置 + `docker-compose.yml` 本地启动，含 TLS、限流、上传体积、SSE 关缓冲、WebSocket 升级）；`GET /health` 返回 `{"status": "ok"}` 供网关与负载均衡探活，证书目录 `deploy/openresty/certs/` 已在 `.gitignore` 中忽略。
+- 登录连续失败达到 `AUTH_LOGIN_MAX_ATTEMPTS` 后按 `AUTH_LOGIN_LOCK_MINUTES` 临时锁定；失败计数与锁定时间存放在 `authuser.failed_login_attempts` / `authuser.locked_until`，旧库启动时自动补列。公网部署的反代示例位于 `deploy/openresty/deepclaw.conf`（限流、上传体积、SSE 关缓冲、WebSocket 升级、`access.jsonl` 网关日志，HTTPS 监听片段由 `deploy/deploy.sh` 按 `GATEWAY_HTTPS_ENABLED` 生成到 `deploy/openresty/https.listen.conf`）；`GET /health` 返回 `{"status": "ok"}` 供网关与负载均衡探活。
 - 系统日志与使用统计：`GET /api/system/logs`、`GET /api/system/process-logs`、`/process-logs/live`、`/process-logs/meta` 由 `logs.view` 控制；`POST /api/system/client-errors` 仅要求登录；`GET /api/system/usage/overview`、`GET /api/system/usage/accounts` 由 `system.usage.view` 控制；`POST /api/system/usage/heartbeat` 仅要求登录。
 - SSO：`GET /api/auth/config` 额外返回 `sso_enabled` 与 `sso_providers`（仅启用的提供方）；`GET /api/auth/sso/{code}/start`、`GET /api/auth/sso/{code}/callback` 为公开流程；`GET/POST /api/auth/sso/config*` 由 `sso.manage` 控制。`sso_providers` 中的 `client_secret` 明文存库（按当前决策），接口只返回 `****末四位`；回调令牌通过 URL fragment 传给登录页，SSO 会话状态由签名 Cookie 承载。
 - 知识库读写已对游客开放：`/api/rag/knowledge-bases/*` 的写接口与读接口统一用同一个归属解析（登录用户取自身 ID，游客取固定 `guest`），不再对游客返回 403。前端能力由 `getActorCapabilities()` 推导：游客恒为可用；登录用户若服务端返回 `permissions`，则按其中是否包含对应路径动作为准，未返回权限列表（旧后端）时回退为可用

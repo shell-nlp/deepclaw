@@ -4,3 +4,5 @@ services:
   backend:
     environment:
       PG_DATABASE_MANAGED_MIGRATIONS: "false"
+    extra_hosts:
+      - host.docker.internal:host-gateway

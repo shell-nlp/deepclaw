@@ -1,6 +1,1 @@
 name: deepclaw-test
-
-services:
-  backend:
-    environment:
-      PG_DATABASE_MANAGED_MIGRATIONS: "false"
