@@ -39,7 +39,7 @@
   --shadow-xl: 0 30px 70px rgba(32, 33, 36, 0.14);
   --shadow-glow: 0 0 0 1px rgba(77, 107, 254, 0.08), 0 14px 36px rgba(77, 107, 254, 0.1);
 
-  --sidebar-width: 264px;
+  --sidebar-width: 200px;
   --sidebar-width-collapsed: 76px;
   --sidebar-bg: #ffffff;
   --sidebar-bg-raised: #f5f7fb;
