@@ -101,10 +101,15 @@ export function AccountPanel({
             </span>
           </div>
 
-          <div className={styles.managementMetaPanel}>
-            <span>用户名: {actor.username || '-'}</span>
-            <span>邮箱: {actor.email || '-'}</span>
-            <span>用户 ID: {actor.userId}</span>
+          <div className={styles.accountInfo}>
+            <div>
+              <span>用户名</span>
+              <strong>{actor.username || '-'}</strong>
+            </div>
+            <div>
+              <span>邮箱</span>
+              <strong>{actor.email || '-'}</strong>
+            </div>
           </div>
 
           <div className={styles.accountMenuActions}>

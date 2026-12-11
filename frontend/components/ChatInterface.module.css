@@ -5105,22 +5105,63 @@ button.extensionListRow { cursor: pointer; }
   position: absolute;
   top: calc(100% + 12px);
   right: 0;
-  width: min(360px, calc(100vw - 32px));
+  z-index: 30;
+  width: min(340px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 20px;
-  border-radius: 24px;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 16px;
   border: 1px solid var(--border-subtle);
-  background: rgba(252, 253, 252, 0.97);
-  box-shadow: var(--shadow-lg);
+  background: rgba(252, 253, 252, 0.98);
+  box-shadow: 0 18px 44px rgba(28, 42, 68, 0.16);
   backdrop-filter: blur(16px);
+}
+
+.accountMenu .managementHeader {
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.accountMenu .accountHint {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.accountInfo {
+  display: grid;
+  gap: 9px;
+  padding: 13px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: #f8f9fc;
+}
+
+.accountInfo div {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.accountInfo span {
+  color: #7a8799;
+  font-size: 12px;
+}
+
+.accountInfo strong {
+  color: #2c3e56;
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .accountMenuActions {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .accountPanelBackdrop {
@@ -5189,12 +5230,16 @@ button.extensionListRow { cursor: pointer; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 6px 10px;
+  flex: 0 0 auto;
+  align-self: flex-start;
+  white-space: nowrap;
+  padding: 5px 10px;
   border-radius: 999px;
   background: rgba(77, 107, 254, 0.12);
   color: var(--accent-primary);
   font-size: 12px;
   font-weight: 700;
+  line-height: 1.4;
 }
 
 @media (max-width: 768px) {
