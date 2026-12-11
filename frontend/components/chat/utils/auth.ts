@@ -54,6 +54,7 @@ export interface ActorCapabilities {
   canManageModels: boolean
   canManageChannelBindingsGlobally: boolean
   canViewUsageOverview: boolean
+  canViewAccountUsage: boolean
   canViewLogs: boolean
   requiresLoginMessage: string
 }
@@ -138,6 +139,7 @@ export function getActorCapabilities(actor: ActorState): ActorCapabilities {
     canManageModels: allowed('/api/models', 'write'),
     canManageChannelBindingsGlobally: allowed('/api/auth/users/list', 'write'),
     canViewUsageOverview: allowed('/api/system/usage/overview', 'read'),
+    canViewAccountUsage: allowed('/api/system/usage/accounts', 'read'),
     canViewLogs: allowed('/api/system/logs', 'read'),
     requiresLoginMessage: '登录后可使用此功能。',
   }

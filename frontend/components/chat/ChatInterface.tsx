@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect } from 'react'
+import { useEffect } from 'react'
 
 import styles from '../ChatInterface.module.css'
 import { ChatView } from './ChatView'
@@ -211,16 +211,12 @@ export default function ChatInterface() {
     if (route_forbidden) navigateTo('chat', undefined, undefined, true)
   }, [navigateTo, route_forbidden])
 
-  const withAuthHeadersForPresence = useCallback(
-    (headers?: HeadersInit) => withAuthHeaders(headers),
-    [withAuthHeaders]
-  )
   useOnlinePresence({
     user_id: currentUserId,
-    enabled: !actor.isGuest,
-    with_auth_headers: withAuthHeadersForPresence,
+    enabled: !actor.isGuest && Boolean(currentUserId),
+    with_auth_headers: withAuthHeaders,
   })
-  useBrowserErrorLog(!actor.isGuest, withAuthHeadersForPresence)
+  useBrowserErrorLog(!actor.isGuest && Boolean(currentUserId), withAuthHeaders)
   const roleCatalog = useRoleCatalog(requestJson, actorCapabilities.canManageRoles)
   const scheduleBell = actorCapabilities.canViewSchedules && (
     <ScheduleBell key={actor.userId} requestJson={requestJson} withAuthHeaders={withAuthHeaders}
@@ -410,7 +406,7 @@ export default function ChatInterface() {
             <div className={styles.managementViewport}>
               <UsageOverviewView
                 request_json={requestJson}
-                can_view_accounts={actorCapabilities.canViewUsageOverview}
+                can_view_accounts={actorCapabilities.canViewAccountUsage}
               />
             </div>
           ) : viewMode === 'system-logs' ? (

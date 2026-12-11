@@ -13,6 +13,7 @@ if __package__ in {None, ""}:
 
 from deepclaw.settings import settings
 from deepclaw.web_backend.app import create_app
+from deepclaw.web_backend.system_logs.console_log import install_console_log
 
 
 def configure_windows_event_loop_policy() -> None:
@@ -104,6 +105,8 @@ def log_urls_when_server_ready(server: uvicorn.Server) -> None:
 
 
 def run() -> None:
+    # 必须在 uvicorn 配置日志之前接管标准流，原始日志页面才能读到进程输出。
+    install_console_log()
     configure_windows_event_loop_policy()
     config = uvicorn.Config(
         create_app(),

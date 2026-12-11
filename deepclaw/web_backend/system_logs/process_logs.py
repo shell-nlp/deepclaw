@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,6 +12,8 @@ from deepclaw.settings import settings
 
 READ_WINDOW_BYTES = 2 * 1024 * 1024
 MAX_LINE_BYTES = 64 * 1024
+# 终端彩色输出会把 ANSI 转义码一并写入文件，浏览器无法解析，读取时统一剥除。
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 
 
 @dataclass(frozen=True)
@@ -99,7 +102,7 @@ def _line_entries(data: bytes, start_offset: int) -> list[ProcessLogLine]:
         text = raw.rstrip(b"\r\n")
         if len(text) > MAX_LINE_BYTES:
             text = text[:MAX_LINE_BYTES] + b"...[truncated]"
-        entries.append(ProcessLogLine(current, offset, text.decode("utf-8", errors="replace")))
+        entries.append(ProcessLogLine(current, offset, ANSI_ESCAPE.sub("", text.decode("utf-8", errors="replace"))))
     return entries
 
 
