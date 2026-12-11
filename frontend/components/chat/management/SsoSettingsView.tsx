@@ -85,6 +85,36 @@ function to_form(item: SsoProvider): FormState {
   }
 }
 
+const FIELD_TIPS = {
+  code: '唯一标识，用于生成登录地址 /api/auth/sso/{编码}/start；保存后不可修改。',
+  displayName: '登录页按钮上的文字，例如「飞书登录」。',
+  issuer: '身份提供方根地址。只填这一项即可自动发现授权、令牌和公钥端点。飞书填 https://open.feishu.cn；Keycloak 填 https://域名/realms/你的realm。',
+  clientId: 'IdP 应用配置里生成的客户端 ID，相当于 Deepclaw 在 IdP 的应用账号。',
+  clientSecret: '与 Client ID 配套的密钥。保存后只显示末四位；编辑时留空表示不修改。',
+  scopes: '申请的授权范围，通常保持 openid profile email；需要读取用户组时再追加 IdP 要求的 scope。',
+  authMethod: '换令牌时客户端凭据放在哪：Keycloak 默认 client_secret_basic；飞书、钉钉、Azure AD 常用 client_secret_post。选错会在令牌端点返回 401。',
+  defaultRole: '该提供方用户首次建号时的角色；留空使用全局 SSO_DEFAULT_ROLE（默认 user）。',
+  subjectClaim: 'IdP 返回的用户唯一 ID 字段。标准是 sub；钉钉常用 unionid，企业微信用 userid。',
+  emailClaim: '邮箱字段名，标准是 email。仅作资料展示，不参与登录。',
+  nameClaim: '显示名字段名，标准是 name。',
+  usernameClaim: '建议用户名字段名，标准是 preferred_username；缺失时用邮箱前缀或用户标识生成。',
+  roleClaim: '从哪个字段读取角色或用户组，例如 groups、roles；留空表示不做映射，只用默认角色。',
+  roleMap: 'IdP 角色值到 Deepclaw 角色的对照表，例如 {"deepclaw-admin": "admin"}；claim 是数组时命中任意一个即生效。',
+  callback: '必须原样登记到 IdP 的回调白名单，否则报 redirect_uri mismatch。先复制这里，再粘贴到 IdP。',
+  visible: '勾选后登录页会显示该按钮；想先配好但不暴露时取消勾选。',
+} as const
+
+function FieldLabel({ text, tip }: { text: string; tip: string }) {
+  return (
+    <span className={styles.fieldLabel}>
+      {text}
+      <span className={styles.help} tabIndex={0} role="note" aria-label={tip} data-tip={tip}>
+        ?
+      </span>
+    </span>
+  )
+}
+
 export function SsoSettingsView({ request_json, can_manage }: {
   request_json: RequestJson
   can_manage: boolean
@@ -253,6 +283,28 @@ export function SsoSettingsView({ request_json, can_manage }: {
     }
   }
 
+  /** 把角色映射整理为两空格缩进的 JSON；失焦时自动执行。 */
+  function format_role_map() {
+    const raw = form.role_map_text.trim()
+    if (!raw) {
+      update('role_map_text', '{}')
+      return
+    }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      set_error('角色映射不是合法 JSON，请检查括号与引号。')
+      return
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      set_error('角色映射必须是 JSON 对象，例如 {"deepclaw-admin": "admin"}。')
+      return
+    }
+    set_error('')
+    update('role_map_text', JSON.stringify(parsed, null, 2))
+  }
+
   return <section className={styles.page} aria-labelledby="sso-title">
     <header className={styles.header}>
       <div>
@@ -337,74 +389,78 @@ export function SsoSettingsView({ request_json, can_manage }: {
 
         <div className={styles.grid}>
           <label className={styles.field}>
-            <span>编码</span>
+            <FieldLabel text="编码" tip={FIELD_TIPS.code} />
             <input value={form.code} disabled={Boolean(editing)} maxLength={32}
               placeholder="例如 feishu" onChange={(event) => update('code', event.target.value)} />
           </label>
           <label className={styles.field}>
-            <span>显示名称</span>
+            <FieldLabel text="显示名称" tip={FIELD_TIPS.displayName} />
             <input value={form.display_name} maxLength={64}
               placeholder="例如 飞书登录" onChange={(event) => update('display_name', event.target.value)} />
           </label>
           <label className={styles.field}>
-            <span>Issuer</span>
+            <FieldLabel text="Issuer" tip={FIELD_TIPS.issuer} />
             <input value={form.issuer} placeholder="https://open.feishu.cn"
               onChange={(event) => update('issuer', event.target.value)} />
           </label>
           <label className={styles.field}>
-            <span>Client ID</span>
+            <FieldLabel text="Client ID" tip={FIELD_TIPS.clientId} />
             <input value={form.client_id} onChange={(event) => update('client_id', event.target.value)} />
           </label>
           <label className={styles.field}>
-            <span>Client Secret</span>
+            <FieldLabel text="Client Secret" tip={FIELD_TIPS.clientSecret} />
             <input type="password" value={form.client_secret}
               placeholder={editing ? '留空表示不修改' : '必填'}
               onChange={(event) => update('client_secret', event.target.value)} />
           </label>
           <label className={styles.field}>
-            <span>Scopes</span>
+            <FieldLabel text="Scopes" tip={FIELD_TIPS.scopes} />
             <input value={form.scopes} onChange={(event) => update('scopes', event.target.value)} />
           </label>
           <label className={styles.field}>
-            <span>令牌认证方式</span>
+            <FieldLabel text="令牌认证方式" tip={FIELD_TIPS.authMethod} />
             <select value={form.token_auth_method} onChange={(event) => update('token_auth_method', event.target.value)}>
               <option value="client_secret_basic">client_secret_basic</option>
               <option value="client_secret_post">client_secret_post</option>
             </select>
           </label>
           <label className={styles.field}>
-            <span>默认角色</span>
+            <FieldLabel text="默认角色" tip={FIELD_TIPS.defaultRole} />
             <input value={form.default_role} placeholder="留空使用全局默认"
               onChange={(event) => update('default_role', event.target.value)} />
           </label>
           <label className={styles.field}>
-            <span>用户标识 claim</span>
+            <FieldLabel text="用户标识 claim" tip={FIELD_TIPS.subjectClaim} />
             <input value={form.subject_claim} onChange={(event) => update('subject_claim', event.target.value)} />
           </label>
           <label className={styles.field}>
-            <span>邮箱 claim</span>
+            <FieldLabel text="邮箱 claim" tip={FIELD_TIPS.emailClaim} />
             <input value={form.email_claim} onChange={(event) => update('email_claim', event.target.value)} />
           </label>
           <label className={styles.field}>
-            <span>显示名 claim</span>
+            <FieldLabel text="显示名 claim" tip={FIELD_TIPS.nameClaim} />
             <input value={form.name_claim} onChange={(event) => update('name_claim', event.target.value)} />
           </label>
           <label className={styles.field}>
-            <span>用户名 claim</span>
+            <FieldLabel text="用户名 claim" tip={FIELD_TIPS.usernameClaim} />
             <input value={form.username_claim} onChange={(event) => update('username_claim', event.target.value)} />
           </label>
           <label className={styles.field}>
-            <span>角色 claim</span>
+            <FieldLabel text="角色 claim" tip={FIELD_TIPS.roleClaim} />
             <input value={form.role_claim} placeholder="例如 groups"
               onChange={(event) => update('role_claim', event.target.value)} />
           </label>
           <label className={styles.fieldWide}>
-            <span>角色映射（JSON）</span>
+            <span className={styles.fieldLabelRow}>
+              <FieldLabel text="角色映射（JSON）" tip={FIELD_TIPS.roleMap} />
+              <button type="button" className={styles.link} onClick={format_role_map}>格式化</button>
+            </span>
             <textarea rows={4} value={form.role_map_text} spellCheck={false}
-              onChange={(event) => update('role_map_text', event.target.value)} />
+              onChange={(event) => update('role_map_text', event.target.value)}
+              onBlur={format_role_map} />
           </label>
           <label className={styles.fieldWide}>
-            <span>回调地址（登记到 IdP）</span>
+            <FieldLabel text="回调地址（登记到 IdP）" tip={FIELD_TIPS.callback} />
             <span className={styles.callbackRow}>
               <input readOnly value={callback_url} placeholder="保存后显示" />
               <button type="button" className={styles.secondary} onClick={() => void copy_callback()}>
@@ -425,6 +481,8 @@ export function SsoSettingsView({ request_json, can_manage }: {
             <input type="checkbox" checked={form.enabled}
               onChange={(event) => update('enabled', event.target.checked)} />
             在登录页展示
+            <span className={styles.help} tabIndex={0} role="note"
+              aria-label={FIELD_TIPS.visible} data-tip={FIELD_TIPS.visible}>?</span>
           </label>
           <div className={styles.editorActions}>
             {editing ? (

@@ -36,6 +36,13 @@
 - `AGENTS.md` 分两部分维护：可迁移到其它项目的通用规范放第一部分，仓库专属内容放第二部分；新增规则先判断归属再落笔，不要把项目专属路径或命令写进第一部分。
 - 整理或迁移文档时必须逐条保留既有规则，不得在重排中静默删减；改完要对照原文逐条核对一遍，确认没有内容丢失。
 
+## 智能体接入排查
+
+- MCP 连接失败时，在发起请求的后端进程或容器内依次验证 DNS、TCP、TLS、HTTP 鉴权、MCP 初始化和 `tools/list`。公网域名映射回同一宿主机时，核对实际解析地址与网关的 NAT 回流。内网入口使用自签名证书时，分别核对证书信任链与域名或 IP 的 SAN。
+- 远程 MCP 服务的「校验 TLS 证书」开关对应单个服务配置中的 JSON 布尔字段 `verify_ssl`。`true` 验证证书信任链、有效期及 URL 中域名或 IP 与证书 SAN 的匹配关系；`false` 跳过证书校验，HTTPS 仍加密，但客户端无法确认服务端身份。本仓库缺省为 `false`。
+- 遇到 `CERTIFICATE_VERIFY_FAILED`，核对证书有效期、服务端提供的证书链、HTTP 客户端使用的 CA 信任库和 SAN。生产环境使用受信任证书并显式设置 `"verify_ssl": true`；已确认身份的内网自签名服务可临时按服务设为 `false`，长期接入应让客户端信任对应证书或签发 CA 后恢复校验。连接超时排查 DNS、路由和端口，收到 `401` / `403` 检查凭据和权限。
+- 表单、单服务 JSON、批量 JSON 和服务端配置都应保留 `verify_ssl`，并把它传给真正建立连接的 HTTP 客户端。接入或替换 MCP 客户端后，分别验证 Streamable HTTP 和 SSE 的工具预览与智能体实际调用：受信任证书开启校验时能列出工具，不受信任的自签名证书开启时拒绝、关闭时能列出工具。排查输出应脱敏 `Authorization` 等请求头。
+
 ## 验证纪律
 
 - 按改动范围选最贴近的一档，够用就停；只有动到跨层契约（schema / 存储 / 对外接口）、或一次改多个互不相干的模块时，才升级到全量：
@@ -57,7 +64,7 @@
 - 迁移必须幂等：启动时会重复执行的迁移中，数据回填、删列、改约束必须挂在“表 / 列是否存在”的检查上；迁移失败会直接导致服务启动失败。
 - 外部存储与中间件必须走中间层：业务代码只依赖抽象契约与统一创建入口（如 `RunStore`、`ObjectStorage`），禁止 import 具体实现内部文件；换后端只新增适配器并在注册表登记一行。领域层不直接落库或写文件，持久化与副作用留在 Web / 适配器层。
 - 权限守卫一处声明、一处执行：路由在依赖或统一包装层声明权限点，业务处理函数内不重复手写鉴权；公开路由名单只保留一处来源，新增路由必须能被覆盖测试扫到，公开接口必须显式登记并写清理由。
-- 如果成熟、稳定、维护活跃的开源库能更好解决问题，优先采用开源库方案。
+- 优先采用成熟、稳定、维护活跃的开源库解决问题，不为相同能力重复造轮子；协议解析、加密签名、鉴权、迁移等基础能力使用社区标准实现（如 OIDC 使用 `authlib`，数据库迁移使用 Alembic，权限策略使用 Casbin）。新增运行期依赖同步 `pyproject.toml`，并说明现有依赖为什么不够用。
 - 包结构调整或代码结构变化后，必须同步更新 `AGENTS.md` 的「当前代码结构」。
 - 代码改动使文档中已记录的事实（路由、接口、环境变量、默认值、数据表、目录结构）失效时，必须在同一次改动中同步更新对应段落；纯实现修复不追加记录。
 - Python 项目测试统一使用 `pytest`，不要引入 `unittest` 风格测试。
@@ -97,7 +104,8 @@
 
 - `deepclaw/web_backend/app.py`
   当前 FastAPI 官方装配入口。负责：
-  - 创建 `FastAPI` 应用并挂载模块级 `auth`、`rbac`、`agui`、`channels`、`skills`、`knowledge_bases`、`devices`、`models`、`mcp`、`schedules`、`files` 与 runtime-config 路由
+  - 创建 `FastAPI` 应用并挂载模块级 `auth`、`auth/sso`、`rbac`、`agui`、`channels`、`skills`、`knowledge_bases`、`devices`、`models`、`mcp`、`schedules`、`files`、`system_logs`、`system_analytics` 与 runtime-config 路由
+  - 注册 CORS、`ApiLogMiddleware`（日志采集）与 `SessionMiddleware`（SSO state/PKCE 会话）
   - 注册 CORS 与业务异常处理器
   - 注册图表静态读取路由 `/api/charts/{file_name}`（图表工具返回 `/api/charts/<文件名>` 相对地址，只转发 `/api/` 的外层反代也能取图；不再挂载 `/charts`，外部反代无需额外转发该前缀）
   - 通过 `lifespan.app_lifespan` 交给启动/关闭生命周期
@@ -148,6 +156,15 @@
 
 - `deepclaw/web_backend/auth/`
   认证相关路由、请求模型、SQLModel、存储、服务与 FastAPI 依赖。账号始终以 `username` 登录；`display_name` 是可选资料，管理员在用户创建与编辑表单中配置，留空或清空后界面回退显示 `username`。`/api/auth/me`、登录和用户管理响应同时返回两者；更新资料时省略 `display_name` 或传 `null` 保持原值，传空字符串清空。
+
+- `deepclaw/web_backend/auth/sso/`
+  OIDC 单点登录。`models.py` 的 `sso_providers` 保存提供方，`auth/models.py` 的 `auth_identities` 保存 `(provider, external_id) -> user_id` 绑定；`store.py` 负责建表、空库时用 `SSO_PROVIDERS_SEED` 播种一次并提供管理端 CRUD。`oidc.py` 封装 authlib（`server_metadata_url` 自动发现、state/nonce/PKCE、id_token 验签），IdP 不返回 id_token 时回退 userinfo；`service.py` 负责 claim 与角色映射，`router.py` 提供公开的 `/api/auth/sso/providers`、`/{code}/start`、`/{code}/callback` 与管理端 `/api/auth/sso/config*`，后者由 `sso.manage` 控制。会话由 `SessionMiddleware`（`SSO_STATE_SECRET` 签名）承载，多 worker 天然一致；首次登录按 `SSO_AUTO_CREATE` 建号，随后复用 `AuthService.login_with_identity()` 签发既有不透明令牌。回调把令牌放在 URL fragment `#sso_token=...`，不进入服务端访问日志与 Referer。迁移为 `0007_auth_identities`、`0008_sso_providers`。
+
+- `deepclaw/web_backend/system_logs/`
+  系统日志采集与查询。`SystemLogStore` 定义存储契约，`service.py` 用有界队列异步批量写入；默认文件适配器按 `app` / `error` / `access` / `agent` 四类写 UTF-8 JSONL，单文件 100 MB、每类保留 10 个，`SYSTEM_LOG_RETENTION_DAYS` 默认 15 天。`capture.py` 的 `ApiLogMiddleware` 生成 `trace_id`、回写 `X-Trace-Id`，记录状态码、耗时与脱敏后的 JSON 摘要，SSE 只记录字节数与类型；日志 sink 在异常记录上附加脱敏 traceback。`/api/system/logs` 由 `logs.view` 控制，支持按时间、级别、来源、类别、业务模块、Trace ID 与关键词过滤，扫描超限时提示缩小范围。`console_log.py` 在 `main.run()` 中接管 stdout/stderr 写入 `${SYSTEM_LOG_DIR}/console.log`，按 `PROCESS_LOG_MAX_BYTES` / `PROCESS_LOG_BACKUPS` 轮转；`/api/system/process-logs` 用有界字节窗口与增量游标读取，读取时剥除 ANSI 控制码，前端只保留有限行数、禁止整文件加载。
+
+- `deepclaw/web_backend/system_analytics/`
+  系统管理使用概览。`chat_usage_records` 在 `SqlRunStore.create_run()` 创建 AG-UI Run 的同一事务内写入，`run_id` 主键保证重试不重复计数；统计表为空时 `initialize()` 会从 `agui_runs` 回填一次，覆盖未启用 Alembic 迁移的部署。浏览器页面可见时每 45 秒调用 `/api/system/usage/heartbeat` 续期，隐藏或关闭时主动下线，后端按 120 秒窗口统计 `user_presence_sessions` 中去重且启用中的账号。`GET /api/system/usage/overview` 返回在线人数与 Asia/Shanghai 时区的今日/本月/累计问答量；`GET /api/system/usage/accounts` 分页返回账号使用量、在线状态与最近使用时间，默认按累计降序。两个接口由 `system.usage.view` 控制，前端账号表使用独立能力 `canViewAccountUsage`（对应 `/api/system/usage/accounts`）。迁移为 `0004_chat_usage_records`、`0005_user_presence_sessions`、`0006_usage_user_created_index`。
 
 - `deepclaw/web_backend/auth/rbac/`
   基于 Casbin 的 RBAC + ABAC 授权层。`rbac_model.conf` 定义「角色继承 + 资源归属」匹配规则，`rbac_policy.csv` 是基础策略（内置 user、admin，admin 继承 user）；`enforcer.py` 提供进程级单例、主体/资源属性对象与 `is_allowed()`，`dependencies.py` 提供 `require_permission(path, action, owner=...)` 依赖，`store.py` + `models.py` 把策略落到 `rbac_policy_rules` / `rbac_role_rules`（另有 `rbac_catalog_roles` 角色目录与 `rbac_policy_revision` 版本表），默认复用统一业务元数据数据库（`PG_DATABASE_URL`，否则 `DEEPCLAW_HOME/deepclaw.db`，可由 `SQLITE_DB_PATH` 覆盖）；`adapter.py` 的 `bootstrap_policy_store()` 负责建表、空库播种并补齐新增基础策略，`bootstrap.py` 在启动时调用它，`router.py` 提供 `/api/auth/rbac/*` 策略管理接口。角色目录与权限目录分两层：`store.py` 维护 `rbac_catalog_roles` 角色实体（内置 `user` / `admin` 只读，其余可增删改并统计在用账号数），`permissions.py` 定义可在界面勾选的功能权限及其真实 Casbin 路径动作映射，`router.py` 提供 `/api/auth/rbac/catalog/roles`（角色目录 CRUD 与 `PUT .../permissions` 原子替换）与 `/api/auth/rbac/catalog/permissions`（界面权限目录）。前端「角色管理」独立成页，`management/RbacManagementView.tsx` 负责左侧角色清单与右侧按模块分组的权限矩阵，`hooks/useRoleCatalog.ts` 同时加载角色目录与权限目录；用户管理页的角色下拉复用同一目录。权限目录只收录后端真实挂了 `require_permission` 的功能，避免界面可勾选而服务端不鉴权；`tests/test_rbac_permission_consistency.py` 双向校验「代码里的守卫都在目录里」与「目录里的规则都有真实守卫」。知识库、技能、渠道、设备路由使用 `require_permission(..., allow_guest=True)`：游客直接放行保持原有归属隔离，登录用户按角色策略判定。多进程部署下策略写入会递增 `rbac_policy_revision`，`lifespan.watch_rbac_revision()` 每 `REVISION_POLL_SECONDS`（默认 2 秒）比对版本号并重建授权引擎，避免只有收到写请求的进程生效。`RBAC_STORE_ENABLED=True` 时从数据库装载策略，失败回退策略文件；`RBAC_MODEL_PATH` / `RBAC_POLICY_PATH` 可外部覆盖模型与基础策略（需同时配置）。启动时在 `validate_runtime_settings()` 中加载，策略损坏直接启动失败。管理员专属接口、渠道 `scope=all` 与 RBAC 管理接口均走策略判定；资源归属仍由各模块的 owner 判断保留。注意 Casbin 的 `Enforcer(model)` 不会重建 g 规则链接，必须用 adapter 构造，否则角色继承静默失效。
@@ -386,6 +403,18 @@ uv venv .tmpvenv && uv pip install --python .tmpvenv/Scripts/python.exe .
 - `ALLOW_GUEST_ACCESS`（是否允许未登录游客访问，公网部署建议 `false`）
 - `AUTH_LOGIN_MAX_ATTEMPTS`（连续登录失败锁定阈值，默认 5）
 - `AUTH_LOGIN_LOCK_MINUTES`（登录失败锁定分钟数，默认 15）
+- `SSO_ENABLED`（是否启用 OIDC 单点登录，默认 `false`）
+- `SSO_STATE_SECRET`（state 与会话 Cookie 签名密钥；启用 SSO 时必填且至少 32 字符，多实例必须一致）
+- `SSO_STATE_TTL_SECONDS`（登录 state 有效期，默认 600）
+- `SSO_AUTO_CREATE`（首次 SSO 登录是否自动建号，默认 `true`）
+- `SSO_DEFAULT_ROLE`（角色映射未命中时的默认角色，默认 `user`）
+- `SSO_REDIRECT_BASE`（对外访问根地址，用于回调与登录跳转；留空使用当前请求地址）
+- `SSO_HTTP_TIMEOUT_SECONDS`（OIDC 发现与令牌请求超时，默认 10）
+- `SSO_PROVIDERS_SEED`（仅空库时导入一次的提供方 JSON，之后以数据库为准）
+- `SYSTEM_LOG_BACKEND`（日志存储适配器，当前仅 `file`）
+- `SYSTEM_LOG_DIR`（结构化日志与 `console.log` 目录，默认 `HOME_PATH/logs/backend`）
+- `SYSTEM_LOG_RETENTION_DAYS`（结构化日志保留天数，默认 15）
+- `PROCESS_LOG_MAX_BYTES` / `PROCESS_LOG_BACKUPS`（控制台日志单文件大小与轮转数量，默认 100 MB / 5）
 - `/api/models/catalog`、`POST /api/models`、`PUT/DELETE /api/models/{model_id}`、`POST /api/models/{model_id}/test`、`POST /api/models/test-draft`、`POST /api/models/detect-reasoning-efforts`、`POST /api/models/{model_id}/activate`：管理员维护、测试、自动检测推理等级和切换大模型与语义模型目录；模型配置页位于前端 `ModelManagementView.tsx`。
 
 ### 渠道配置
@@ -591,6 +620,8 @@ node --test "tests/*.test.mjs"
 - 渠道管理归属 `/api/channels/*`
 - 前端默认以游客模式进入，点击右上角头像会跳转到独立 `/login` 页面进入登录/注册流程；登录和会话校验得到的账号权限会写入一分钟 sessionStorage 快照，进入工作台时优先复用，避免重复请求 `/api/auth/me`；账号切换或直接打开管理员哈希路由时，前端必须按权限 replace 到默认聊天页，禁止普通用户停留在用户、角色、MCP、模型、技能或无权限任务页；`GET /api/auth/config` 公开返回 `allow_guest`、`allow_registration`，前端据此决定未登录跳转、注册入口与游客卡片展示。`ALLOW_GUEST_ACCESS=False` 时匿名请求统一返回 401 并跳转 `/login?next=...`，`AUTH_ALLOW_REGISTRATION=False` 时注册接口直接拒绝且登录页隐藏注册入口。
 - 登录连续失败达到 `AUTH_LOGIN_MAX_ATTEMPTS` 后按 `AUTH_LOGIN_LOCK_MINUTES` 临时锁定；失败计数与锁定时间存放在 `authuser.failed_login_attempts` / `authuser.locked_until`，旧库启动时自动补列。公网部署的反代示例位于 `deploy/openresty/`（`deepclaw.conf` 单文件配置 + `docker-compose.yml` 本地启动，含 TLS、限流、上传体积、SSE 关缓冲、WebSocket 升级）；`GET /health` 返回 `{"status": "ok"}` 供网关与负载均衡探活，证书目录 `deploy/openresty/certs/` 已在 `.gitignore` 中忽略。
+- 系统日志与使用统计：`GET /api/system/logs`、`GET /api/system/process-logs`、`/process-logs/live`、`/process-logs/meta` 由 `logs.view` 控制；`POST /api/system/client-errors` 仅要求登录；`GET /api/system/usage/overview`、`GET /api/system/usage/accounts` 由 `system.usage.view` 控制；`POST /api/system/usage/heartbeat` 仅要求登录。
+- SSO：`GET /api/auth/config` 额外返回 `sso_enabled` 与 `sso_providers`（仅启用的提供方）；`GET /api/auth/sso/{code}/start`、`GET /api/auth/sso/{code}/callback` 为公开流程；`GET/POST /api/auth/sso/config*` 由 `sso.manage` 控制。`sso_providers` 中的 `client_secret` 明文存库（按当前决策），接口只返回 `****末四位`；回调令牌通过 URL fragment 传给登录页，SSO 会话状态由签名 Cookie 承载。
 - 知识库读写已对游客开放：`/api/rag/knowledge-bases/*` 的写接口与读接口统一用同一个归属解析（登录用户取自身 ID，游客取固定 `guest`），不再对游客返回 403。前端能力由 `getActorCapabilities()` 推导：游客恒为可用；登录用户若服务端返回 `permissions`，则按其中是否包含对应路径动作为准，未返回权限列表（旧后端）时回退为可用
 - 账号以 `username` 作为唯一登录标识（归一化为小写），`email` 改为可空的可选资料字段，不参与登录；旧库升级时会把存量 `email` 回填为 `username` 并放宽 `email` 的 NOT NULL 约束。首次启动若无管理员，按 `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD`（默认 `deepclaw` / `deepclaw`）自举。
 - 认证是不透明令牌（`la_` + 随机串，`sha256` 后入库），不是 JWT；`AuthStore.get_actor_by_token()` 刷新 `last_used_at` 时按 `ACCESS_TOKEN_LAST_USED_THROTTLE`（60 秒）节流，同一令牌在窗口内重复校验不会写库，这是刻意的性能设计，不是漏写
@@ -643,3 +674,7 @@ node --test "tests/*.test.mjs"
 - `GET /api/channels/jobs?scope=my|all` 查询任务；`POST /api/channels/jobs/{job_id}/actions` 接收 `retry_delivery` 或 `close`。后者只结束异常任务并记录核对者，不重新执行工具。前端 `ChannelJobPanel.tsx` / `useChannelJobs.ts` 负责展示和操作。
 - 钉钉发送仍未实现，适配器必须显式失败，禁止返回随机消息 ID 伪造投递成功。
 - 上线、回退及故障核对流程见 `docs/channel-reliability.md`；本次新增两张独立表，不修改已有绑定和会话表结构。
+
+## 待办指针
+
+- 当前没有待登记事项。新增待办必须先写入 `docs/待办事项.md`（编号、状态、现状、缺口与最小设计、验收标准），这里只保留「编号 + 一句话 + 未获明确授权前不要开工」的指针。

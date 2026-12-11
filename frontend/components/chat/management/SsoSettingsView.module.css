@@ -34,6 +34,22 @@
 .editorHeader h2 { margin: 0; color: #20344d; font-size: 15px; }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
 .field, .fieldWide { display: grid; gap: 6px; min-width: 0; color: #50647c; font-size: 12px; font-weight: 600; }
+.fieldLabel { display: inline-flex; align-items: center; gap: 6px; }
+.fieldLabelRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.help {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 14px; height: 14px; border: 1px solid #b9c7d9; border-radius: 50%;
+  color: #6b7f98; font-size: 10px; font-weight: 700; line-height: 1; cursor: help;
+  user-select: none; flex: none;
+}
+.help::after {
+  content: attr(data-tip); position: absolute; z-index: 30; left: 50%; bottom: calc(100% + 8px);
+  transform: translateX(-50%); width: max-content; max-width: 280px; padding: 8px 10px;
+  border-radius: 7px; background: #1f2f45; color: #fff; font-size: 12px; font-weight: 400;
+  line-height: 1.6; text-align: left; white-space: normal; opacity: 0; visibility: hidden;
+  transition: opacity 0.12s ease; pointer-events: none; box-shadow: 0 6px 18px rgba(16, 32, 52, 0.18);
+}
+.help:hover::after, .help:focus-visible::after { opacity: 1; visibility: visible; }
 .fieldWide { grid-column: 1 / -1; }
 .field input, .field select, .fieldWide input, .fieldWide textarea {
   min-width: 0; width: 100%; padding: 8px 10px; border: 1px solid #cdd9e7; border-radius: 7px;
@@ -52,6 +68,7 @@
 .fieldWide textarea:focus-visible { outline: 2px solid #245feb; outline-offset: 2px; }
 @media (max-width: 760px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
+  .help::after { left: 0; transform: none; }
   .editorFooter { flex-direction: column; align-items: stretch; }
   .editorActions { justify-content: flex-end; }
 }

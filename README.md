@@ -60,7 +60,9 @@ checkpoint 统一持久化，前端构建产物由同一个进程静态托管。
 | 渠道接入 | 内置飞书、钉钉、微信 ClawBot 接入，统一以「绑定（binding）」为多用户边界 |
 | 图表工具 | 内置 9 种 matplotlib 图表渲染，可配置公网前缀，生成结果由服务直接对外提供 |
 | 定时任务（可选） | `CronMiddleware` 提供 Agent 可调用的定时任务增删查能力，默认 Agent 未启用，需要时显式接入 |
-| 认证与游客模式 | 不透明访问令牌（`sha256` 入库、可即时撤销）与管理员/普通用户角色；未登录自动降级为游客身份 |
+| 认证与游客模式 | 不透明访问令牌（`sha256` 入库、可即时撤销）与管理员/普通用户角色；支持本地账号与 OIDC 单点登录；未登录自动降级为游客身份 |
+| 使用概览与日志管理 | 管理员可查看在线人数、今日/本月/累计问答量与账号使用明细，并检索结构化日志或原始进程日志 |
+| 单点登录（SSO） | OIDC 授权码 + PKCE，Issuer 自动发现端点；提供方在管理界面维护，支持 claim 映射与角色映射，保存即生效 |
 | 多执行后端 | 支持 `local_shell`、`store`、`sandbox` 三种执行模式 |
 | 多用户沙箱隔离 | `sandbox` 模式下每个用户拥有独立的 OpenSandbox 容器，工作区与会话历史隔离，公共技能/记忆可按配置共享 |
 | 前端界面 | Next.js + React 聊天 UI，构建后由 FastAPI 的 `/` 统一托管 |
@@ -144,6 +146,18 @@ checkpoint 统一持久化，前端构建产物由同一个进程静态托管。
 - 还有账号在用的角色不能删除
 - 多实例部署时策略变更通过版本号在数秒内同步到所有进程
 
+### 使用概览
+
+管理员可查看当前在线账号、今日 / 本月 / 累计问答量，并按账号查看使用量明细。在线人数按浏览器标签页心跳去重，页面可见时每 45 秒续期，超过 2 分钟未续期自动离线；问答使用量在每次发起新 Run 时记录。
+
+### 日志管理
+
+结构化日志支持按时间范围、级别、业务模块、来源、Trace ID 和关键词检索，展开后可查看请求参数、响应结果与异常堆栈；日志中密码、令牌等字段统一脱敏。切换到「原始进程日志」可直接查看进程 stdout / stderr，支持实时跟随和向前分页。
+
+### 单点登录
+
+在「系统管理 → 单点登录」维护 OIDC 身份提供方：填入 Issuer、Client ID、Client Secret 即可自动发现授权与令牌端点，保存后立即生效，无需重启。支持按提供方配置用户标识 / 邮箱 / 显示名 / 用户名 / 角色 claim 以及角色映射表；登录页会自动展示已启用的企业登录按钮。
+
 ### 模型配置
 
 ![模型配置](assets/img/model_management.png)
@@ -167,7 +181,7 @@ checkpoint 统一持久化，前端构建产物由同一个进程静态托管。
 | 状态存储 | LangGraph checkpoint（PostgreSQL / 内存）、Run/Thread 事件表（PostgreSQL / SQLite / 内存）、AsyncPostgresStore / InMemoryStore |
 | 前端 | Next.js 15, React 19, TypeScript, CSS Modules |
 | 执行后端 | Local Shell, Store Backend, OpenSandbox（Docker 容器沙箱） |
-| 认证 | 不透明访问令牌（`hashlib.scrypt` 密码哈希 + SHA-256 令牌哈希） |
+| 认证 | 不透明访问令牌（`hashlib.scrypt` 密码哈希 + SHA-256 令牌哈希）；OIDC 单点登录基于 authlib |
 | 可选组件 | Phoenix, Tavily, OpenSandbox Server |
 | 包管理 | uv, pnpm |
 
@@ -184,7 +198,7 @@ deepclaw/
 │   ├── sandbox/             # OpenSandbox 执行后端
 │   ├── tools/               # 天气、网页抓取、检索、ask_user 等工具
 │   ├── utils/               # 模型工厂、时间工具、token 计数
-│   ├── web_backend/         # FastAPI 应用层：agui / agent / auth / channels / common / skills / knowledge_bases
+│   ├── web_backend/         # FastAPI 应用层：agui / agent / auth（含 sso）/ channels / common / skills / knowledge_bases / system_logs / system_analytics
 │   ├── constant.py          # 路径等模块级常量
 │   ├── main.py              # 主启动入口
 │   └── settings.py          # 环境变量配置
@@ -544,6 +558,14 @@ pnpm build
 | `POST` | `/api/auth/login` | 用户名密码登录，连续失败会临时锁定 |
 | `POST` | `/api/auth/logout` | 撤销当前访问令牌 |
 | `GET` | `/api/auth/me` | 返回当前鉴权主体 |
+| `GET` | `/api/auth/sso/providers` | 登录页可用的 SSO 登录方式（公开） |
+| `GET` | `/api/auth/sso/{code}/start` | 跳转 IdP 授权页（授权码 + PKCE） |
+| `GET` | `/api/auth/sso/{code}/callback` | IdP 回调，校验后签发本地令牌 |
+| `GET` | `/api/auth/sso/config` | 管理员读取 SSO 配置（密钥仅返回掩码） |
+| `POST` | `/api/auth/sso/config` | 管理员新增或修改提供方 |
+| `POST` | `/api/auth/sso/config/delete` | 管理员删除提供方 |
+| `POST` | `/api/auth/sso/config/test` | 管理员测试 OIDC 发现文档连通性 |
+| `GET` | `/api/auth/sso/config/callback-url` | 生成需要登记到 IdP 的回调地址 |
 | `POST` | `/api/auth/users/create` | 管理员创建用户（可指定角色） |
 | `POST` | `/api/auth/users/list` | 管理员查询用户列表 |
 | `POST` | `/api/auth/users/update-role` | 管理员调整用户角色 |
@@ -560,6 +582,10 @@ pnpm build
 
 访问令牌是服务端不透明令牌（`la_` 前缀 + 随机串，数据库只存 SHA-256 哈希），默认 1 天有效。
 停用用户或重置密码会即时撤销该用户全部令牌。
+
+SSO 使用 OIDC 授权码 + PKCE，state、nonce 与 id_token 验签由 authlib 处理。提供方配置保存在数据库，
+可在「系统管理 → 单点登录」维护，保存即生效；首次登录按 `SSO_AUTO_CREATE` 自动建号，
+角色通过 claim 映射到本地角色。`SSO_ENABLED=false` 时仅保留本地账号登录。
 
 ### 运行时配置
 
@@ -842,6 +868,14 @@ BACKEND_TYPE=local_shell
 | `ALLOW_GUEST_ACCESS` | 是否允许未登录游客访问，默认 `true`；公网部署建议 `false`，此时匿名请求返回 `401` 并跳转登录页 |
 | `AUTH_LOGIN_MAX_ATTEMPTS` | 连续登录失败触发账号锁定的次数，默认 `5` |
 | `AUTH_LOGIN_LOCK_MINUTES` | 登录失败后的锁定时长（分钟），默认 `15` |
+| `SSO_ENABLED` | 是否启用 OIDC 单点登录，默认 `false` |
+| `SSO_STATE_SECRET` | 会话与 state 签名密钥；`SSO_ENABLED=true` 时必填且至少 32 字符 |
+| `SSO_AUTO_CREATE` | SSO 首次登录是否自动建号，默认 `true` |
+| `SSO_DEFAULT_ROLE` | SSO 未命中角色映射时的默认角色，默认 `user` |
+| `SSO_REDIRECT_BASE` | 对外访问根地址，用于生成回调地址与登录跳转；留空使用当前请求地址 |
+| `SSO_PROVIDERS_SEED` | 可选：首次启动导入的提供方 JSON；导入后以数据库配置为准，避免双源漂移 |
+| `SYSTEM_LOG_DIR` | 结构化日志与原始控制台日志目录，默认 `<DEEPHOME>/logs/backend` |
+| `SYSTEM_LOG_RETENTION_DAYS` | 结构化日志保留天数，默认 `15` |
 | `AGUI_RUN_RETENTION_SECONDS` | Run 与事件的保留时长，默认 `3600` |
 | `AGUI_THREAD_RETENTION_SECONDS` | Thread 索引保留时长；默认 `0` 表示不自动过期 |
 | `AGUI_RUN_MAX_EVENTS` | 单个 Run 的事件数量上限，默认 `2000` |
