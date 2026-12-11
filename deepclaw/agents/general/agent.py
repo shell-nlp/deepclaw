@@ -1,4 +1,3 @@
-from pathlib import Path
 from typing import Any, ClassVar
 
 from langgraph.graph.state import CompiledStateGraph
@@ -19,29 +18,6 @@ from deepclaw.constant import (
 from deepclaw.settings import settings
 from deepclaw.utils import count_message_tokens, get_chat_model
 
-# 通用智能体默认系统提示词文件，随包分发（见 pyproject.toml package-data）。
-DEFAULT_SYSTEM_PROMPT_PATH = Path(__file__).with_name("system_prompt.md")
-
-
-def load_default_system_prompt() -> str:
-    """读取通用智能体默认系统提示词文件。
-
-    Args:
-        无。
-
-    Returns:
-        提示词文本；文件缺失或不可读时返回空字符串并记录告警。
-    """
-    try:
-        return DEFAULT_SYSTEM_PROMPT_PATH.read_text(encoding="utf-8").strip()
-    except OSError as exc:
-        logger.warning(
-            "读取通用智能体默认提示词失败: path={}, error={}",
-            DEFAULT_SYSTEM_PROMPT_PATH,
-            repr(exc),
-        )
-        return ""
-
 
 class GeneralAgent(Agent):
     """通用智能体。"""
@@ -54,7 +30,6 @@ class GeneralAgent(Agent):
         {"internet_search", "deep_thinking", "mcp_config", "index_names", "device_id"}
     )
     is_default = True
-    default_system_prompt: ClassVar[str] = load_default_system_prompt()
     default_deep_agent: ClassVar[bool] = False
 
     @classmethod
@@ -147,7 +122,6 @@ class GeneralAgent(Agent):
             已装配的通用 Agent 图。
         """
 
-        system_prompt = cls.default_system_prompt
         deep_agent = cls.default_deep_agent
         middleware = cls.get_common_middleware()
         from deepclaw.middleware.files import FileMiddleware
@@ -239,7 +213,6 @@ class GeneralAgent(Agent):
             return create_deep_agent(
                 model=model,
                 tools=agent_tools,
-                system_prompt=system_prompt,
                 middleware=middleware,
                 backend=composite_backend,
                 skills=skills,
@@ -268,7 +241,6 @@ class GeneralAgent(Agent):
         return create_agent(
             model=model,
             tools=agent_tools,
-            system_prompt=system_prompt,
             middleware=middleware,
             checkpointer=checkpointer,
             store=store,

@@ -107,7 +107,6 @@ include = ["deepclaw*", "mcp2tool*"]
 
 # RBAC 的模型与基础策略是运行期必需的数据文件，必须随 wheel 一起分发。
 [tool.setuptools.package-data]
-"deepclaw.agents.general" = ["*.md"]
 "deepclaw.web_backend.auth.rbac" = ["*.conf", "*.csv"]
 
 [[tool.uv.index]]

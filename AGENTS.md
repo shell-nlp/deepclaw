@@ -210,7 +210,7 @@
 
 - `deepclaw/agents/general/`
   通用 Agent 组装、上下文、状态与运行时相关逻辑；`general/agent.py` 的 `GeneralAgent.build_agent` 直接承载构建实现。
-  默认系统提示词在模块导入时由 `load_default_system_prompt()` 从同目录 `system_prompt.md`（知识网络/数据查询口径，只读约束仅限 run_sql）读取，随 wheel 经 `pyproject.toml` 的 package-data 分发；文件缺失只回退空字符串并告警，不再在 `agent.py` 内联提示词正文。
+  通用 Agent 不带业务默认系统提示词：默认提示词由接入方在自身 Agent 或中间件里给出，本仓库不内置知识网络、数据查询口径等业务文案。
   摘要压缩使用 `SummarizationMiddleware(trigger=("fraction", 0.8))`：优先读取上一条 `AIMessage.usage_metadata.total_tokens`，缺失时回退本地 `count_message_tokens`；阈值基于 `MODEL_CONTEXT_WINDOW`。
   `general/utils.py` 承载 Store 用户命名空间与技能同步：`user_namespace()` / `user_namespace_factory()` 按运行时身份（`runtime.server_info.user.identity`，取不到时回退 `default`）计算 `filesystem` 命名空间，`sync_skills_store()` 用 `StoreBackend` + `await aupload_files()` 把本地技能目录写进指定用户的命名空间，并用"比较一级技能目录集合"判断是否需要同步（未变化时只做一次查询、不写入）；`BACKEND_TYPE=store` 时 `agent.py` 只声明 `skills=[SKILLS_VIRTUAL_ROOT]`，技能实际读写都落在该用户命名空间里。
 
