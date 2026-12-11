@@ -62,7 +62,7 @@ export function usePageRouting(
       if (nextViewMode === 'knowledge' && (safeKnowledgePage === 'users' || safeKnowledgePage === 'roles')) {
         setSystemNavExpanded(true)
       }
-      if (nextViewMode === 'usage-overview' || nextViewMode === 'system-logs') {
+      if (nextViewMode === 'usage-overview' || nextViewMode === 'system-logs' || nextViewMode === 'sso-settings') {
         setSystemNavExpanded(true)
       }
 
@@ -103,7 +103,7 @@ export function usePageRouting(
       if (route.viewMode === 'knowledge' && (route.knowledgePage === 'users' || route.knowledgePage === 'roles')) {
         setSystemNavExpanded(true)
       }
-      if (route.viewMode === 'usage-overview' || route.viewMode === 'system-logs') {
+      if (route.viewMode === 'usage-overview' || route.viewMode === 'system-logs' || route.viewMode === 'sso-settings') {
         setSystemNavExpanded(true)
       }
 

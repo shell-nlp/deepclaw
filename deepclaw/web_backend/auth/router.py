@@ -24,12 +24,20 @@ from deepclaw.web_backend.auth.service import AuthService, get_auth_service
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
-@router.get("/config", summary="获取认证配置", description="返回公开的登录策略开关，供前端决定游客入口与注册入口是否展示。")
+@router.get("/config", summary="获取认证配置", description="返回公开的登录策略开关，供前端决定游客入口、注册入口与 SSO 按钮是否展示。")
 async def auth_config():
-    """返回登录策略开关。"""
+    """返回登录策略开关与可用的 SSO 登录方式。"""
+    from deepclaw.web_backend.auth.sso.service import get_sso_service
+
+    providers = await get_sso_service().enabled_providers()
     return {
         "allow_guest": settings.ALLOW_GUEST_ACCESS,
         "allow_registration": settings.AUTH_ALLOW_REGISTRATION,
+        "sso_enabled": settings.SSO_ENABLED,
+        "sso_providers": [
+            {"code": item.code, "display_name": item.display_name}
+            for item in providers
+        ],
     }
 
 

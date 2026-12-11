@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime
+from sqlalchemy import DateTime, Index
 from sqlmodel import Field, SQLModel
 
 
@@ -29,6 +29,27 @@ class AuthUser(SQLModel, table=True):
     # 连续登录失败次数与临时锁定截止时间，用于暴力破解防护
     failed_login_attempts: int = Field(default=0)
     locked_until: datetime | None = Field(default=None, sa_type=DateTime)
+    created_at: datetime = Field(default_factory=utc_now, sa_type=DateTime)
+    updated_at: datetime = Field(default_factory=utc_now, sa_type=DateTime)
+
+
+class AuthIdentity(SQLModel, table=True):
+    """外部身份与本地账号的绑定关系。
+
+    Args:
+        provider: 身份提供方编码。
+        external_id: IdP 侧稳定用户标识（sub / unionid / userid）。
+        user_id: 本地账号 ID。
+        email: 最近一次登录从 IdP 拿到的邮箱，仅作诊断展示。
+    """
+
+    __tablename__ = "auth_identities"
+    __table_args__ = (Index("ix_auth_identities_user_id", "user_id"),)
+
+    provider: str = Field(primary_key=True, max_length=32)
+    external_id: str = Field(primary_key=True, max_length=255)
+    user_id: str = Field(max_length=128)
+    email: str | None = Field(default=None, max_length=320)
     created_at: datetime = Field(default_factory=utc_now, sa_type=DateTime)
     updated_at: datetime = Field(default_factory=utc_now, sa_type=DateTime)
 

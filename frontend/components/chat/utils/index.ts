@@ -51,6 +51,7 @@ export function getRouteHash(
   if (viewMode === 'channels') return `#/channels/${channelPage}`
   if (viewMode === 'usage-overview') return '#/usage-overview'
   if (viewMode === 'system-logs') return '#/system-logs'
+  if (viewMode === 'sso-settings') return '#/sso-settings'
   return `#/knowledge/${knowledgePage}`
 }
 
@@ -108,6 +109,14 @@ export function parseRouteHash(hash: string): {
   if (parts[0] === 'system-logs') {
     return {
       viewMode: 'system-logs',
+      knowledgePage: DEFAULT_KNOWLEDGE_PAGE,
+      channelPage: DEFAULT_CHANNEL_PAGE,
+    }
+  }
+
+  if (parts[0] === 'sso-settings') {
+    return {
+      viewMode: 'sso-settings',
       knowledgePage: DEFAULT_KNOWLEDGE_PAGE,
       channelPage: DEFAULT_CHANNEL_PAGE,
     }

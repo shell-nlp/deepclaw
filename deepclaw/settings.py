@@ -125,6 +125,21 @@ class Settings(BaseSettings):
     AUTH_LOGIN_MAX_ATTEMPTS: int = Field(default=5, ge=1)
     AUTH_LOGIN_LOCK_MINUTES: int = Field(default=15, ge=1)
 
+    # SSO（OIDC）：身份提供方配置存数据库，由系统管理界面维护。
+    # 这里只保留安全边界与全局策略，避免出现文件与数据库两份配置。
+    SSO_ENABLED: bool = False
+    # state 签名密钥，启用 SSO 时必填且至少 32 字符
+    SSO_STATE_SECRET: str = ""
+    SSO_STATE_TTL_SECONDS: int = Field(default=600, ge=60, le=3600)
+    # 首次登录自动建号；关闭时只允许管理员预先开通的账号
+    SSO_AUTO_CREATE: bool = True
+    SSO_DEFAULT_ROLE: str = "user"
+    # 对外访问根地址，例如 https://deepclaw.example.com；留空时使用当前请求地址
+    SSO_REDIRECT_BASE: str = ""
+    SSO_HTTP_TIMEOUT_SECONDS: float = Field(default=10, ge=1, le=60)
+    # 仅在数据库为空时导入一次，之后以数据库为准
+    SSO_PROVIDERS_SEED: str = ""
+
     # 图表访问地址前缀，可填自定义路径前缀；为空时返回相对路径 /api/charts/xxx.png
     CHART_PUBLIC_URL: str = ""
     # 图表对象保留时长和数量上限，避免对象存储中的图表无限增长

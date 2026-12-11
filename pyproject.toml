@@ -37,6 +37,8 @@ dependencies = [
     "pgvector>=0.4.2",
     "matplotlib>=3.11.0",
     "casbin>=1.43.0",
+    "authlib>=1.3",
+    "itsdangerous>=2.2",
     # 默认轻量向量库：SQLite 扩展，无需外部中间件
     "sqlite-vec>=0.1.9",
     # SQLAlchemy 异步扩展的必需运行时依赖，不声明时 pip 安装会直接 ImportError。

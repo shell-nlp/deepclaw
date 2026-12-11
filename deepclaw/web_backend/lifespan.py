@@ -107,6 +107,11 @@ def validate_runtime_settings() -> None:
     except RuntimeError as exc:
         problems.append(str(exc))
 
+    # SSO 启用时 state 签名密钥与种子配置必须在启动阶段校验通过。
+    from deepclaw.web_backend.auth.sso.store import validate_sso_settings
+
+    problems.extend(validate_sso_settings())
+
     if problems:
         raise RuntimeError("运行时配置校验失败：\n- " + "\n- ".join(problems))
 

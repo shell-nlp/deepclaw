@@ -1,9 +1,11 @@
+import secrets
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from loguru import logger
+from starlette.middleware.sessions import SessionMiddleware
 
 from deepclaw.middleware.chart import storage as chart_storage
 from deepclaw.settings import settings
@@ -11,6 +13,7 @@ from deepclaw.web_backend.agui.runtime import AgentRuntimeCache
 from deepclaw.web_backend.agui.router import router as agui_router
 from deepclaw.web_backend.auth.rbac.router import router as rbac_router
 from deepclaw.web_backend.auth.router import router as auth_router
+from deepclaw.web_backend.auth.sso.router import router as sso_router
 from deepclaw.web_backend.channels.router import router as channels_router
 from deepclaw.web_backend.common.agui_runs import runtime_router
 from deepclaw.web_backend.common.errors import BusinessRuleError
@@ -27,6 +30,9 @@ from deepclaw.web_backend.devices.router import router as devices_router
 from deepclaw.web_backend.system_logs.capture import ApiLogMiddleware, business_module_for_path
 from deepclaw.web_backend.system_logs.router import router as system_logs_router
 from deepclaw.web_backend.system_analytics.router import router as system_analytics_router
+
+# SSO 关闭时用一个进程内随机密钥即可；启用后必须由 SSO_STATE_SECRET 提供。
+_EPHEMERAL_SESSION_SECRET = secrets.token_urlsafe(32)
 
 
 async def handle_internal_error(request: Request, exc: Exception) -> Response:
@@ -150,6 +156,15 @@ def create_app() -> FastAPI:
         expose_headers=["X-Trace-Id"],
     )
     app.add_middleware(ApiLogMiddleware)
+    # authlib 把 state、nonce 与 PKCE verifier 存放在签名会话中，天然支持多 worker。
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.SSO_STATE_SECRET or _EPHEMERAL_SESSION_SECRET,
+        session_cookie="deepclaw_sso",
+        same_site="lax",
+        https_only=False,
+        max_age=settings.SSO_STATE_TTL_SECONDS,
+    )
 
     @app.get("/health", include_in_schema=False)
     async def health():
@@ -177,6 +192,7 @@ def create_app() -> FastAPI:
     app.include_router(files_router)
     app.include_router(system_logs_router)
     app.include_router(system_analytics_router)
+    app.include_router(sso_router)
 
     register_charts_static(app)
     return app

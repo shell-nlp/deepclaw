@@ -28,5 +28,7 @@ p, admin, /agent/tools/mcp, manage
 p, admin, /api/system/usage/overview, read
 p, admin, /api/system/usage/accounts, read
 p, admin, /api/system/logs, read
+p, admin, /api/auth/sso/config, read
+p, admin, /api/auth/sso/config, write
 
 g, admin, user

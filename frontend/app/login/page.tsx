@@ -1,6 +1,6 @@
 'use client'
 
-import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 
 import styles from './login.module.css'
 import {
@@ -38,10 +38,14 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [rememberPassword, setRememberPassword] = useState(false)
   const [notice, setNotice] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState(() => {
+    if (typeof window === 'undefined') return ''
+    return new URLSearchParams(window.location.search).get('sso_error') || ''
+  })
   const [loading, setLoading] = useState(false)
   const [checkingSession, setCheckingSession] = useState(true)
   const [runtimeConfig, setRuntimeConfig] = useState<AuthRuntimeConfig | null>(null)
+  const fromSsoRef = useRef(false)
 
   const allowGuest = runtimeConfig?.allowGuest !== false
   const allowRegistration = runtimeConfig?.allowRegistration !== false
@@ -71,6 +75,19 @@ export default function LoginPage() {
   }, [])
 
   useEffect(() => {
+    // SSO 回调把令牌放在 fragment，避免进入服务端访问日志与 Referer。
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+    const ssoToken = hashParams.get('sso_token')
+    if (ssoToken) {
+      fromSsoRef.current = true
+      storeAuthToken(ssoToken)
+      window.history.replaceState(
+        null,
+        '',
+        window.location.pathname + window.location.search
+      )
+    }
+
     const rememberedLogin = getRememberedLogin()
     if (rememberedLogin) {
       setUsername(rememberedLogin.username)
@@ -78,7 +95,7 @@ export default function LoginPage() {
       setRememberPassword(true)
     }
 
-    const storedToken = getStoredAuthToken()
+    const storedToken = ssoToken || getStoredAuthToken()
     if (!storedToken) {
       setCheckingSession(false)
       return
@@ -88,6 +105,9 @@ export default function LoginPage() {
     void fetchCurrentActor(storedToken)
       .then((nextActor) => {
         setActor(nextActor)
+        if (fromSsoRef.current) {
+          window.location.assign(redirectTarget)
+        }
       })
       .catch(() => {
         clearStoredAuthToken()
@@ -98,7 +118,12 @@ export default function LoginPage() {
       .finally(() => {
         setCheckingSession(false)
       })
-  }, [])
+  }, [redirectTarget])
+
+  const startSso = (code: string) => {
+    const next = encodeURIComponent(redirectTarget)
+    window.location.assign(`/api/auth/sso/${encodeURIComponent(code)}/start?next=${next}`)
+  }
 
   const returnToApp = () => {
     if (typeof window === 'undefined') return
@@ -240,6 +265,25 @@ export default function LoginPage() {
 
           {!checkingSession && actor.isGuest ? (
             <>
+              {runtimeConfig?.ssoEnabled && runtimeConfig.ssoProviders.length > 0 ? (
+                <div className={styles.ssoSection}>
+                  <p className={styles.ssoTitle}>企业账号登录</p>
+                  <div className={styles.ssoList}>
+                    {runtimeConfig.ssoProviders.map((provider) => (
+                      <button
+                        key={provider.code}
+                        type="button"
+                        className={styles.ssoButton}
+                        onClick={() => startSso(provider.code)}
+                      >
+                        {provider.displayName}
+                      </button>
+                    ))}
+                  </div>
+                  <p className={styles.dividerText}>或使用本地账号</p>
+                </div>
+              ) : null}
+
               {allowRegistration ? (
                 <div className={styles.modeTabs} role="tablist" aria-label="账号操作">
                   <button

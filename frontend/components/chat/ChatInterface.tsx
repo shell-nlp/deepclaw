@@ -22,6 +22,7 @@ import { DeviceManagementView } from './management/DeviceManagementView'
 import { ModelManagementView } from './management/ModelManagementView'
 import { UsageOverviewView } from './management/UsageOverviewView'
 import { SystemLogView } from './management/SystemLogView'
+import { SsoSettingsView } from './management/SsoSettingsView'
 import { useOnlinePresence } from './hooks/useOnlinePresence'
 import { useBrowserErrorLog } from './hooks/useBrowserErrorLog'
 
@@ -203,6 +204,7 @@ export default function ChatInterface() {
     (viewMode === 'models' && !actorCapabilities.canViewModels) ||
     (viewMode === 'usage-overview' && !actorCapabilities.canViewUsageOverview) ||
     (viewMode === 'system-logs' && !actorCapabilities.canViewLogs) ||
+    (viewMode === 'sso-settings' && !actorCapabilities.canManageSso) ||
     (viewMode === 'knowledge' && knowledgePage === 'users' && !actorCapabilities.canManageUsers) ||
     (viewMode === 'knowledge' && knowledgePage === 'roles' && !actorCapabilities.canViewRoles)
 
@@ -261,6 +263,7 @@ export default function ChatInterface() {
           canManageMcp={actorCapabilities.canManageMcp}
           canViewUsageOverview={actorCapabilities.canViewUsageOverview}
           canViewLogs={actorCapabilities.canViewLogs}
+          canManageSso={actorCapabilities.canManageSso}
           accountMenuOpen={accountMenuOpen}
           onAccountMenuOpenChange={setAccountMenuOpen}
           onLogout={handleLogout}
@@ -412,6 +415,13 @@ export default function ChatInterface() {
           ) : viewMode === 'system-logs' ? (
             <div className={styles.managementViewport}>
               <SystemLogView request_json={requestJson} />
+            </div>
+          ) : viewMode === 'sso-settings' ? (
+            <div className={styles.managementViewport}>
+              <SsoSettingsView
+                request_json={requestJson}
+                can_manage={actorCapabilities.canManageSso}
+              />
             </div>
           ) : knowledgePage === 'files' ? (
             <div className={styles.managementViewport}>

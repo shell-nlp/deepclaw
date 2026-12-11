@@ -56,6 +56,7 @@ export interface ActorCapabilities {
   canViewUsageOverview: boolean
   canViewAccountUsage: boolean
   canViewLogs: boolean
+  canManageSso: boolean
   requiresLoginMessage: string
 }
 
@@ -141,6 +142,7 @@ export function getActorCapabilities(actor: ActorState): ActorCapabilities {
     canViewUsageOverview: allowed('/api/system/usage/overview', 'read'),
     canViewAccountUsage: allowed('/api/system/usage/accounts', 'read'),
     canViewLogs: allowed('/api/system/logs', 'read'),
+    canManageSso: allowed('/api/auth/sso/config', 'write'),
     requiresLoginMessage: '登录后可使用此功能。',
   }
 }
@@ -167,33 +169,54 @@ export function isUnauthorizedError(error: unknown): boolean {
   return false
 }
 
+export interface SsoProviderOption {
+  code: string
+  displayName: string
+}
+
 export interface AuthRuntimeConfig {
   allowGuest: boolean
   allowRegistration: boolean
+  ssoEnabled: boolean
+  ssoProviders: SsoProviderOption[]
 }
 
 let authRuntimeConfigPromise: Promise<AuthRuntimeConfig> | null = null
 
 /**
- * 获取后端公开的认证策略开关，拉取失败时按允许游客处理，避免锁死页面。
+ * 获取后端公开的认证策略开关与 SSO 登录方式，拉取失败时按允许游客处理，避免锁死页面。
  *
  * Args:
  *   无。
  *
  * Returns:
- *   Promise<AuthRuntimeConfig>: 游客与注册开关。
+ *   Promise<AuthRuntimeConfig>: 游客、注册开关与 SSO 提供方。
  */
 export function fetchAuthRuntimeConfig(): Promise<AuthRuntimeConfig> {
   if (!authRuntimeConfigPromise) {
     authRuntimeConfigPromise = fetchJson<{
       allow_guest?: boolean
       allow_registration?: boolean
+      sso_enabled?: boolean
+      sso_providers?: Array<{ code?: string; display_name?: string }>
     }>(getApiUrl(AUTH_CONFIG_API_PATH))
       .then((payload) => ({
         allowGuest: payload.allow_guest !== false,
         allowRegistration: payload.allow_registration !== false,
+        ssoEnabled: payload.sso_enabled === true,
+        ssoProviders: (payload.sso_providers || [])
+          .filter((item) => Boolean(item?.code && item?.display_name))
+          .map((item) => ({
+            code: String(item.code),
+            displayName: String(item.display_name),
+          })),
       }))
-      .catch(() => ({ allowGuest: true, allowRegistration: true }))
+      .catch(() => ({
+        allowGuest: true,
+        allowRegistration: true,
+        ssoEnabled: false,
+        ssoProviders: [],
+      }))
   }
   return authRuntimeConfigPromise
 }

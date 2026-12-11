@@ -49,6 +49,7 @@ interface AppSidebarProps {
   canManageMcp?: boolean
   canViewUsageOverview?: boolean
   canViewLogs?: boolean
+  canManageSso?: boolean
   accountMenuOpen: boolean
   onAccountMenuOpenChange: (open: boolean) => void
   onLogout: () => void
@@ -110,6 +111,7 @@ export function AppSidebar({
   canManageMcp = actor.role === 'admin',
   canViewUsageOverview = actor.role === 'admin',
   canViewLogs = actor.role === 'admin',
+  canManageSso = actor.role === 'admin',
   accountMenuOpen,
   onAccountMenuOpenChange,
   onLogout,
@@ -119,9 +121,10 @@ const systemActive =
   (viewMode === 'knowledge' &&
     (knowledgePage === 'users' || knowledgePage === 'roles')) ||
   viewMode === 'usage-overview' ||
-  viewMode === 'system-logs'
+  viewMode === 'system-logs' ||
+  viewMode === 'sso-settings'
 const hasSystemNavItems =
-  canManageUsers || canManageRoles || canViewUsageOverview || canViewLogs
+  canManageUsers || canManageRoles || canViewUsageOverview || canViewLogs || canManageSso
 
   return (
     <aside
@@ -411,6 +414,19 @@ const hasSystemNavItems =
                   >
                     <span className={styles.channelSubnavLabel}>日志管理</span>
                     <span className={styles.channelSubnavMeta}>检索系统运行日志</span>
+                  </button>
+                ) : null}
+                {canManageSso ? (
+                  <button
+                    className={`${styles.channelSubnavItem} ${
+                      viewMode === 'sso-settings'
+                        ? styles.channelSubnavItemActive
+                        : ''
+                    }`}
+                    onClick={() => onNavigate('sso-settings')}
+                  >
+                    <span className={styles.channelSubnavLabel}>单点登录</span>
+                    <span className={styles.channelSubnavMeta}>OIDC 配置</span>
                   </button>
                 ) : null}
                 {canManageUsers ? (

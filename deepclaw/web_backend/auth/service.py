@@ -1,4 +1,6 @@
 import math
+import re
+import secrets
 
 from deepclaw.web_backend.auth.models import utc_now
 from deepclaw.web_backend.auth.security import (
@@ -11,6 +13,8 @@ from deepclaw.web_backend.common.errors import BusinessRuleError
 
 # 用户名归一化规则：去空格并统一小写，避免大小写导致重复账号。
 USERNAME_MAX_LENGTH = 64
+# SSO 自动建号时，把 IdP 返回的任意用户名收敛到允许字符集。
+UNSAFE_USERNAME_CHARS = re.compile(r"[^a-z0-9._-]+")
 
 
 def normalize_username(username: str) -> str:
@@ -170,6 +174,106 @@ class AuthService:
             token: 原始访问令牌。
         """
         return await self.store.get_actor_by_token(token)
+
+    async def login_with_identity(
+        self,
+        *,
+        provider: str,
+        external_id: str,
+        email: str | None,
+        display_name: str | None,
+        username_hint: str | None,
+        role: str | None,
+        auto_create: bool,
+    ):
+        """按外部身份登录，首次登录时按需建号。
+
+        Args:
+            provider: 身份提供方编码。
+            external_id: IdP 侧稳定用户标识。
+            email: IdP 返回的邮箱。
+            display_name: IdP 返回的显示名。
+            username_hint: 用作本地用户名的提示值。
+            role: 由角色映射得到的角色，可能为空。
+            auto_create: 未绑定账号时是否自动创建。
+
+        Returns:
+            IssuedAccessToken: 已签发的访问令牌。
+
+        Raises:
+            BusinessRuleError: 账号不存在、被禁用或未开通时抛出。
+        """
+        identity = await self.store.get_identity(provider, external_id)
+        if identity is not None:
+            user = await self.store.get_user_by_user_id(identity.user_id)
+            if user is None:
+                raise BusinessRuleError("关联账号不存在，请联系管理员。")
+            if not user.is_active:
+                raise BusinessRuleError("当前账号已被禁用，请联系管理员。")
+            await self.store.bind_identity(
+                provider=provider,
+                external_id=external_id,
+                user_id=user.user_id,
+                email=email,
+            )
+            return await self.store.issue_access_token(
+                user=user,
+                raw_token=generate_access_token(),
+                expire_days=self.token_expire_days,
+            )
+
+        if not auto_create:
+            raise BusinessRuleError("当前账号尚未开通，请联系管理员。")
+
+        final_role = "user"
+        if role:
+            try:
+                final_role = await self._validate_role(role)
+            except BusinessRuleError:
+                final_role = "user"
+
+        username = await self._allocate_username(
+            username_hint
+            or (email.split("@", 1)[0] if email and "@" in email else "")
+            or f"{provider}-{external_id}"
+        )
+        user = await self.store.create_user(
+            username=username,
+            # SSO 账号不使用密码登录，写入不可复用的随机值。
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            role=final_role,
+            email=normalize_optional_email(email),
+            display_name=(display_name or "").strip()[:64] or None,
+        )
+        await self.store.bind_identity(
+            provider=provider,
+            external_id=external_id,
+            user_id=user.user_id,
+            email=email,
+        )
+        return await self.store.issue_access_token(
+            user=user,
+            raw_token=generate_access_token(),
+            expire_days=self.token_expire_days,
+        )
+
+    async def _allocate_username(self, value: str) -> str:
+        """把 IdP 用户名收敛为合法且唯一的本地用户名。
+
+        Args:
+            value: 候选值。
+
+        Returns:
+            str: 未被占用的用户名。
+        """
+        base = UNSAFE_USERNAME_CHARS.sub("-", value.strip().lower()).strip("-._")[:48]
+        base = base or "sso-user"
+        candidate = base
+        for index in range(2, 50):
+            if await self.store.get_user_by_username(candidate) is None:
+                return candidate
+            candidate = f"{base}-{index}"
+        return f"{base}-{secrets.token_hex(3)}"
 
     async def issue_user_access_token(self, *, user_id: str):
         """为仓库内的受信任调用方签发短生命周期用户令牌。

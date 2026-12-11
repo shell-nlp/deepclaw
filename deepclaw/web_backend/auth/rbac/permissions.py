@@ -29,6 +29,16 @@ PERMISSION_DEFINITIONS = (
         rules=[RbacPermissionRuleResponse(path="/api/system/logs", action="read")],
     ),
     RbacPermissionDefinitionResponse(
+        code="sso.manage",
+        group="系统管理",
+        name="配置单点登录",
+        description="新增、修改和测试 OIDC 单点登录提供方。",
+        rules=[
+            RbacPermissionRuleResponse(path="/api/auth/sso/config", action="read"),
+            RbacPermissionRuleResponse(path="/api/auth/sso/config", action="write"),
+        ],
+    ),
+    RbacPermissionDefinitionResponse(
         code="chat.view",
         group="聊天",
         name="查看聊天",

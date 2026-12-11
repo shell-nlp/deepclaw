@@ -11,6 +11,7 @@ from deepclaw.web_backend.common.errors import BusinessRuleError
 from deepclaw.constant import HOME_PATH
 from deepclaw.web_backend.auth.models import (
     AccessTokenRecord,
+    AuthIdentity,
     AuthUser,
     AuthenticatedActor,
     IssuedAccessToken,
@@ -420,6 +421,74 @@ class AuthStore:
                 select(AuthUser).where(AuthUser.user_id == user_id)
             )
             return result.first()
+
+    async def get_identity(self, provider: str, external_id: str) -> AuthIdentity | None:
+        """读取外部身份绑定。
+
+        Args:
+            provider: 提供方编码。
+            external_id: IdP 侧用户标识。
+
+        Returns:
+            AuthIdentity | None: 已绑定的身份，未绑定返回 None。
+        """
+        await self._ensure_init()
+        async with self.async_session() as session:
+            return await session.get(AuthIdentity, (provider, external_id))
+
+    async def bind_identity(
+        self,
+        *,
+        provider: str,
+        external_id: str,
+        user_id: str,
+        email: str | None,
+    ) -> AuthIdentity:
+        """绑定或更新外部身份到本地账号。
+
+        Args:
+            provider: 提供方编码。
+            external_id: IdP 侧用户标识。
+            user_id: 本地账号 ID。
+            email: 本次登录拿到的邮箱。
+
+        Returns:
+            AuthIdentity: 绑定后的身份记录。
+        """
+        await self._ensure_init()
+        async with self.async_session() as session:
+            now = utc_now()
+            identity = await session.get(AuthIdentity, (provider, external_id))
+            if identity is None:
+                identity = AuthIdentity(
+                    provider=provider,
+                    external_id=external_id,
+                    user_id=user_id,
+                    email=email,
+                    created_at=now,
+                    updated_at=now,
+                )
+            else:
+                identity.user_id = user_id
+                identity.email = email
+                identity.updated_at = now
+            session.add(identity)
+            await session.commit()
+            await session.refresh(identity)
+            return identity
+
+    async def list_identities_by_user(self, user_id: str) -> list[AuthIdentity]:
+        """列出账号已绑定的外部身份。
+
+        Args:
+            user_id: 本地账号 ID。
+        """
+        await self._ensure_init()
+        async with self.async_session() as session:
+            result = await session.exec(
+                select(AuthIdentity).where(AuthIdentity.user_id == user_id)
+            )
+            return list(result.all())
 
     async def has_admin_user(self) -> bool:
         await self._ensure_init()
