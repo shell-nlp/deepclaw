@@ -41,7 +41,7 @@ def test_register_charts_static_mounts_configured_prefix(
     app_module.register_charts_static(app)
 
     with TestClient(app) as client:
-        response = client.get(f"/deepclaw/charts/{file_name}")
+        response = client.get(f"/deepclaw/api/charts/{file_name}")
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/png"

@@ -11,7 +11,7 @@ from deepclaw.middleware.chart.charts import bar, funnel
 from deepclaw.middleware.chart.middleware import CHART_SYSTEM_PROMPT, CHART_TOOL_DESCRIPTION
 
 
-def test_save_chart_to_workspace_returns_absolute_url(tmp_path, monkeypatch):
+def test_save_chart_to_workspace_keeps_path_only(tmp_path, monkeypatch):
     object_storage = LocalObjectStorage(tmp_path)
     monkeypatch.setattr(
         chart_storage,
@@ -23,7 +23,8 @@ def test_save_chart_to_workspace_returns_absolute_url(tmp_path, monkeypatch):
     figure = plt.figure()
     chart_url = utils.save_chart_to_workspace(figure)
 
-    assert chart_url.startswith("https://charts.example.com/charts/")
+    assert chart_url.startswith("/api/charts/")
+    assert "charts.example.com" not in chart_url
     file_name = chart_url.rsplit("/", maxsplit=1)[-1]
     assert object_storage.exists(
         "chart-assets",
@@ -42,7 +43,7 @@ def test_save_chart_to_workspace_returns_relative_url_without_public_url(tmp_pat
 
     chart_url = utils.save_chart_to_workspace(plt.figure())
 
-    assert chart_url.startswith("/charts/")
+    assert chart_url.startswith("/api/charts/")
 
 
 def test_chart_prompts_require_original_values_without_model_scaling():

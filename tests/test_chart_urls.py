@@ -30,6 +30,26 @@ def test_chart_public_url_ignores_local_host(monkeypatch) -> None:
     assert chart_utils._resolve_chart_public_url() == ""
 
 
+def _collect_route_paths(routes) -> set[str]:
+    """递归收集应用及被包含路由的路径。
+
+    Args:
+        routes: FastAPI/Starlette 路由列表。
+
+    Returns:
+        所有已注册路由的路径集合。
+    """
+    paths: set[str] = set()
+    for route in routes:
+        path = getattr(route, "path", None)
+        if path:
+            paths.add(path)
+        included_router = getattr(route, "original_router", None)
+        if included_router is not None:
+            paths |= _collect_route_paths(included_router.routes)
+    return paths
+
+
 def test_chart_routes_only_use_api_prefix() -> None:
     """验证图表只挂在 /api/charts，只转发 /api 的反代也能取图。
 
@@ -38,7 +58,7 @@ def test_chart_routes_only_use_api_prefix() -> None:
     """
     from deepclaw.web_backend.app import create_app
 
-    paths = {getattr(route, "path", "") for route in create_app().routes}
+    paths = _collect_route_paths(create_app().routes)
 
     assert "/api/charts/{file_name}" in paths
     assert "/charts/{file_name}" not in paths

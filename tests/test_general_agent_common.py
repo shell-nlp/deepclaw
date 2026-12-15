@@ -43,16 +43,17 @@ def test_general_agent_exposes_common_tools() -> None:
     assert {"get_weather", "ask_user", "retrieve_context"} == common_tool_names
 
 
-def test_general_agent_build_agent_accepts_extra_tools() -> None:
-    """验证额外工具通过 build_agent 的 tools 参数独立组合。
+def test_general_agent_build_agent_uses_class_level_tools() -> None:
+    """验证 build_agent 只接收运行期存储，工具由类方法统一提供。
 
     Args:
         无。
     """
     signature = __import__("inspect").signature(GeneralAgent.build_agent)
 
-    assert "tools" in signature.parameters
-    assert signature.parameters["tools"].default is None
+    assert set(signature.parameters) == {"checkpointer", "store"}
+    assert signature.parameters["checkpointer"].default is None
+    assert signature.parameters["store"].default is None
     assert not hasattr(GeneralAgent, "get_agent_tools")
 
 

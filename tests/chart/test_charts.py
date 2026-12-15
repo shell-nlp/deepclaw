@@ -23,7 +23,7 @@ class TestChartBasic:
             "data": [{"category": "A", "value": 10}, {"category": "B", "value": 20}],
             "title": "Test Bar",
         })
-        assert url.startswith("/charts/")
+        assert url.startswith("/api/charts/")
         assert url.endswith(".png")
         chart_data = chart_storage.get_chart_object_storage().get_bytes(
             chart_storage.CHART_BUCKET_NAME,

@@ -64,6 +64,7 @@ def test_guest_denied_when_guest_access_disabled(monkeypatch):
 def test_auth_config_reports_current_switches(monkeypatch):
     monkeypatch.setattr(settings, "ALLOW_GUEST_ACCESS", False)
     monkeypatch.setattr(settings, "AUTH_ALLOW_REGISTRATION", False)
+    monkeypatch.setattr(settings, "SSO_ENABLED", False)
     client = _build_client(_build_service())
 
     response = client.get("/api/auth/config")
@@ -72,6 +73,8 @@ def test_auth_config_reports_current_switches(monkeypatch):
     assert response.json() == {
         "allow_guest": False,
         "allow_registration": False,
+        "sso_enabled": False,
+        "sso_providers": [],
     }
 
 
