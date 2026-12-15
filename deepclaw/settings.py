@@ -103,7 +103,7 @@ class Settings(BaseSettings):
 
     # opensandbox 配置
     OPEN_SANDBOX_CODE_INTERPRETER_IMAGE: str = (
-        "sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.0.2"
+        "sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.1.0"
     )
 
     # RBAC 授权模型与策略文件；都留空时使用包内默认策略，配置时两者必须同时提供

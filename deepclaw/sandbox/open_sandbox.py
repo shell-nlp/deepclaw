@@ -98,7 +98,11 @@ class OpenSandbox(BaseSandbox):
         self.timeout = timeout
         self.volumes = volumes
         # 1. 配置连接信息
-        self.config = ConnectionConfigSync(domain=DOMAIN)
+        # 首次创建需要把 execd 归档复制进容器，30 秒默认请求超时容易误判失败。
+        self.config = ConnectionConfigSync(
+            domain=DOMAIN,
+            request_timeout=timedelta(seconds=300),
+        )
 
     def get_user_workspace_path(self, user_id: str) -> str:
         """为用户提前创建工作空间"""
@@ -121,6 +125,7 @@ class OpenSandbox(BaseSandbox):
             entrypoint=["/opt/code-interpreter/code-interpreter.sh"],
             env=self.env,
             timeout=timedelta(seconds=self.timeout),
+            ready_timeout=timedelta(seconds=120),
             connection_config=self.config,
             volumes=[
                 # 私有 skills 目录
@@ -146,6 +151,7 @@ class OpenSandbox(BaseSandbox):
             entrypoint=["/opt/code-interpreter/code-interpreter.sh"],
             env=self.env,
             timeout=timedelta(seconds=self.timeout),
+            ready_timeout=timedelta(seconds=120),
             connection_config=self.config,
             volumes=[
                 # 私有 skills 目录
@@ -295,7 +301,7 @@ class OpenSandbox(BaseSandbox):
 
 
 if __name__ == "__main__":
-    # docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.1.0 && docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/execd:v1.0.18 && docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/egress:v1.0.13
+    # docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.1.0 && docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/execd:release-1.3.1 && docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/egress:release-1.3.1
     # opensandbox-server --config .sandbox.toml
     volumes = [
         Volume(

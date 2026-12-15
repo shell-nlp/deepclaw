@@ -519,12 +519,12 @@ bash deploy/deploy.sh pro save all 1.0.0
 
 ```bash
 # 拉取所需镜像
-docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.0.2
-docker pull opensandbox/execd:v1.0.16
-docker pull opensandbox/egress:v1.0.12
+docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.1.0
+docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/execd:release-1.3.1
+docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/egress:release-1.3.1
 
 # 启动 OpenSandbox Server（需先配置 .sandbox.toml）
-opensandbox-server --config .sandbox.toml
+uvx opensandbox-server@1.3.1 --config .sandbox.toml
 ```
 
 ### 7. 前端开发
@@ -854,7 +854,7 @@ BACKEND_TYPE=local_shell
 |------|------|
 | `HOST` / `PORT` | 监听地址与端口，默认 `0.0.0.0:7869` |
 | `BACKEND_TYPE` | 执行后端：`local_shell`（默认）/ `store` / `sandbox` |
-| `OPEN_SANDBOX_CODE_INTERPRETER_IMAGE` | Sandbox 代码解释器镜像地址（默认：`sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.0.2`） |
+| `OPEN_SANDBOX_CODE_INTERPRETER_IMAGE` | Sandbox 代码解释器镜像地址（默认：`sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.1.0`） |
 | `TAVILY_API_KEY` | 启用联网搜索工具 |
 | `USE_TOOL_SEARCH` | 启用延迟工具搜索 |
 | `USE_COPILOTKIT` | 启用 CopilotKit 中间件 |
@@ -932,7 +932,7 @@ port = 8089
 
 [runtime]
 type = "docker"
-execd_image = "docker.1ms.run/opensandbox/execd:v1.0.16"
+execd_image = "sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/execd:release-1.3.1"
 
 [storage]
 allowed_host_paths = ["/path/to/deepclaw"]

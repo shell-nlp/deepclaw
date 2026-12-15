@@ -535,12 +535,12 @@ With `BACKEND_TYPE=sandbox` you also need OpenSandbox Server and the images:
 
 ```bash
 # Pull required images
-docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.0.2
-docker pull opensandbox/execd:v1.0.16
-docker pull opensandbox/egress:v1.0.12
+docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.1.0
+docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/execd:release-1.3.1
+docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/egress:release-1.3.1
 
 # Start OpenSandbox Server (configure .sandbox.toml first)
-opensandbox-server --config .sandbox.toml
+uvx opensandbox-server@1.3.1 --config .sandbox.toml
 ```
 
 ### 7. Frontend development
@@ -873,7 +873,7 @@ After signing in as an administrator, open Model management from the sidebar to 
 |----------|-------------|
 | `HOST` / `PORT` | Listen address and port, defaults to `0.0.0.0:7869` |
 | `BACKEND_TYPE` | Execution backend: `local_shell` (default) / `store` / `sandbox` |
-| `OPEN_SANDBOX_CODE_INTERPRETER_IMAGE` | Sandbox code interpreter image (default `sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.0.2`) |
+| `OPEN_SANDBOX_CODE_INTERPRETER_IMAGE` | Sandbox code interpreter image (default `sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.1.0`) |
 | `TAVILY_API_KEY` | Enables the web search tool |
 | `USE_TOOL_SEARCH` | Enables deferred tool search |
 | `USE_COPILOTKIT` | Enables the CopilotKit middleware |
@@ -945,7 +945,7 @@ port = 8089
 
 [runtime]
 type = "docker"
-execd_image = "docker.1ms.run/opensandbox/execd:v1.0.16"
+execd_image = "sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/execd:release-1.3.1"
 
 [storage]
 allowed_host_paths = ["/path/to/deepclaw"]
