@@ -25,7 +25,7 @@ def _build_service(**overrides) -> AuthService:
     service = AuthService(
         store=AuthStore("sqlite:///:memory:"),
         admin_username="admin",
-        admin_password="admin-pass-123",
+        admin_password="S3cure!Tst2026",
         token_expire_days=30,
         **overrides,
     )
@@ -95,7 +95,7 @@ def test_login_locks_account_after_repeated_failures():
         with pytest.raises(BusinessRuleError, match="锁定 15 分钟"):
             await service.login(username="admin", password="wrong-pass")
         with pytest.raises(BusinessRuleError, match="临时锁定"):
-            await service.login(username="admin", password="admin-pass-123")
+            await service.login(username="admin", password="S3cure!Tst2026")
         user = await service.store.get_user_by_username("admin")
         assert user is not None
         assert user.locked_until is not None
@@ -109,7 +109,7 @@ def test_successful_login_resets_failure_counter():
     async def check():
         with pytest.raises(BusinessRuleError, match="用户名或密码错误"):
             await service.login(username="admin", password="wrong-pass")
-        issued = await service.login(username="admin", password="admin-pass-123")
+        issued = await service.login(username="admin", password="S3cure!Tst2026")
         user = await service.store.get_user_by_username("admin")
         assert issued.user.user_id == user.user_id
         assert user.failed_login_attempts == 0

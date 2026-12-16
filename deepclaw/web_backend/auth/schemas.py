@@ -1,4 +1,9 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from deepclaw.web_backend.auth.password_policy import (
+    PASSWORD_MAX_LENGTH,
+    validate_password_strength,
+)
 
 
 class RegisterRequest(BaseModel):
@@ -11,8 +16,21 @@ class RegisterRequest(BaseModel):
     """
 
     username: str = Field(min_length=1, max_length=64)
-    password: str = Field(min_length=8)
+    password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
     email: str | None = None
+
+    @model_validator(mode="after")
+    def validate_password(self) -> "RegisterRequest":
+        """校验注册口令强度。
+
+        Args:
+            无。
+
+        Returns:
+            RegisterRequest: 当前已校验对象。
+        """
+        validate_password_strength(self.password, username=self.username)
+        return self
 
 
 class LoginRequest(BaseModel):
@@ -24,7 +42,7 @@ class LoginRequest(BaseModel):
     """
 
     username: str = Field(min_length=1, max_length=64)
-    password: str = Field(min_length=8)
+    password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
 
 
 class AdminCreateUserRequest(BaseModel):
@@ -39,10 +57,23 @@ class AdminCreateUserRequest(BaseModel):
     """
 
     username: str = Field(min_length=1, max_length=64)
-    password: str = Field(min_length=8)
+    password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
     role: str = Field(default="user", min_length=1, max_length=128)
     display_name: str | None = Field(default=None, max_length=64)
     email: str | None = None
+
+    @model_validator(mode="after")
+    def validate_password(self) -> "AdminCreateUserRequest":
+        """校验管理员创建账号时的初始口令。
+
+        Args:
+            无。
+
+        Returns:
+            AdminCreateUserRequest: 当前已校验对象。
+        """
+        validate_password_strength(self.password, username=self.username)
+        return self
 
 
 class AdminListUsersRequest(BaseModel):
@@ -114,4 +145,17 @@ class AdminResetUserPasswordRequest(BaseModel):
     """
 
     user_id: str
-    password: str = Field(min_length=8)
+    password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
+
+    @model_validator(mode="after")
+    def validate_password(self) -> "AdminResetUserPasswordRequest":
+        """校验管理员重置后的新口令。
+
+        Args:
+            无。
+
+        Returns:
+            AdminResetUserPasswordRequest: 当前已校验对象。
+        """
+        validate_password_strength(self.password)
+        return self

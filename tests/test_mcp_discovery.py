@@ -103,11 +103,11 @@ def test_list_mcp_tools_without_invoking_them(monkeypatch, free_tcp_port):
 
 
 @pytest.mark.parametrize("address", ["10.87.18.144", "192.168.143.117", "127.0.0.1", "::1"])
-def test_discovery_accepts_private_addresses(monkeypatch, address):
-    """验证内网、回环及 IPv6 地址无需服务端白名单。
+def test_discovery_accepts_internal_and_loopback_addresses(monkeypatch, address):
+    """验证合法的内网与回环 MCP 地址无需额外白名单。
 
     Args:
-        monkeypatch: 替换 DNS 解析以避免依赖外部网络。
+        monkeypatch: 替换 DNS 解析。
         address: 本次解析返回的目标地址。
     """
     def resolve(*args, **kwargs):
@@ -121,6 +121,20 @@ def test_discovery_accepts_private_addresses(monkeypatch, address):
 
     monkeypatch.setattr(socket, "getaddrinfo", resolve)
     assert asyncio.run(_discovery_address(httpx.URL("http://internal.example:8000/mcp"))) == address
+
+
+@pytest.mark.parametrize("address", ["169.254.169.254", "::ffff:169.254.169.254", "100.100.100.200"])
+def test_discovery_rejects_metadata_addresses(monkeypatch, address):
+    """验证云元数据地址在建立连接前被拒绝。
+
+    Args:
+        monkeypatch: 替换 DNS 解析。
+        address: 本次解析返回的目标地址。
+    """
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: [(socket.AF_INET6 if ":" in address else socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 80))])
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(_discovery_address(httpx.URL("http://metadata.example/latest/meta-data/")))
+    assert error.value.status_code == 422
 
 
 def test_unconfigured_stdio_still_requires_server_config(monkeypatch):

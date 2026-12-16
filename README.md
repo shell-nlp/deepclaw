@@ -246,7 +246,7 @@ deepclaw/
 │                                                                   │
 │   /api/auth/*       认证：登录、退出、用户与角色管理（注册默认关闭）    │
 │   /api/auth/config  游客与注册开关（公开）                          │
-│   /health           存活探针（网关与负载均衡使用）                   │
+│   /health           容器内部存活探针；网关公开 /healthz               │
 │   /api/agui/*       AG-UI：Run、Thread、SSE 事件流与重放            │
 │   /api/agent/*      技能管理                                       │
 │   /api/rag/*        知识库与文档管理                                │
@@ -473,7 +473,9 @@ uv run python -m deepclaw.main
 首次启动时，如果配置了 `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` 且系统中还没有管理员，
 会自动创建这个管理员账号。未登录访问默认降级为游客身份，技能管理与知识库管理对游客开放；
 把 `ALLOW_GUEST_ACCESS` 设为 `false` 后（公网部署建议），匿名请求一律返回 `401`，前端跳转 `/login`。
-公开注册默认关闭（`AUTH_ALLOW_REGISTRATION=false`），账号由管理员在「用户管理」中创建。
+公开注册默认关闭（`AUTH_ALLOW_REGISTRATION=false`），账号由管理员在「用户管理」中创建。代码中的 `AUTH_ADMIN_PASSWORD` 默认为空；部署配置必须设置强口令。创建账号、注册和重置密码统一要求至少 12 位、至少三类字符，并拒绝常见弱口令、连续字符、字符重复度过高和包含账号名的口令。
+
+网关默认带 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy` 和 `Content-Security-Policy-Report-Only`，隐藏 OpenResty/Next.js 具体版本。CSP 先观察报告，确认聊天 SSE、文件预览、WebSocket 和 RustFS 无违规后再改为强制策略。录音功能使用 `microphone=(self)`。
 
 ### 5. 使用标准 Compose 部署
 
@@ -595,13 +597,13 @@ SSO 使用 OIDC 授权码 + PKCE，state、nonce 与 id_token 验签由 authlib 
 
 | 方法 | 路径 | 用途 |
 |------|------|------|
-| `GET` | `/api/runtime-config` | 返回前端使用的 AG-UI Runs 与 Agents 路径 |
+| `GET` | `/api/runtime-config` | 返回前端使用的 AG-UI Runs 与 Agents 路径；遵循游客访问开关 |
 
 ### AG-UI（统一 Agent/RAG）
 
 | 方法 | 路径 | 协议 | 用途 |
 |------|------|------|------|
-| `GET` | `/api/agui/agents` | REST | 查询可用智能体 |
+| `GET` | `/api/agui/agents` | REST | 查询可用智能体；遵循游客访问开关 |
 | `POST` | `/api/agui/runs` | AG-UI | 创建 Run，顶层 `agentId` 选择智能体 |
 | `GET` | `/api/agui/runs/{run_id}/events` | AG-UI SSE | 续流或重放 Run 事件 |
 | `GET` | `/api/agui/runs/{run_id}` | REST | Run Snapshot |
@@ -866,7 +868,8 @@ BACKEND_TYPE=local_shell
 | `PG_STORE_POOL_MAX_SIZE` | 长期记忆连接池最大连接数，默认 `20` |
 | `PG_AGENT_POOL_TIMEOUT_SECONDS` | LangGraph 连接池获取连接的等待上限，默认 `30` 秒 |
 | `TIKTOKEN_CACHE_DIR` | tokenizer 缓存目录；Docker 镜像内置 `/opt/tiktoken-cache`，离线运行无需下载 |
-| `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | 首次启动时自举的管理员账号 |
+| `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | 首次启动时自举的管理员账号；代码默认密码为空，部署配置应设置强口令 |
+| `CORS_ALLOW_ORIGINS` | 跨域允许来源，逗号分隔；默认 `*`，通配模式关闭浏览器凭据 |
 | `AUTH_TOKEN_EXPIRE_DAYS` | 访问令牌有效期天数，默认 `1` |
 | `AUTH_ALLOW_REGISTRATION` | 是否开放公开注册，默认 `false`，账号由管理员创建 |
 | `ALLOW_GUEST_ACCESS` | 是否允许未登录游客访问，默认 `true`；公网部署建议 `false`，此时匿名请求返回 `401` 并跳转登录页 |

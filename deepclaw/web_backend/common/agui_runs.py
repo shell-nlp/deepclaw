@@ -9,7 +9,7 @@ from typing import Any, Iterable, cast
 from ag_ui.core import RunAgentInput
 from ag_ui.encoder import EventEncoder
 from anyio import CancelScope
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.types import Send
 
@@ -20,7 +20,7 @@ from deepclaw.web_backend.agent.run_manager import (
     run_state_to_snapshot,
 )
 from deepclaw.web_backend.agent.run_store import RunStore, get_or_backfill_thread
-from deepclaw.web_backend.auth.dependencies import CurrentActor
+from deepclaw.web_backend.auth.dependencies import CurrentActor, get_current_actor
 from deepclaw.web_backend.common.agui_schemas import (
     AgUiRunRequest,
     ThreadDeleteResponse,
@@ -98,6 +98,7 @@ runtime_router = APIRouter(tags=["runtime"])
     "/api/runtime-config",
     summary="获取前端运行时配置",
     description="返回前端需要使用的统一 AG-UI Runs 与智能体列表路径。",
+    dependencies=[Depends(get_current_actor)],
 )
 async def runtime_config() -> dict[str, str]:
     """返回前端运行时 AG-UI 路径配置。"""

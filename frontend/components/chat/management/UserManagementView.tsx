@@ -164,7 +164,7 @@ export function UserManagementView({
                     </select>
                   </label>
                   <button type="button" className={styles.managementMinorButton} onClick={() => void onUpdateUserStatus(user.user_id, !user.is_active)}>{user.is_active ? '停用账号' : '启用账号'}</button>
-                  <button type="button" className={styles.managementDangerMinorButton} onClick={() => { const nextPassword = window.prompt('为 ' + user.username + ' 设置新密码（至少 8 位）'); if (nextPassword) void onResetUserPassword(user.user_id, nextPassword) }}>重置密码</button>
+                  <button type="button" className={styles.managementDangerMinorButton} onClick={() => { const nextPassword = window.prompt('为 ' + user.username + ' 设置新密码（至少 12 位，包含三类字符）'); if (nextPassword) void onResetUserPassword(user.user_id, nextPassword) }}>重置密码</button>
                   <button type="button" className={styles.managementDangerMinorButton} disabled={user.user_id === currentUserId} title={user.user_id === currentUserId ? '不能删除当前登录账号' : undefined} onClick={() => { if (window.confirm('确定删除账号 ' + user.username + ' 吗？该操作不可恢复。')) void onDeleteUser(user.user_id) }} aria-label={`删除用户 ${user.username}`}>删除</button>
                 </div>
               </div>
@@ -180,7 +180,7 @@ export function UserManagementView({
             <div className={styles.managementForm}>
               <label className={styles.managementField}>用户名<input className={styles.managementInput} type="text" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="登录时使用的用户名" autoFocus /></label>
               <label className={styles.managementField}>显示名<input className={styles.managementInput} type="text" value={displayName} onChange={(event) => setDisplayName(event.target.value)} maxLength={64} placeholder="可选，留空时显示用户名" /></label>
-              <label className={styles.managementField}>初始密码<input className={styles.managementInput} type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="至少 8 位" /></label>
+              <label className={styles.managementField}>初始密码<input className={styles.managementInput} type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="至少 12 位，包含三类字符" /></label>
               <label className={styles.managementField}>角色<select className={styles.managementInput} value={role} onChange={(event) => setRole(event.target.value)}>{roleOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}{!roleOptions.length && <><option value="user">普通用户</option><option value="admin">管理员</option></>}</select></label>
               <div className={styles.managementToolbar}><button type="button" className={styles.managementMinorButton} onClick={() => setIsCreateOpen(false)}>取消</button><button type="button" className={styles.managementButton} onClick={() => void handleCreateUser()}>创建用户</button></div>
             </div>

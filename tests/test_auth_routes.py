@@ -13,7 +13,7 @@ def build_client() -> TestClient:
     service = AuthService(
         store=AuthStore("sqlite:///:memory:"),
         admin_username="admin",
-        admin_password="admin-pass-123",
+        admin_password="S3cure!Tst2026",
         token_expire_days=30,
     )
     asyncio.run(service.bootstrap_admin_if_needed())
@@ -30,11 +30,11 @@ def test_guest_me_and_register_login_flow():
     guest = client.get("/api/auth/me")
     register = client.post(
         "/api/auth/register",
-        json={"username": "user", "password": "secret-123"},
+        json={"username": "user", "password": "secret-pass-123"},
     )
     login = client.post(
         "/api/auth/login",
-        json={"username": "user", "password": "secret-123"},
+        json={"username": "user", "password": "secret-pass-123"},
     )
 
     assert guest.status_code == 200
@@ -49,14 +49,14 @@ def test_admin_can_create_user():
 
     login = client.post(
         "/api/auth/login",
-        json={"username": "admin", "password": "admin-pass-123"},
+        json={"username": "admin", "password": "S3cure!Tst2026"},
     )
     token = login.json()["token"]
     response = client.post(
         "/api/auth/users/create",
         json={
             "username": "created",
-            "password": "created-pass-123",
+            "password": "S3cure!Tst2026",
             "role": "user",
         },
         headers={"Authorization": f"Bearer {token}"},
@@ -74,7 +74,7 @@ def test_admin_can_set_and_clear_display_name():
         无。
     """
     client = build_client()
-    credentials = {"username": "admin", "password": "admin-pass-123"}
+    credentials = {"username": "admin", "password": "S3cure!Tst2026"}
     login = client.post("/api/auth/login", json=credentials).json()
     headers = {"Authorization": f"Bearer {login['token']}"}
     profile = {"user_id": login["user"]["user_id"]}
@@ -100,14 +100,14 @@ def test_admin_can_manage_user_accounts():
 
     login = client.post(
         "/api/auth/login",
-        json={"username": "admin", "password": "admin-pass-123"},
+        json={"username": "admin", "password": "S3cure!Tst2026"},
     )
     token = login.json()["token"]
     headers = {"Authorization": f"Bearer {token}"}
 
     create = client.post(
         "/api/auth/users/create",
-        json={"username": "managed", "password": "managed-pass-123", "role": "user"},
+        json={"username": "managed", "password": "S3cure!Tst2026", "role": "user"},
         headers=headers,
     )
     user_id = create.json()["user"]["user_id"]
@@ -123,9 +123,14 @@ def test_admin_can_manage_user_accounts():
         json={"user_id": user_id, "is_active": False},
         headers=headers,
     )
+    weak_reset = client.post(
+        "/api/auth/users/reset-password",
+        json={"user_id": user_id, "password": "password2026"},
+        headers=headers,
+    )
     reset = client.post(
         "/api/auth/users/reset-password",
-        json={"user_id": user_id, "password": "reset-pass-123"},
+        json={"user_id": user_id, "password": "S3cure!Tst2026"},
         headers=headers,
     )
 
@@ -135,6 +140,7 @@ def test_admin_can_manage_user_accounts():
     assert role_updated.json()["user"]["role"] == "admin"
     assert status_updated.status_code == 200
     assert status_updated.json()["user"]["is_active"] is False
+    assert weak_reset.status_code == 422
     assert reset.status_code == 200
 
 
@@ -157,7 +163,7 @@ def test_custom_role_token_uses_catalog_permissions(tmp_path, monkeypatch):
     service = AuthService(
         store=auth_store,
         admin_username="admin",
-        admin_password="admin-pass-123",
+        admin_password="S3cure!Tst2026",
         token_expire_days=30,
     )
 
@@ -209,7 +215,7 @@ def test_last_active_admin_cannot_be_demoted_or_disabled():
     service = AuthService(
         store=AuthStore("sqlite:///:memory:"),
         admin_username="admin",
-        admin_password="admin-pass-123",
+        admin_password="S3cure!Tst2026",
         token_expire_days=30,
     )
 

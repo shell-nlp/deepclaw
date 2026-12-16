@@ -36,7 +36,7 @@ export default function LoginPage() {
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [rememberPassword, setRememberPassword] = useState(false)
+  const [rememberAccount, setRememberAccount] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState(() => {
     if (typeof window === 'undefined') return ''
@@ -91,8 +91,7 @@ export default function LoginPage() {
     const rememberedLogin = getRememberedLogin()
     if (rememberedLogin) {
       setUsername(rememberedLogin.username)
-      setPassword(rememberedLogin.password)
-      setRememberPassword(true)
+      setRememberAccount(true)
     }
 
     const storedToken = ssoToken || getStoredAuthToken()
@@ -151,10 +150,9 @@ export default function LoginPage() {
         normalizedPassword,
         email
       )
-      if (rememberPassword) {
+      if (rememberAccount) {
         storeRememberedLogin({
           username: normalizedUsername,
-          password: normalizedPassword,
         })
       } else {
         clearRememberedLogin()
@@ -162,7 +160,7 @@ export default function LoginPage() {
       storeAuthToken(result.token)
       setToken(result.token)
       setActor(normalizeUserToActor(result.user))
-      if (!rememberPassword) {
+      if (!rememberAccount) {
         setPassword('')
       }
       setNotice(mode === 'login' ? '登录成功，正在返回系统。' : '注册成功，正在返回系统。')
@@ -326,7 +324,7 @@ export default function LoginPage() {
                     type="password"
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
-                    placeholder="至少 8 位"
+                    placeholder="至少 12 位，包含三类字符"
                     autoComplete={
                       mode === 'login' ? 'current-password' : 'new-password'
                     }
@@ -349,10 +347,10 @@ export default function LoginPage() {
                 <label className={styles.rememberRow}>
                   <input
                     type="checkbox"
-                    checked={rememberPassword}
-                    onChange={(event) => setRememberPassword(event.target.checked)}
+                    checked={rememberAccount}
+                    onChange={(event) => setRememberAccount(event.target.checked)}
                   />
-                  <span>记住用户名和密码</span>
+                  <span>记住账号（密码由浏览器安全保存）</span>
                 </label>
 
                 <button type="submit" className={styles.primaryButton} disabled={loading}>

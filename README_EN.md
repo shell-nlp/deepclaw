@@ -260,7 +260,7 @@ Browser  ·  Feishu  ·  DingTalk  ·  WeChat ClawBot
 │   /api/auth/*       Auth: login, logout, users & roles             │
 │                     (public registration disabled by default)     │
 │   /api/auth/config  Guest and registration switches (public)      │
-│   /health           Liveness probe for gateways and load balancers│
+│   /health           Internal liveness; public gateway probe /healthz│
 │   /api/agui/*       AG-UI: runs, threads, SSE stream and replay    │
 │   /api/agent/*      Skill management                               │
 │   /api/rag/*        Knowledge bases and documents                  │
@@ -489,7 +489,15 @@ On first start, if `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` are set and no 
 account is created automatically. Unauthenticated requests fall back to a guest identity by default, and guests
 may manage skills and knowledge bases. Setting `ALLOW_GUEST_ACCESS=false` (recommended for public deployments)
 makes anonymous requests return `401` and the frontend redirect to `/login`. Public registration is disabled by
-default (`AUTH_ALLOW_REGISTRATION=false`); admins create accounts from user management.
+default (`AUTH_ALLOW_REGISTRATION=false`); admins create accounts from user management. The code default for
+`AUTH_ADMIN_PASSWORD` is empty, so deployments must set a strong value. Account creation, registration, and
+password reset require at least 12 characters and three character classes, and reject common passwords,
+sequential characters, excessive repetition, and passwords containing the username.
+
+The gateway adds `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, and
+`Content-Security-Policy-Report-Only`, and hides specific OpenResty/Next.js versions. CSP starts in report-only
+mode until chat SSE, file previews, WebSockets, and the RustFS console are verified. Recording uses
+`microphone=(self)`.
 
 ### 5. Deploy with the standard Compose workflow
 
@@ -615,13 +623,13 @@ can sign in.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `GET` | `/api/runtime-config` | AG-UI runs and agents paths used by the frontend |
+| `GET` | `/api/runtime-config` | AG-UI runs and agents paths used by the frontend; follows the guest access policy |
 
 ### AG-UI (unified Agent/RAG)
 
 | Method | Path | Protocol | Purpose |
 |--------|------|----------|---------|
-| `GET` | `/api/agui/agents` | REST | List available agents |
+| `GET` | `/api/agui/agents` | REST | List available agents; follows the guest access policy |
 | `POST` | `/api/agui/runs` | AG-UI | Create a run; select the agent with top-level `agentId` |
 | `GET` | `/api/agui/runs/{run_id}/events` | AG-UI SSE | Replay or continue run events |
 | `GET` | `/api/agui/runs/{run_id}` | REST | Run snapshot |
@@ -880,7 +888,8 @@ After signing in as an administrator, open Model management from the sidebar to 
 | `USE_COPILOTKIT` | Enables the CopilotKit middleware |
 | `MCP_CONFIG` | Default MCP server configuration (JSON) |
 | `PHOENIX_COLLECTOR_ENDPOINT` | Enables Phoenix tracing |
-| `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | Admin account bootstrapped on first start |
+| `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | Admin account bootstrapped on first start; the code default password is empty and deployments must set a strong value |
+| `CORS_ALLOW_ORIGINS` | Comma-separated allowed origins; defaults to `*` with browser credentials disabled |
 | `AUTH_TOKEN_EXPIRE_DAYS` | Access token lifetime in days, default `1` |
 | `AUTH_ALLOW_REGISTRATION` | Enable public registration; default `false`, accounts are created by admins |
 | `ALLOW_GUEST_ACCESS` | Allow anonymous guest access; default `true`. Set to `false` for public deployments so anonymous requests get `401` and redirect to the login page |

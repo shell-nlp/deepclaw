@@ -137,6 +137,42 @@ def register_charts_static(app: FastAPI) -> None:
     app.include_router(chart_router)
 
 
+def parse_cors_origins(value: str) -> list[str]:
+    """解析跨域来源白名单。
+
+    Args:
+        value: 逗号分隔的来源列表。
+
+    Returns:
+        list[str]: 去除空白和末尾斜杠后的来源列表。
+    """
+    origins: list[str] = []
+    for raw_origin in value.split(","):
+        origin = raw_origin.strip().rstrip("/")
+        if origin and origin not in origins:
+            origins.append(origin)
+    return origins
+
+
+def configure_cors(app: FastAPI) -> None:
+    """按配置的允许来源开放跨域访问。
+
+    Args:
+        app: 待配置的 FastAPI 应用。
+    """
+    allowed_origins = parse_cors_origins(settings.CORS_ALLOW_ORIGINS)
+    if not allowed_origins:
+        return
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Trace-Id"],
+        expose_headers=["X-Trace-Id"],
+    )
+
+
 def create_app() -> FastAPI:
     """创建 FastAPI 应用并完成路由装配。
 
@@ -147,14 +183,7 @@ def create_app() -> FastAPI:
     app.state.agent_runtime_cache = AgentRuntimeCache()
     app.add_exception_handler(BusinessRuleError, handle_business_rule_error)
     app.add_exception_handler(Exception, handle_internal_error)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-        expose_headers=["X-Trace-Id"],
-    )
+    configure_cors(app)
     app.add_middleware(ApiLogMiddleware)
     # authlib 把 state、nonce 与 PKCE verifier 存放在签名会话中，天然支持多 worker。
     app.add_middleware(

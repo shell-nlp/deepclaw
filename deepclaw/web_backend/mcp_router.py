@@ -77,19 +77,72 @@ class _DiscoveryTransport(httpx2.AsyncHTTPTransport):
         return await super().handle_async_request(pinned)
 
 
+def _normalized_mcp_host(value: str) -> str:
+    """规范化 MCP 主机名或 IP 字面量。
+
+    Args:
+        value: 待规范化的主机名或 IP。
+    """
+    return value.strip().strip("[]").rstrip(".").lower()
+
+
+_METADATA_HOSTS = {
+    "169.254.169.254",
+    "100.100.100.200",
+    "fd00:ec2::254",
+    "metadata",
+    "metadata.google.internal",
+    "metadata.azure.com",
+    "metadata.tencentyun.com",
+    "instance-data.ec2.internal",
+}
+
+
+def _validated_ip_address(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """解析 IP 并把 IPv4-mapped IPv6 还原为 IPv4。
+
+    Args:
+        value: 套接字返回的 IP 字符串。
+    """
+    address = ipaddress.ip_address(value)
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    return address
+
+
+def _mcp_address_restricted(
+    endpoint: httpx.URL,
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> bool:
+    """判断 MCP 目标是否属于云元数据或明显受限地址。
+
+    Args:
+        endpoint: 用户配置的 MCP HTTP 地址。
+        address: DNS 解析或 IP 字面量对应的目标地址。
+    """
+    host = _normalized_mcp_host(endpoint.host)
+    if host in _METADATA_HOSTS or str(address) in _METADATA_HOSTS:
+        return True
+    return address.is_link_local or address.is_multicast or address.is_unspecified
+
+
 async def _discovery_address(endpoint: httpx.URL) -> str:
-    """解析 MCP 地址，支持用户直接填写内网或公网地址。
+    """解析并校验 MCP 地址，阻断云元数据和明显受限目标。
 
     Args:
         endpoint: 用户配置或服务端配置中的 HTTP 地址。
+
+    Raises:
+        HTTPException: 未解析到地址或任一路由命中云元数据及受限地址时返回 422。
     """
     port = endpoint.port or (443 if endpoint.scheme == "https" else 80)
     entries = await asyncio.get_running_loop().getaddrinfo(endpoint.host, port, type=socket.SOCK_STREAM)
-    addresses = [ipaddress.ip_address(entry[4][0]) for entry in entries]
+    addresses = [_validated_ip_address(entry[4][0]) for entry in entries]
     if not addresses:
         raise HTTPException(422, "MCP 服务地址未解析到可用的 IP。")
+    if any(_mcp_address_restricted(endpoint, address) for address in addresses):
+        raise HTTPException(422, "MCP 服务地址指向云元数据或受限目标，已拒绝连接。")
     return str(addresses[0])
-
 
 async def _discover_tools(payload: McpToolsRequest) -> list[McpToolResponse]:
     """用已保存的连接配置读取 MCP 工具元数据。

@@ -4,6 +4,7 @@ import type { ChatModelOptions, ReasoningChoice, ReasoningEffort } from '../util
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
+  buildAuthorizationHeaders,
   fetchAuthRuntimeConfig,
   fetchCurrentActor,
   getActorSnapshot,
@@ -479,6 +480,8 @@ export function useChatPageController() {
   useEffect(() => {
     if (typeof window === 'undefined') return
 
+    const storedToken = getStoredAuthToken()
+    const auth_headers = buildAuthorizationHeaders(storedToken)
     const freshSessionId = generateSessionId()
     localStorage.setItem('rag_chat_session_id', freshSessionId)
     activeThreadIdRef.current = freshSessionId
@@ -486,7 +489,7 @@ export function useChatPageController() {
     setSessionId(freshSessionId)
     getThreadRuntime(freshSessionId)
     // 按后端 runtime-config 获取统一 AG-UI 路径与可用智能体
-    void fetch(getApiUrl(RUNTIME_CONFIG_API_PATH))
+    void fetch(getApiUrl(RUNTIME_CONFIG_API_PATH), { headers: auth_headers })
       .then(async (response) => {
         if (!response.ok) {
           throw new Error(`runtime-config HTTP ${response.status}`)
@@ -505,7 +508,7 @@ export function useChatPageController() {
         setAguiApiPath(DEFAULT_AGUI_API_PATH)
       })
 
-    void fetch(getApiUrl(AGUI_AGENTS_API_PATH))
+    void fetch(getApiUrl(AGUI_AGENTS_API_PATH), { headers: auth_headers })
       .then(async (response) => {
         if (!response.ok) {
           throw new Error(`agents HTTP ${response.status}`)
@@ -515,7 +518,6 @@ export function useChatPageController() {
       .then((response) => setAvailableAgents(response.items))
       .catch(() => setAvailableAgents([]))
 
-    const storedToken = getStoredAuthToken()
     if (!storedToken) {
       void fetchAuthRuntimeConfig().then((config) => {
         if (!config.allowGuest) redirectToLogin()

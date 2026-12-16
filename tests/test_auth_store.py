@@ -16,7 +16,7 @@ def build_service(
     *,
     store=None,
     admin_username: str = "admin",
-    admin_password: str = "admin-pass-123",
+    admin_password: str = "S3cure!Tst2026",
     token_expire_days: int = 30,
 ):
     from deepclaw.web_backend.auth.service import AuthService
@@ -36,7 +36,7 @@ def test_bootstrap_admin_and_issue_token():
         service = build_service()
 
         admin = await service.bootstrap_admin_if_needed()
-        issued = await service.login(username="admin", password="admin-pass-123")
+        issued = await service.login(username="admin", password="S3cure!Tst2026")
         actor = await service.authenticate_token(issued.token)
 
         assert admin is not None
@@ -50,7 +50,7 @@ def build_file_service(
     db_path: Path,
     *,
     admin_username: str = "admin",
-    admin_password: str = "admin-pass-123",
+    admin_password: str = "S3cure!Tst2026",
     token_expire_days: int = 30,
 ):
     from deepclaw.web_backend.auth.service import AuthService
@@ -99,7 +99,7 @@ def test_auth_store_migrates_legacy_auth_db_to_deepclaw_home(auth_migration_home
             legacy_service = build_file_service(
                 legacy_home / "auth.db",
                 admin_username="admin",
-                admin_password="legacy-admin-pass",
+                admin_password="L3gacy!Kx9@Qm",
             )
             databases.push_async_callback(legacy_service.store.engine.dispose)
             await legacy_service.bootstrap_admin_if_needed()
@@ -183,7 +183,7 @@ def test_auth_store_prefers_legacy_auth_data_when_current_db_already_exists(
             legacy_service = build_file_service(
                 legacy_home / "auth.db",
                 admin_username="admin",
-                admin_password="legacy-admin-pass",
+                admin_password="L3gacy!Kx9@Qm",
             )
             databases.push_async_callback(legacy_service.store.engine.dispose)
             await legacy_service.bootstrap_admin_if_needed()
@@ -192,7 +192,7 @@ def test_auth_store_prefers_legacy_auth_data_when_current_db_already_exists(
             current_service = build_file_service(
                 current_home / "auth.db",
                 admin_username="admin",
-                admin_password="new-admin-pass",
+                admin_password="N3w!Vb7#Rp8X",
             )
             databases.push_async_callback(current_service.store.engine.dispose)
             await current_service.bootstrap_admin_if_needed()
@@ -206,7 +206,7 @@ def test_auth_store_prefers_legacy_auth_data_when_current_db_already_exists(
 
             admin_issued = await migrated_service.login(
                 username="admin",
-                password="legacy-admin-pass",
+                password="L3gacy!Kx9@Qm",
             )
             legacy_user_issued = await migrated_service.login(
                 username="legacy-user",
@@ -218,7 +218,7 @@ def test_auth_store_prefers_legacy_auth_data_when_current_db_already_exists(
             )
 
             with pytest.raises(ValueError, match="用户名或密码错误。"):
-                await migrated_service.login(username="admin", password="new-admin-pass")
+                await migrated_service.login(username="admin", password="N3w!Vb7#Rp8X")
 
             assert admin_issued.user.username == "admin"
             assert legacy_user_issued.user.username == "legacy-user"

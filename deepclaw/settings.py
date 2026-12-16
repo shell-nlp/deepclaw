@@ -125,9 +125,9 @@ class Settings(BaseSettings):
     # 是否把策略存到数据库；关闭时直接读取策略文件
     RBAC_STORE_ENABLED: bool = True
 
-    # 首次启动自举管理员：用户名/密码默认 deepclaw/deepclaw，邮箱可选
+    # 首次启动自举管理员；密码留空时不自动创建管理员，部署配置应设置强口令。
     AUTH_ADMIN_USERNAME: str = "deepclaw"
-    AUTH_ADMIN_PASSWORD: str = "deepclaw"
+    AUTH_ADMIN_PASSWORD: str = ""
     AUTH_ADMIN_EMAIL: str | None = None
     AUTH_TOKEN_EXPIRE_DAYS: int = 1
     # 是否开放公开注册；默认关闭，账号由管理员创建
@@ -137,6 +137,9 @@ class Settings(BaseSettings):
     # 连续登录失败达到阈值后锁定账号的分钟数
     AUTH_LOGIN_MAX_ATTEMPTS: int = Field(default=5, ge=1)
     AUTH_LOGIN_LOCK_MINUTES: int = Field(default=15, ge=1)
+
+    # 允许的跨域来源，逗号分隔；默认允许所有来源，通配模式不启用浏览器凭据。
+    CORS_ALLOW_ORIGINS: str = "*"
 
     # SSO（OIDC）：身份提供方配置存数据库，由系统管理界面维护。
     # 这里只保留安全边界与全局策略，避免出现文件与数据库两份配置。

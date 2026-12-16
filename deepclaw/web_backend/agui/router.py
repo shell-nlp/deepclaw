@@ -17,7 +17,7 @@ from deepclaw.web_backend.agent.run_store import (
     get_run_store,
 )
 from deepclaw.web_backend.agui.runtime import AgentRuntimeCache
-from deepclaw.web_backend.auth.dependencies import CurrentActor
+from deepclaw.web_backend.auth.dependencies import CurrentActor, get_current_actor
 from deepclaw.web_backend.auth.rbac.dependencies import require_permission
 from deepclaw.web_backend.common.agui_runs import (
     _actor_user_id,
@@ -201,7 +201,12 @@ async def _resolve_run_manager(
 router = APIRouter(prefix="/api/agui")
 
 
-@router.get("/models", response_model=ChatModelOptionsResponse, tags=["agui-agents"])
+@router.get(
+    "/models",
+    response_model=ChatModelOptionsResponse,
+    tags=["agui-agents"],
+    dependencies=[Depends(get_current_actor)],
+)
 async def list_chat_models() -> ChatModelOptionsResponse:
     """仅返回聊天模型的可选项，不暴露连接配置。
 
@@ -227,6 +232,7 @@ async def list_chat_models() -> ChatModelOptionsResponse:
     tags=["agui-agents"],
     summary="查询可用智能体",
     description="返回当前服务可调用的智能体列表。",
+    dependencies=[Depends(get_current_actor)],
 )
 async def list_agents(
     request: Request,

@@ -105,8 +105,8 @@
 - `deepclaw/web_backend/app.py`
   当前 FastAPI 官方装配入口。负责：
   - 创建 `FastAPI` 应用并挂载模块级 `auth`、`auth/sso`、`rbac`、`agui`、`channels`、`skills`、`knowledge_bases`、`devices`、`models`、`mcp`、`schedules`、`files`、`system_logs`、`system_analytics` 与 runtime-config 路由
-  - 注册 CORS、`ApiLogMiddleware`（日志采集）与 `SessionMiddleware`（SSO state/PKCE 会话）
-  - 注册 CORS 与业务异常处理器
+  - 按 `CORS_ALLOW_ORIGINS` 注册 CORS（默认 `*`，通配模式关闭浏览器凭据）、`ApiLogMiddleware`（日志采集）与 `SessionMiddleware`（SSO state/PKCE 会话）
+  - 注册业务异常处理器
   - 注册图表静态读取路由 `/api/charts/{file_name}`（图表工具返回 `/api/charts/<文件名>` 相对地址，只转发 `/api/` 的外层反代也能取图；不再挂载 `/charts`，外部反代无需额外转发该前缀）
   - 通过 `lifespan.app_lifespan` 交给启动/关闭生命周期
 
@@ -134,14 +134,14 @@
   AG-UI Run 公共执行逻辑、统一 Runs 路径解析、渠道 Agent URL 与 runtime-config 路由。
 - `deepclaw/web_backend/common/agui_schemas.py`
   AG-UI HTTP 协议模型，当前包含 `AgUiRunRequest`、`RunSnapshotResponse` 与 Thread/Agent 响应模型。
-- `deepclaw/web_backend/mcp_router.py` / `mcp_store.py` 提供全局 MCP 配置与工具清单预览。服务配置和总开关保存在统一元数据数据库的 `mcp_global_config` 单行表中，首次启动用 `MCP_CONFIG` 播种；`GET/PUT /api/mcp/config` 和工具预览要求 `/agent/tools/mcp` 的 `manage` 权限，只有管理员可读写。聊天调用要求 `use` 权限，所有具备该权限的账号由 `MCPMiddleware` 直接读取服务端全局配置，浏览器不再提交或持久化 MCP 配置；旧 localStorage 配置仅由管理员页面提示迁移一次。MCP 管理页通过 `McpServerEditor.tsx` 新增、编辑和测试服务，支持表单、单服务 JSON 和批量编辑。智能体每轮按全局配置校验会话工具缓存。MCP 客户端统一经 `mcp2tool` 使用 FastMCP 4.2，底层依赖官方 `mcp 2.x`；不要直接使用已归档的 `langchain-mcp-adapters` 或 `langchain.mcp.MCPAdapter`，工具调用仍需保留 `_meta` 和按 `tool_call_id` 绑定的进度回调。
+- `deepclaw/web_backend/mcp_router.py` / `mcp_store.py` 提供全局 MCP 配置与工具清单预览。服务配置和总开关保存在统一元数据数据库的 `mcp_global_config` 单行表中，首次启动用 `MCP_CONFIG` 播种；`GET/PUT /api/mcp/config` 和工具预览要求 `/agent/tools/mcp` 的 `manage` 权限，只有管理员可读写。聊天调用要求 `use` 权限，所有具备该权限的账号由 `MCPMiddleware` 直接读取服务端全局配置，浏览器不再提交或持久化 MCP 配置；旧 localStorage 配置仅由管理员页面提示迁移一次。MCP 管理页通过 `McpServerEditor.tsx` 新增、编辑和测试服务，支持表单、单服务 JSON 和批量编辑。工具预览保留内网和回环 MCP，但在连接前阻断链路本地、常见云元数据地址、组播和未指定地址，并固定解析 IP、禁止重定向。智能体每轮按全局配置校验会话工具缓存。MCP 客户端统一经 `mcp2tool` 使用 FastMCP 4.2，底层依赖官方 `mcp 2.x`；不要直接使用已归档的 `langchain-mcp-adapters` 或 `langchain.mcp.MCPAdapter`，工具调用仍需保留 `_meta` 和按 `tool_call_id` 绑定的进度回调。
 - `deepclaw/agent_registry.py`
   统一 Agent 基类与自动发现入口。定义 `Agent` 与 `AgentRegistry`，扫描 `deepclaw.agents.*.agent` 模块并校验 `agent_id`、默认智能体和 `build_agent` 构建入口。
 - `deepclaw/web_backend/agui/runtime.py`
   AG-UI 智能体运行时缓存，按应用和智能体缓存图与 Run 管理器。
 - `deepclaw/web_backend/agui/router.py`
   模块级统一 AG-UI 路由器，提供 `/api/agui/agents`、`/api/agui/runs/*`、`/api/agui/threads/*`。
-  `GET /api/agui/models` 返回聊天模型选项和默认项，聊天请求可通过 `model_id` 选择本轮回答模型。图片随 AG-UI 用户消息提交，支持 PNG、JPEG、WebP，单张最多 5 MB，每轮最多 4 张且合计最多 10 MB。图片保留在会话记录中，供后续追问使用。
+  `GET /api/agui/models` 返回聊天模型选项和默认项，聊天请求可通过 `model_id` 选择本轮回答模型。`/api/agui/agents`、`/api/agui/models` 和 `/api/runtime-config` 必须经过 `get_current_actor`：`ALLOW_GUEST_ACCESS=true` 时游客可读，关闭时匿名请求返回 401。图片随 AG-UI 用户消息提交，支持 PNG、JPEG、WebP，单张最多 5 MB，每轮最多 4 张且合计最多 10 MB。图片保留在会话记录中，供后续追问使用。
 
 - `deepclaw/web_backend/agent/run_manager.py`
   基于 `RunStore` 的 Run 管理器，负责 Run 执行、`Last-Event-ID` 重放、恢复、取消与事件流编排。每次执行前会把当前用户身份写入 LangGraph config 的 `configurable["langgraph_auth_user"]`：LangGraph 只有在该键存在时才构造 `Runtime.server_info`，Store 的 `filesystem` 命名空间才能按用户隔离；同时（`BACKEND_TYPE=store` 时）在启动图之前调用 `sync_skills_store()` 把本地技能同步进该用户命名空间，避免依赖中间件顺序。
@@ -407,7 +407,8 @@ uv venv .tmpvenv && uv pip install --python .tmpvenv/Scripts/python.exe .
 - `RBAC_POLICY_PATH`
 - `RBAC_STORE_ENABLED`
 - `AUTH_ADMIN_USERNAME`（默认 `deepclaw`）
-- `AUTH_ADMIN_PASSWORD`（默认 `deepclaw`）
+- `AUTH_ADMIN_PASSWORD`（代码默认空；部署配置应设置强口令）
+- `CORS_ALLOW_ORIGINS`（逗号分隔；默认 `*`，通配模式不启用浏览器凭据）
 - `AUTH_ADMIN_EMAIL`（可选，仅展示）
 - `AUTH_TOKEN_EXPIRE_DAYS`
 - `AUTH_ALLOW_REGISTRATION`（是否开放公开注册，默认 `false`，账号由管理员创建）
@@ -630,11 +631,11 @@ node --test "tests/*.test.mjs"
 - 知识库管理归属 `/api/rag/knowledge-bases/*`
 - 渠道管理归属 `/api/channels/*`
 - 前端默认以游客模式进入，点击右上角头像会跳转到独立 `/login` 页面进入登录/注册流程；登录和会话校验得到的账号权限会写入一分钟 sessionStorage 快照，进入工作台时优先复用，避免重复请求 `/api/auth/me`；账号切换或直接打开管理员哈希路由时，前端必须按权限 replace 到默认聊天页，禁止普通用户停留在用户、角色、MCP、模型、技能或无权限任务页；`GET /api/auth/config` 公开返回 `allow_guest`、`allow_registration`，前端据此决定未登录跳转、注册入口与游客卡片展示。`ALLOW_GUEST_ACCESS=False` 时匿名请求统一返回 401 并跳转 `/login?next=...`，`AUTH_ALLOW_REGISTRATION=False` 时注册接口直接拒绝且登录页隐藏注册入口。
-- 登录连续失败达到 `AUTH_LOGIN_MAX_ATTEMPTS` 后按 `AUTH_LOGIN_LOCK_MINUTES` 临时锁定；失败计数与锁定时间存放在 `authuser.failed_login_attempts` / `authuser.locked_until`，旧库启动时自动补列。公网部署的反代示例位于 `deploy/openresty/deepclaw.conf`（限流、上传体积、SSE 关缓冲、WebSocket 升级、`access.jsonl` 网关日志，HTTPS 监听片段由 `deploy/deploy.sh` 按 `GATEWAY_HTTPS_ENABLED` 生成到 `deploy/openresty/https.listen.conf`）；`GET /health` 返回 `{"status": "ok"}` 供网关与负载均衡探活。
+- 登录连续失败达到 `AUTH_LOGIN_MAX_ATTEMPTS` 后按 `AUTH_LOGIN_LOCK_MINUTES` 临时锁定；失败计数与锁定时间存放在 `authuser.failed_login_attempts` / `authuser.locked_until`，旧库启动时自动补列。公网部署的反代示例位于 `deploy/openresty/deepclaw.conf`（限流、上传体积、SSE 关缓冲、WebSocket 升级、安全响应头、版本头隐藏和 `access.jsonl` 网关日志，HTTPS 监听片段由 `deploy/deploy.sh` 按 `GATEWAY_HTTPS_ENABLED` 生成到 `deploy/openresty/https.listen.conf`）。网关公开 `GET /healthz` 返回 `{"status":"ok"}`；后端 `GET /health` 仅供容器网络内部探活，外部统一返回 404。CSP 当前使用 `Content-Security-Policy-Report-Only`，确认 Next.js、SSE、文件预览和 WebSocket 无违规后再改为强制策略；Permissions-Policy 放行自有页面麦克风与剪贴板写入，为录音功能保留。
 - 系统日志与使用统计：`GET /api/system/logs`、`GET /api/system/process-logs`、`/process-logs/live`、`/process-logs/meta` 由 `logs.view` 控制；`POST /api/system/client-errors` 仅要求登录；`GET /api/system/usage/overview`、`GET /api/system/usage/accounts` 由 `system.usage.view` 控制；`POST /api/system/usage/heartbeat` 仅要求登录。
 - SSO：`GET /api/auth/config` 额外返回 `sso_enabled` 与 `sso_providers`（仅启用的提供方）；`GET /api/auth/sso/{code}/start`、`GET /api/auth/sso/{code}/callback` 为公开流程；`GET/POST /api/auth/sso/config*` 由 `sso.manage` 控制。`sso_providers` 中的 `client_secret` 明文存库（按当前决策），接口只返回 `****末四位`；回调令牌通过 URL fragment 传给登录页，SSO 会话状态由签名 Cookie 承载。
 - 知识库读写已对游客开放：`/api/rag/knowledge-bases/*` 的写接口与读接口统一用同一个归属解析（登录用户取自身 ID，游客取固定 `guest`），不再对游客返回 403。前端能力由 `getActorCapabilities()` 推导：游客恒为可用；登录用户若服务端返回 `permissions`，则按其中是否包含对应路径动作为准，未返回权限列表（旧后端）时回退为可用
-- 账号以 `username` 作为唯一登录标识（归一化为小写），`email` 改为可空的可选资料字段，不参与登录；旧库升级时会把存量 `email` 回填为 `username` 并放宽 `email` 的 NOT NULL 约束。首次启动若无管理员，按 `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD`（默认 `deepclaw` / `deepclaw`）自举。
+- 账号以 `username` 作为唯一登录标识（归一化为小写），`email` 改为可空的可选资料字段，不参与登录；旧库升级时会把存量 `email` 回填为 `username` 并放宽 `email` 的 NOT NULL 约束。首次启动若无管理员，按 `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` 自举；代码中的管理员密码默认为空。创建账号、注册和重置密码统一要求至少 12 位、至少三类字符，并拒绝常见弱口令、连续字符、字符重复度过高和包含账号名的口令。
 - 认证是不透明令牌（`la_` + 随机串，`sha256` 后入库），不是 JWT；`AuthStore.get_actor_by_token()` 刷新 `last_used_at` 时按 `ACCESS_TOKEN_LAST_USED_THROTTLE`（60 秒）节流，同一令牌在窗口内重复校验不会写库，这是刻意的性能设计，不是漏写
 - `auth`、`rbac`、`channels`、`devices`、`knowledge_bases` 元数据默认优先使用 `PG_DATABASE_URL`；未配置时统一回退到 `DEEPCLAW_HOME` 下的 SQLite（默认 `deepclaw.db`，可由 `SQLITE_DB_PATH` 覆盖），并在默认初始化路径上兼容导入历史分库的 SQLite 数据
 
@@ -688,4 +689,4 @@ node --test "tests/*.test.mjs"
 
 ## 待办指针
 
-- 当前没有待登记事项。新增待办必须先写入 `docs/待办事项.md`（编号、状态、现状、缺口与最小设计、验收标准），这里只保留「编号 + 一句话 + 未获明确授权前不要开工」的指针。
+- TODO-20261216-01：观察浏览器违规报告后启用强制 CSP；未获明确授权前不要开工，详见 `docs/待办事项.md`。新增待办必须先写入 `docs/待办事项.md`（编号、状态、现状、缺口与最小设计、验收标准），这里只保留指针。

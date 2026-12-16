@@ -62,7 +62,6 @@ export interface ActorCapabilities {
 
 export interface RememberedLogin {
   username: string
-  password: string
 }
 
 export function buildAuthorizationHeaders(token: string | null | undefined): HeadersInit {
@@ -335,13 +334,20 @@ export function getRememberedLogin(): RememberedLogin | null {
   if (!raw) return null
 
   try {
-    const parsed = JSON.parse(raw) as Partial<RememberedLogin>
+    const parsed = JSON.parse(raw) as Partial<RememberedLogin> & { password?: unknown }
     const username =
       typeof parsed.username === 'string' ? parsed.username.trim().toLowerCase() : ''
-    const password = typeof parsed.password === 'string' ? parsed.password : ''
-    if (!username || !password) return null
-    return { username, password }
+    if (!username) {
+      localStorage.removeItem(AUTH_REMEMBER_LOGIN_STORAGE_KEY)
+      return null
+    }
+    // 兼容旧版本：读取到明文密码时立即删除，只保留账号名。
+    if ('password' in parsed) {
+      storeRememberedLogin({ username })
+    }
+    return { username }
   } catch {
+    localStorage.removeItem(AUTH_REMEMBER_LOGIN_STORAGE_KEY)
     return null
   }
 }
@@ -352,7 +358,6 @@ export function storeRememberedLogin(login: RememberedLogin): void {
     AUTH_REMEMBER_LOGIN_STORAGE_KEY,
     JSON.stringify({
       username: login.username.trim().toLowerCase(),
-      password: login.password,
     })
   )
 }

@@ -3,6 +3,7 @@ import re
 import secrets
 
 from deepclaw.web_backend.auth.models import utc_now
+from deepclaw.web_backend.auth.password_policy import validate_password_strength
 from deepclaw.web_backend.auth.security import (
     generate_access_token,
     hash_password,
@@ -507,13 +508,15 @@ class AuthService:
                     user_id=existing.user_id,
                     role="admin",
                 )
-            if not verify_password(self.admin_password, existing.password_hash):
-                # 配置即默认口令声明的唯一来源：与配置不一致时同步，避免升级后无法登录。
-                return await self.store.update_user_password(
-                    user_id=existing.user_id,
-                    password_hash=hash_password(self.admin_password),
-                )
-            return None
+            if verify_password(self.admin_password, existing.password_hash):
+                return None
+            validate_password_strength(self.admin_password, username=normalized_username)
+            # 配置即默认口令声明的唯一来源：与配置不一致时同步，避免升级后无法登录。
+            return await self.store.update_user_password(
+                user_id=existing.user_id,
+                password_hash=hash_password(self.admin_password),
+            )
+        validate_password_strength(self.admin_password, username=normalized_username)
         return await self.store.create_user(
             username=normalized_username,
             password_hash=hash_password(self.admin_password),
