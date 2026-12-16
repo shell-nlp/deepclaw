@@ -1,5 +1,3 @@
-import hashlib
-import re
 import tomllib
 from datetime import timedelta
 from pathlib import Path
@@ -22,6 +20,7 @@ from opensandbox.models.execd import (
 from opensandbox.models.sandboxes import Host, Volume
 
 from deepclaw.constant import HOME_PATH, ROOT_DIR, WORKSPACE_PATH, is_source_checkout
+from deepclaw.sandbox.naming import build_sandbox_volume_name
 from deepclaw.settings import settings
 
 
@@ -64,23 +63,6 @@ with open(resolve_sandbox_config_path(), "rb") as f:
 DOMAIN = config["server"]["host"] + ":" + str(config["server"]["port"])
 
 user_workspace_path = resolve_user_workspace_path()
-
-_SANDBOX_NAME_MAX_LENGTH = 63
-_SANDBOX_NAME_HASH_LENGTH = 8
-
-
-def build_sandbox_volume_name(prefix: str, user_id: str) -> str:
-    """构造符合资源命名约束的 volume 名称，并通过哈希避免不同用户清洗后重名。"""
-    normalized_prefix = re.sub(r"[^a-z0-9-]+", "-", prefix.lower()).strip("-") or "sandbox"
-    normalized_user = re.sub(r"[^a-z0-9-]+", "-", user_id.lower()).strip("-") or "user"
-    digest = hashlib.sha1(user_id.encode("utf-8")).hexdigest()[:_SANDBOX_NAME_HASH_LENGTH]
-
-    available = _SANDBOX_NAME_MAX_LENGTH - len(digest) - 2
-    prefix_max_length = max(1, available - 2)
-    trimmed_prefix = normalized_prefix[:prefix_max_length].rstrip("-") or "sandbox"
-    user_max_length = max(1, available - len(trimmed_prefix) - 1)
-    trimmed_user = normalized_user[:user_max_length].rstrip("-") or "user"
-    return f"{trimmed_prefix}-{trimmed_user}-{digest}"
 
 
 class OpenSandbox(BaseSandbox):

@@ -258,7 +258,7 @@
   `deepclaw/tools/retriever.py`：提供惰性单例 `get_default_retriever()`，以及基于 `ToolRuntime` 读取 `state.index_names` 的 `retrieve_context` 工具（走 `retrieve_with_rrf()` + `RAG_TOP_K` + 排除停用切片）。它是通用 Agent 按需检索知识库的唯一入口：`GeneralAgent.allowed_state_keys` 已放开 `index_names`，并把该工具加入 `get_common_tools()`；知识库问答模式仍由 `RAGMiddleware` 自动注入检索结果。
 
 - `deepclaw/sandbox/`
-  OpenSandbox 执行后端实现。
+  OpenSandbox 与 CubeSandbox 执行后端实现；CubeSandbox 通过 E2B 兼容 API 接入。
 
 - `deepclaw/patch/`
   第三方库补丁与适配。
@@ -398,6 +398,8 @@ uv venv .tmpvenv && uv pip install --python .tmpvenv/Scripts/python.exe .
 - `AGUI_RUN_POLL_INTERVAL_SECONDS`
 - `AGUI_RUN_RECURSION_LIMIT`（默认 10,007，与 LangGraph 官方默认值一致，限制单次运行的步数）
 - `OPEN_SANDBOX_CODE_INTERPRETER_IMAGE`（OpenSandbox 代码解释器镜像）
+- `CUBE_SANDBOX_API_URL` / `CUBE_SANDBOX_API_KEY` / `CUBE_SANDBOX_TEMPLATE`（CubeSandbox 连接与模板）
+- `CUBE_SANDBOX_TIMEOUT_SECONDS` / `CUBE_SANDBOX_COMMAND_TIMEOUT_SECONDS` / `CUBE_SANDBOX_USE_VOLUMES`
 - `CHART_PUBLIC_URL`
 - `CHART_RETENTION_HOURS`
 - `CHART_MAX_FILES`

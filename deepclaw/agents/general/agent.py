@@ -138,7 +138,7 @@ class GeneralAgent(Agent):
 
         if not WORKSPACE_PATH.exists():
             WORKSPACE_PATH.mkdir(parents=True, exist_ok=True)
-        if settings.BACKEND_TYPE == "sandbox":
+        if settings.BACKEND_TYPE == "opensandbox":
             from deepclaw.sandbox.open_sandbox import OpenSandbox
             from deepclaw.middleware.sandbox.opensandbox_kill import (
                 OpenSandboxKillMiddleware,
@@ -151,6 +151,17 @@ class GeneralAgent(Agent):
             middleware.append(OpenSandboxKillMiddleware())
             backend = OpenSandbox()
             logger.info("使用 OpenSandbox 作为后端")
+        elif settings.BACKEND_TYPE == "cube_sandbox":
+            from deepclaw.middleware.sandbox.cube_sandbox_kill import (
+                CubeSandboxKillMiddleware,
+            )
+            from deepclaw.sandbox.cube_sandbox import CubeSandbox
+
+            skills = [SANDBOX_SHARED_SKILLS, SANDBOX_USER_SKILLS]
+            memory = [SANDBOX_SHARED_AGENTS, SANDBOX_USER_AGENTS]
+            middleware.append(CubeSandboxKillMiddleware())
+            backend = CubeSandbox()
+            logger.info("使用 CubeSandbox 作为后端")
         elif settings.BACKEND_TYPE == "local_shell":
             from deepagents.backends.local_shell import LocalShellBackend
 

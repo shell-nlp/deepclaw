@@ -1,7 +1,7 @@
 from typing import Any, Literal
 
 from dotenv import find_dotenv, load_dotenv
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 获取.env文件路径（Docker 下 env 变量由 compose 注入，不需要 .env 文件）
@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     TAVILY_API_KEY: str | None = None
 
     # 使用沙盒配置
-    BACKEND_TYPE: Literal["local_shell", "store", "sandbox"] = "local_shell"
+    BACKEND_TYPE: Literal["local_shell", "store", "opensandbox", "cube_sandbox"] = "local_shell"
 
     # postgres数据库配置
     PG_DATABASE_URL: str | None = None
@@ -106,6 +106,19 @@ class Settings(BaseSettings):
         "sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.1.0"
     )
 
+    # CubeSandbox（E2B 兼容 API）配置
+    CUBE_SANDBOX_API_URL: str = "http://127.0.0.1:3000"
+    # 本地部署可使用任意占位值，与 CubeSandbox 的 E2B_API_KEY 保持一致
+    CUBE_SANDBOX_API_KEY: str = "e2b_000000"
+    # CubeSandbox 模板 ID，需先在 CubeSandbox 中创建
+    CUBE_SANDBOX_TEMPLATE: str = ""
+    # CubeSandbox 的空闲回收窗口，活动会续期
+    CUBE_SANDBOX_TIMEOUT_SECONDS: int = Field(default=1800, ge=60, le=86400)
+    # 单条命令默认超时
+    CUBE_SANDBOX_COMMAND_TIMEOUT_SECONDS: int = Field(default=600, ge=1, le=86400)
+    # 关闭后不挂载用户 volume；沙箱仍相互隔离，但回收后文件不保留
+    CUBE_SANDBOX_USE_VOLUMES: bool = True
+
     # RBAC 授权模型与策略文件；都留空时使用包内默认策略，配置时两者必须同时提供
     RBAC_MODEL_PATH: str = ""
     RBAC_POLICY_PATH: str = ""
@@ -151,6 +164,21 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",  # 改为ignore，允许额外环境变量
     )
+
+    @model_validator(mode="after")
+    def _validate_cube_sandbox_settings(self):
+        """CubeSandbox 模式必须在启动时具备连接信息和模板。"""
+        if self.BACKEND_TYPE != "cube_sandbox":
+            return self
+        if not self.CUBE_SANDBOX_API_URL.strip():
+            raise ValueError(
+                "BACKEND_TYPE=cube_sandbox 时必须配置 CUBE_SANDBOX_API_URL"
+            )
+        if not self.CUBE_SANDBOX_TEMPLATE.strip():
+            raise ValueError(
+                "BACKEND_TYPE=cube_sandbox 时必须配置 CUBE_SANDBOX_TEMPLATE"
+            )
+        return self
 
 
 def get_settings() -> Settings:

@@ -63,8 +63,8 @@ checkpoint 统一持久化，前端构建产物由同一个进程静态托管。
 | 认证与游客模式 | 不透明访问令牌（`sha256` 入库、可即时撤销）与管理员/普通用户角色；支持本地账号与 OIDC 单点登录；未登录自动降级为游客身份 |
 | 使用概览与日志管理 | 管理员可查看在线人数、今日/本月/累计问答量与账号使用明细，并检索结构化日志或原始进程日志 |
 | 单点登录（SSO） | OIDC 授权码 + PKCE，Issuer 自动发现端点；提供方在管理界面维护，支持 claim 映射与角色映射，保存即生效 |
-| 多执行后端 | 支持 `local_shell`、`store`、`sandbox` 三种执行模式 |
-| 多用户沙箱隔离 | `sandbox` 模式下每个用户拥有独立的 OpenSandbox 容器，工作区与会话历史隔离，公共技能/记忆可按配置共享 |
+| 多执行后端 | 支持 `local_shell`、`store`、`opensandbox`、`cube_sandbox` 四种执行模式 |
+| 多用户沙箱隔离 | `opensandbox` 模式下每个用户拥有独立的 OpenSandbox 容器，工作区与会话历史隔离，公共技能/记忆可按配置共享 |
 | 前端界面 | Next.js + React 聊天 UI，构建后由 FastAPI 的 `/` 统一托管 |
 | 可观测性 | 可选接入 Phoenix tracing、Postgres 长期记忆和 Tavily 搜索 |
 
@@ -180,9 +180,9 @@ checkpoint 统一持久化，前端构建产物由同一个进程静态托管。
 | RAG | PostgreSQL + pgvector + pg_search，或 Elasticsearch（Dense Vector + BM25），检索统一走 BM25 + 向量 + RRF 混合检索 |
 | 状态存储 | LangGraph checkpoint（PostgreSQL / 内存）、Run/Thread 事件表（PostgreSQL / SQLite / 内存）、AsyncPostgresStore / InMemoryStore |
 | 前端 | Next.js 15, React 19, TypeScript, CSS Modules |
-| 执行后端 | Local Shell, Store Backend, OpenSandbox（Docker 容器沙箱） |
+| 执行后端 | Local Shell, Store Backend, OpenSandbox（Docker 容器沙箱）, CubeSandbox（E2B 兼容 MicroVM） |
 | 认证 | 不透明访问令牌（`hashlib.scrypt` 密码哈希 + SHA-256 令牌哈希）；OIDC 单点登录基于 authlib |
-| 可选组件 | Phoenix, Tavily, OpenSandbox Server |
+| 可选组件 | Phoenix, Tavily, OpenSandbox Server, CubeSandbox Server |
 | 包管理 | uv, pnpm |
 
 ## 项目结构
@@ -209,9 +209,9 @@ deepclaw/
 ├── docs/                    # 设计文档与历史归档
 ├── tests/                   # pytest 测试
 ├── .deepclaw/               # 运行时工作区：技能、图表、上传文件、SQLite 回退库
-├── user_workspace/          # 用户工作区目录（sandbox 模式每用户独立子目录）
+├── user_workspace/          # 用户工作区目录（opensandbox 模式每用户独立子目录）
 ├── .env.example             # 环境变量示例（不要提交 .env）
-├── .sandbox.toml            # OpenSandbox Server 配置（sandbox 模式必需）
+├── .sandbox.toml            # OpenSandbox Server 配置（opensandbox 模式必需）
 ├── deploy/                        # 标准 Compose、环境配置、PostgreSQL 与 OpenResty
 │   ├── deploy.sh                  # 部署脚本入口（bash deploy/deploy.sh ...）
 │   ├── docker-compose.app.yml     # 后端应用
@@ -272,7 +272,7 @@ deepclaw/
 │   PostgreSQL      状态、事件、元数据、pgvector 向量（可选统一存储）    │
 │   Elasticsearch   向量 + 关键词检索（VECTOR_STORE_BACKEND 切换）     │
 │   SQLite          未配置 PostgreSQL 时的回退存储                     │
-│   Docker          OpenSandbox 沙箱容器（BACKEND_TYPE=sandbox）       │
+│   Docker          OpenSandbox 沙箱容器（BACKEND_TYPE=opensandbox）       │
 │   LLM 网关         任意 OpenAI 兼容接口                             │
 │   Phoenix         分布式追踪（可选）                                 │
 └───────────────────────────────────────────────────────────────────┘
@@ -375,7 +375,8 @@ uv sync --dev --extra elasticsearch # Elasticsearch 向量库
 uv sync --dev --extra web-fetch     # Crawl4AI 网页抓取
 uv sync --dev --extra mem0          # Mem0 长期记忆
 uv sync --dev --extra oracle        # Oracle DDL fetcher
-uv sync --dev --extra opensandbox   # sandbox 执行后端
+uv sync --dev --extra opensandbox   # sandbox 执行后端（OpenSandbox）
+uv sync --dev --extra cubesandbox   # sandbox 执行后端（CubeSandbox）
 uv sync --dev --extra feishu        # 飞书长连接
 uv sync --dev --extra phoenix       # Phoenix 可观测性
 uv sync --dev --extra object-storage # MinIO / S3 对象存储
@@ -411,7 +412,7 @@ deepclaw
 | pip 安装（包位于 `site-packages`） | `~/.deepclaw` |
 | 设置了 `DEEPCLAW_HOME` | `$DEEPCLAW_HOME` |
 
-> `sandbox` 执行模式额外需要 `.sandbox.toml`（仓库自带的会随安装包分发）；
+> `opensandbox` 执行模式额外需要 `.sandbox.toml`（仓库自带的会随安装包分发）；
 > 找不到时会回退到数据目录下的同名文件。
 
 ### 3. 配置 `.env`
@@ -513,9 +514,9 @@ bash deploy/deploy.sh pro save all 1.0.0
 
 详细说明见 [生产发布与数据库迁移](docs/生产发布与数据库迁移.md)。
 
-### 6. 启动 OpenSandbox 服务（可选，仅 sandbox 模式需要）
+### 6. 启动 OpenSandbox 服务（可选，仅 opensandbox 模式需要）
 
-如果使用 `BACKEND_TYPE=sandbox`，需要额外启动 OpenSandbox Server 并拉取镜像：
+如果使用 `BACKEND_TYPE=opensandbox`，需要额外启动 OpenSandbox Server 并拉取镜像：
 
 ```bash
 # 拉取所需镜像
@@ -840,7 +841,7 @@ BACKEND_TYPE=local_shell
 | 渠道绑定、设备配对、定时任务 | 可用（各自 SQLite） |
 | 会话历史与 Thread | 仅进程内内存，重启即丢失；要持久化才需要 `PG_DATABASE_URL` |
 | 知识库 / RAG | 可用，向量与切片都存在 `.deepclaw/vector.db` |
-| 沙箱隔离执行 | 不可用，需 OpenSandbox（`BACKEND_TYPE=sandbox`） |
+| 沙箱隔离执行 | 不可用，需 OpenSandbox（`BACKEND_TYPE=opensandbox`） |
 
 > 想保留会话历史但不装 PostgreSQL 时，可以把 `PG_DATABASE_URL` 指向任意一个 PostgreSQL 实例；
 > 只要它是 PG，检查点、Run/Thread 与元数据都会自动落库，不需要额外服务。
@@ -853,7 +854,7 @@ BACKEND_TYPE=local_shell
 | 变量 | 说明 |
 |------|------|
 | `HOST` / `PORT` | 监听地址与端口，默认 `0.0.0.0:7869` |
-| `BACKEND_TYPE` | 执行后端：`local_shell`（默认）/ `store` / `sandbox` |
+| `BACKEND_TYPE` | 执行后端：`local_shell`（默认）/ `store` / `opensandbox` / `cube_sandbox` |
 | `OPEN_SANDBOX_CODE_INTERPRETER_IMAGE` | Sandbox 代码解释器镜像地址（默认：`sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.1.0`） |
 | `TAVILY_API_KEY` | 启用联网搜索工具 |
 | `USE_TOOL_SEARCH` | 启用延迟工具搜索 |
@@ -894,7 +895,7 @@ BACKEND_TYPE=local_shell
 
 ## 沙箱模式（多用户工作隔离）
 
-当 `BACKEND_TYPE=sandbox` 时，系统使用 [OpenSandbox](https://github.com/opensandbox/opensandbox) 为每个用户创建独立的 Docker 容器作为执行环境，实现多用户工作隔离。
+当 `BACKEND_TYPE=opensandbox` 时，系统使用 [OpenSandbox](https://github.com/opensandbox/opensandbox) 为每个用户创建独立的 Docker 容器作为执行环境，实现多用户工作隔离。
 
 ### 隔离机制
 
@@ -908,7 +909,7 @@ BACKEND_TYPE=local_shell
 
 ### 执行流程
 
-1. Agent 启动时检查 `BACKEND_TYPE`，若为 `sandbox` 则加载 `OpenSandbox` 后端
+1. Agent 启动时检查 `BACKEND_TYPE`，若为 `opensandbox` 则加载 `OpenSandbox` 后端
 2. 首次执行时，`get_sandbox()` 为当前 `user_id` 创建新沙箱，在 runtime store 中持久化 `sandbox_id`
 3. 后续执行复用已有沙箱（通过 `sandbox_id` 重连）
 4. 沙箱内支持：命令执行（`execute`）、文件读写（`write`/`read`）、文件编辑（`edit`）、文件上传下载（`upload_files`/`download_files`）
@@ -940,6 +941,39 @@ allowed_host_paths = ["/path/to/deepclaw"]
 
 `allowed_host_paths` 必须填写项目根目录的绝对路径，否则 bind mount 会被拒绝。
 
+### CubeSandbox 模式（可选）
+
+`BACKEND_TYPE=cube_sandbox` 时，系统通过 CubeSandbox 的 E2B 兼容 API 为每个用户创建独立 MicroVM。相比 OpenSandbox 的 Docker 容器方案，隔离更强（独立内核），资源开销更低。
+
+前提条件：
+
+- CubeSandbox Server 已部署并可访问（Linux x86_64 + KVM/PVM，默认 API 端口 `3000`）
+- 已创建模板并取得 `template_id`
+- 安装依赖：`uv sync --dev --extra cubesandbox`
+
+推荐环境变量：
+
+```bash
+BACKEND_TYPE=cube_sandbox
+CUBE_SANDBOX_API_URL=http://127.0.0.1:3000
+CUBE_SANDBOX_API_KEY=e2b_000000
+CUBE_SANDBOX_TEMPLATE=<your-template-id>
+
+# 可选
+CUBE_SANDBOX_TIMEOUT_SECONDS=1800
+CUBE_SANDBOX_COMMAND_TIMEOUT_SECONDS=600
+CUBE_SANDBOX_USE_VOLUMES=true
+```
+
+隔离方式：
+
+- 每个用户一个独立沙箱，并挂载 `/.deepclaw`、`/conversation_history` 两个独立 volume
+- 公共技能按用户复制进各自沙箱的 `/shared_workspace`，不做跨用户共享挂载
+- Agent 结束后 `CubeSandboxKillMiddleware` 回收沙箱，volume 保留用户文件
+- 如果 CubeSandbox 版本不支持 volume，可设 `CUBE_SANDBOX_USE_VOLUMES=false`；此时沙箱仍相互隔离，但回收后文件不保留
+
+如果 CubeSandbox 使用自签名 HTTPS 证书，按官方文档设置 `SSL_CERT_FILE` 指向 mkcert CA。
+
 ## 常见说明
 
 - 后端会直接挂载 `frontend/out`。如果该目录已经存在，纯运行场景不需要安装 Node.js 和 pnpm。
@@ -950,7 +984,7 @@ allowed_host_paths = ["/path/to/deepclaw"]
 - 未携带令牌访问会按游客身份处理，游客同样可以管理技能与知识库；只有用户管理需要管理员角色。
 - 所有数据库操作都基于 SQLModel 异步会话，不要在 Web 层引入同步数据库调用。
 - 如果 `frontend/out` 不存在，后端仍可提供 API，但 `/` 不会挂载前端页面。
-- 沙箱模式（`BACKEND_TYPE=sandbox`）需要先启动 OpenSandbox Server 并正确配置 `.sandbox.toml`，详见上方的「沙箱模式」章节。
+- 沙箱模式（`BACKEND_TYPE=opensandbox`）需要先启动 OpenSandbox Server 并正确配置 `.sandbox.toml`，详见上方的「沙箱模式」章节。
 - 新增智能体不需要改动 Web 路由：在 `deepclaw/agents/<name>/agent.py` 定义 `Agent` 子类即可被自动发现，
   前端通过 `GET /api/agui/agents` 拿到列表，用顶层 `agentId` 调用。
 - `CronMiddleware` 已提供 cron 工具，但默认 Agent 未启用；需要时在 Agent 的 middleware 列表中显式加入。
