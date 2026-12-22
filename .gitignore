@@ -37,6 +37,7 @@ logs/
 .playwright-cli/
 node_modules/
 .next/
+frontend/out/
 *.pdf
 
 .opencode/

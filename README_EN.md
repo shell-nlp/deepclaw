@@ -36,8 +36,8 @@
 
 DeepClaw turns the "agent runtime" and everything around it into one deployable service: the browser and IM
 channels speak the same AG-UI run protocol, general and RAG agents are selected by a single top-level
-`agentId`, conversation state is persisted by LangGraph checkpoints, and the frontend build output is served
-by the same process.
+`agentId`, conversation state is persisted by LangGraph checkpoints, and frontend and backend are deployed
+separately (the frontend is started independently with pnpm).
 
 It fits these situations:
 
@@ -214,7 +214,7 @@ deepclaw/
 │   ├── constant.py          # Module-level constants such as paths
 │   ├── main.py              # Main entry point
 │   └── settings.py          # Environment configuration
-├── frontend/                # Next.js frontend (app/ source, out/ served statically by the backend)
+├── frontend/                # Next.js frontend (started separately with pnpm dev)
 ├── mcp2tool/                # FastMCP to LangChain tool adapter
 ├── docker/                  # Legacy manual middleware deployment files
 ├── assets/                  # README logo and screenshots
@@ -365,10 +365,8 @@ See [client device execution](docs/local-devices.md) for the detailed permission
 
 | Scenario | Requirements |
 |----------|--------------|
-| Run backend and prebuilt frontend | Python `>= 3.12`, `uv`, Docker / Docker Compose |
-| Develop or rebuild the frontend | Additionally Node.js `>= 18` and `pnpm` |
-
-If `frontend/out` already exists and you are not changing frontend code, you can skip the frontend steps.
+| Run the backend | Python `>= 3.12`, `uv`, Docker / Docker Compose |
+| Run the frontend | Node.js `>= 18`, `pnpm` |
 
 ### 2. Install dependencies
 
@@ -400,8 +398,8 @@ uv sync --dev --extra object-storage # MinIO / S3 object storage
 
 #### Option B: install with pip (recommended for deployment, no source tree needed)
 
-The project is configured as a standard Python package, and the wheel bundles `frontend/out`,
-so no Node.js or pnpm is required after installation.
+The project is configured as a standard Python package. The backend only serves the API and no longer
+hosts static frontend pages; the frontend must be started separately with pnpm (see "Start the frontend" below).
 
 ```bash
 python -m venv .venv            # an isolated virtual environment is recommended
@@ -480,10 +478,12 @@ uv run python -m deepclaw.main
 
 Once running:
 
-- Frontend: `http://localhost:7869/`
+- Backend API: `http://localhost:7869/`
 - AG-UI runs: `POST /api/agui/runs`
 - AG-UI agents: `GET /api/agui/agents`
 - Channels API: `/api/channels/*`
+
+Start the frontend separately; see "Start the frontend" below.
 
 On first start, if `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` are set and no admin exists yet, that admin
 account is created automatically. Unauthenticated requests fall back to a guest identity by default, and guests
@@ -552,9 +552,9 @@ docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/egress:r
 uvx opensandbox-server@1.3.1 --config .sandbox.toml
 ```
 
-### 7. Frontend development
+### 7. Start the frontend
 
-Only needed when you are developing or rebuilding the frontend:
+After the backend is running, start the frontend in another terminal:
 
 ```bash
 cd frontend
@@ -562,14 +562,9 @@ pnpm install
 pnpm dev
 ```
 
-Dev server: `http://localhost:3000`
-
-Build the static frontend for the backend to serve:
-
-```bash
-cd frontend
-pnpm build
-```
+Frontend URL: `http://localhost:3000`. The dev server proxies `/api` and `/charts` requests to the backend at
+`http://127.0.0.1:7869`; override it with `DEEPCLAW_DEV_BACKEND_ORIGIN`. The backend no longer hosts `frontend/out`,
+so `pnpm build` is not required.
 
 ## API Endpoints
 
@@ -998,8 +993,7 @@ For self-signed HTTPS, set `SSL_CERT_FILE` to the mkcert CA as described by Cube
 
 ## Notes
 
-- The backend mounts `frontend/out` directly. When that directory exists, a pure runtime deployment needs neither Node.js nor pnpm.
-- After frontend changes you must run `pnpm build` again before `/` serves the new page.
+- Frontend and backend are separated: the backend only serves the API and no longer mounts `frontend/out`; start the frontend with `cd frontend && pnpm dev`.
 - The default workspace is `.deepclaw/workspace`, holding skill packages, charts and uploaded source files.
 - Without `PG_DATABASE_URL`, auth, channels and knowledge base metadata each fall back to SQLite under
   `.deepclaw/` and checkpoints live in memory — **state is lost on restart and cannot be shared across
@@ -1008,7 +1002,6 @@ For self-signed HTTPS, set `SSL_CERT_FILE` to the mkcert CA as described by Cube
   user management requires an admin role.
 - All database access goes through SQLModel async sessions; do not introduce synchronous database calls in
   the web layer.
-- If `frontend/out` is missing the API still works, but `/` will not serve the frontend.
 - Sandbox mode (`BACKEND_TYPE=opensandbox`) requires OpenSandbox Server and a valid `.sandbox.toml`; see the Sandbox Mode section above.
 - CubeSandbox mode (`BACKEND_TYPE=cube_sandbox`) requires a reachable CubeSandbox server and `CUBE_SANDBOX_TEMPLATE`; install the extra with `uv sync --dev --extra cubesandbox`.
 - Adding an agent needs no web routing changes: define an `Agent` subclass in

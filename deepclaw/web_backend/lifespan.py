@@ -5,14 +5,12 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
 from deepclaw.agent_registry import AgentRegistry
-from deepclaw.constant import HOME_PATH, resolve_frontend_path
+from deepclaw.constant import HOME_PATH
 from deepclaw.middleware.cron.agent_runner import AppScheduleAgentRunner
 from deepclaw.middleware.cron.executor import schedule_worker
 from deepclaw.middleware.cron.schedule_store import get_schedule_store
@@ -213,50 +211,6 @@ async def init_agent_env(app: FastAPI) -> None:
     app.state.store = store
 
 
-def register_frontend_routes(app: FastAPI) -> None:
-    """在 API 路由之后再挂载前端静态资源，避免吞掉 POST API 请求。
-
-    Args:
-        app: 当前 FastAPI 应用。
-    """
-    if getattr(app.state, "frontend_routes_registered", False):
-        return
-
-    next_frontend_path = resolve_frontend_path()
-    if next_frontend_path is None:
-        return
-
-    _register_exported_html_routes(app, next_frontend_path)
-    app.mount(
-        "/",
-        StaticFiles(
-            directory=next_frontend_path,
-            html=True,
-        ),
-        name="next_frontend",
-    )
-    app.state.frontend_routes_registered = True
-
-
-def _register_exported_html_routes(app: FastAPI, frontend_dir: Path) -> None:
-    """为导出的非首页 HTML 注册独立路由。
-
-    Args:
-        app: 当前 FastAPI 应用。
-        frontend_dir: Next.js 静态导出目录。
-    """
-    for html_file in frontend_dir.glob("*.html"):
-        if html_file.name in {"index.html", "404.html"}:
-            continue
-
-        route_path = f"/{html_file.stem}"
-
-        async def serve_exported_page(file_path=html_file):
-            return FileResponse(file_path)
-
-        app.get(route_path, include_in_schema=False)(serve_exported_page)
-
-
 async def watch_model_catalog(runtime_cache: AgentRuntimeCache) -> None:
     """同步其他进程修改的模型目录并刷新智能体缓存。
 
@@ -377,7 +331,6 @@ async def _business_lifespan(app: FastAPI):
         store=app.state.store,
         run_store=run_store,
     )
-    register_frontend_routes(app)
     logger.info(
         "AG-UI runs={} | agents={}",
         get_agui_runs_path(),

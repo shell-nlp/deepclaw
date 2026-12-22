@@ -69,28 +69,6 @@ def skill_user_key(user_id: str | None) -> str:
         return raw
     return f"u-{hashlib.sha256(raw.encode('utf-8')).hexdigest()[:16]}"
 
-# 构建 wheel 时由 setup.py 把 frontend/out 复制到这里，供安装态静态托管。
-BUNDLED_FRONTEND_PATH = PACKAGE_DIR / "web_static" / "frontend"
-
-
-def resolve_frontend_path() -> Path | None:
-    """定位前端静态导出目录。
-
-    源码检出优先使用 frontend/out，wheel 安装回退到包内副本。
-
-    Args:
-        无。
-
-    Returns:
-        存在的导出目录；都不存在时返回 None。
-    """
-
-    for candidate in (ROOT_DIR / "frontend" / "out", BUNDLED_FRONTEND_PATH):
-        if candidate.is_dir():
-            return candidate
-    return None
-
-
 # 沙箱容器内路径（OpenSandbox 是 Linux 容器，路径必须保持 POSIX 风格，
 # 千万不要换成 host 路径，否则容器内部访问不到）。
 SANDBOX_SHARED_WORKSPACE = "/shared_workspace"

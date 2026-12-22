@@ -36,7 +36,7 @@
 
 DeepClaw 把「智能体运行时」和「周边工程」收敛成一个可直接部署的服务：浏览器与 IM 渠道走同一套
 AG-UI 运行协议，通用智能体与 RAG 智能体通过同一个 `agentId` 切换，会话状态由 LangGraph
-checkpoint 统一持久化，前端构建产物由同一个进程静态托管。
+checkpoint 统一持久化，前后端分离部署（前端通过 pnpm 独立启动）。
 
 适合这些场景：
 
@@ -202,7 +202,7 @@ deepclaw/
 │   ├── constant.py          # 路径等模块级常量
 │   ├── main.py              # 主启动入口
 │   └── settings.py          # 环境变量配置
-├── frontend/                # Next.js 前端（app/ 源码，out/ 为构建产物，由后端静态托管）
+├── frontend/                # Next.js 前端（独立启动，通过 pnpm dev 运行）
 ├── mcp2tool/                # FastMCP 转 LangChain 工具适配
 ├── docker/                  # 旧版手工中间件编排保留目录
 ├── assets/                  # README 图标与界面截图
@@ -351,10 +351,8 @@ flowchart TB
 
 | 场景 | 依赖 |
 |------|------|
-| 仅运行后端和已构建前端 | Python `>= 3.12`、`uv`、Docker / Docker Compose |
-| 开发或重新构建前端 | 额外需要 Node.js `>= 18`、`pnpm` |
-
-如果仓库里的 `frontend/out` 已经存在，且你不修改前端代码，可以直接跳过前端安装和构建步骤。
+| 运行后端 | Python `>= 3.12`、`uv`、Docker / Docker Compose |
+| 运行前端 | Node.js `>= 18`、`pnpm` |
 
 ### 2. 安装依赖
 
@@ -386,8 +384,8 @@ uv sync --dev --extra object-storage # MinIO / S3 对象存储
 
 #### 方式 B：pip 安装（推荐部署，不需要仓库源码）
 
-项目已经配置为标准 Python 包，wheel 内同时打包了 `frontend/out` 静态资源，
-因此安装后不需要 Node.js / pnpm，也不需要单独构建前端。
+项目已经配置为标准 Python 包，后端只提供 API 服务，不再托管前端静态页面；
+前端需要单独使用 pnpm 启动（见下文「启动前端」）。
 
 ```bash
 python -m venv .venv            # 建议使用独立虚拟环境
@@ -465,10 +463,12 @@ uv run python -m deepclaw.main
 
 服务启动后：
 
-- 前端页面：`http://localhost:7869/`
+- 后端 API：`http://localhost:7869/`
 - AG-UI Runs：`POST /api/agui/runs`
 - AG-UI Agents：`GET /api/agui/agents`
 - Channels API：`/api/channels/*`
+
+前端页面需要另行启动，见下方「启动前端」。
 
 首次启动时，如果配置了 `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` 且系统中还没有管理员，
 会自动创建这个管理员账号。未登录访问默认降级为游客身份，技能管理与知识库管理对游客开放；
@@ -530,9 +530,9 @@ docker pull sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/egress:r
 uvx opensandbox-server@1.3.1 --config .sandbox.toml
 ```
 
-### 7. 前端开发
+### 7. 启动前端
 
-仅在你需要开发或重新构建前端时执行：
+后端启动后，另开终端启动前端：
 
 ```bash
 cd frontend
@@ -540,14 +540,8 @@ pnpm install
 pnpm dev
 ```
 
-开发模式地址：`http://localhost:3000`
-
-构建静态前端并交给后端托管：
-
-```bash
-cd frontend
-pnpm build
-```
+前端地址：`http://localhost:3000`。开发服务器会把 `/api` 和 `/charts` 请求代理到后端 `http://127.0.0.1:7869`，
+后端地址可通过环境变量 `DEEPCLAW_DEV_BACKEND_ORIGIN` 覆盖。后端不再托管 `frontend/out`，无需执行 `pnpm build`。
 
 ## API 接口
 
@@ -979,14 +973,12 @@ CUBE_SANDBOX_USE_VOLUMES=true
 
 ## 常见说明
 
-- 后端会直接挂载 `frontend/out`。如果该目录已经存在，纯运行场景不需要安装 Node.js 和 pnpm。
-- 前端修改后，必须重新执行 `pnpm build`，后端 `/` 才会提供最新页面。
+- 前后端分离：后端只提供 API，不再挂载 `frontend/out`；前端通过 `cd frontend && pnpm dev` 独立启动。
 - 默认工作区位于 `.deepclaw/workspace`，技能包、图表与上传的原始文件都在这里。
 - 未配置 `PG_DATABASE_URL` 时，认证、渠道、知识库元数据各自回退到 `.deepclaw/` 下的 SQLite，
   检查点使用内存实现，**重启后会话丢失，也无法多实例共享**。
 - 未携带令牌访问会按游客身份处理，游客同样可以管理技能与知识库；只有用户管理需要管理员角色。
 - 所有数据库操作都基于 SQLModel 异步会话，不要在 Web 层引入同步数据库调用。
-- 如果 `frontend/out` 不存在，后端仍可提供 API，但 `/` 不会挂载前端页面。
 - 沙箱模式（`BACKEND_TYPE=opensandbox`）需要先启动 OpenSandbox Server 并正确配置 `.sandbox.toml`，详见上方的「沙箱模式」章节。
 - 新增智能体不需要改动 Web 路由：在 `deepclaw/agents/<name>/agent.py` 定义 `Agent` 子类即可被自动发现，
   前端通过 `GET /api/agui/agents` 拿到列表，用顶层 `agentId` 调用。

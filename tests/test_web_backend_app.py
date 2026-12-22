@@ -234,13 +234,10 @@ def test_init_agent_env_uses_checked_postgres_connection_pools(monkeypatch):
     assert store.setup_calls == 1
 
 
-def test_create_app_agent_route_remains_postable_with_frontend_mount(monkeypatch, tmp_path: Path):
+def test_create_app_agent_route_remains_postable(monkeypatch):
     from contextlib import asynccontextmanager
 
     app_module, lifespan_module = _load_app_module(monkeypatch)
-    frontend_out = tmp_path / "frontend" / "out"
-    frontend_out.mkdir(parents=True)
-    (frontend_out / "index.html").write_text("<html><body>index</body></html>", encoding="utf-8")
 
     async def fake_init_agent_env(app):
         app.state.checkpointer = object()
@@ -261,7 +258,6 @@ def test_create_app_agent_route_remains_postable_with_frontend_mount(monkeypatch
     async def noop_channel_lifespan():
         yield
 
-    monkeypatch.setattr(lifespan_module, "resolve_frontend_path", lambda: frontend_out)
     monkeypatch.setattr(lifespan_module, "init_agent_env", fake_init_agent_env)
     monkeypatch.setattr(app_module, "agui_router", fake_agui_router)
     monkeypatch.setattr(lifespan_module, "setup_observability", lambda: None)
@@ -275,17 +271,13 @@ def test_create_app_agent_route_remains_postable_with_frontend_mount(monkeypatch
     assert response.json() == {"ok": True}
 
 
-def test_create_app_serves_exported_login_html_route(monkeypatch, tmp_path: Path):
-    frontend_out = tmp_path / "frontend" / "out"
-    frontend_out.mkdir(parents=True)
-    (frontend_out / "index.html").write_text("<html><body>index</body></html>", encoding="utf-8")
-    (frontend_out / "login.html").write_text("<html><body>login</body></html>", encoding="utf-8")
+def test_create_app_does_not_mount_frontend_static(monkeypatch):
+    """验证后端启动不再托管前端静态页面。"""
 
     from contextlib import asynccontextmanager
 
     app_module, lifespan_module = _load_app_module(monkeypatch)
 
-    monkeypatch.setattr(lifespan_module, "resolve_frontend_path", lambda: frontend_out)
     async def fake_init_agent_env(app):
         app.state.checkpointer = object()
         app.state.store = object()
@@ -305,10 +297,8 @@ def test_create_app_serves_exported_login_html_route(monkeypatch, tmp_path: Path
     monkeypatch.setattr(lifespan_module, "get_auth_service", lambda: ServiceSpy())
 
     with TestClient(app_module.create_app()) as client:
-        response = client.get("/login")
-
-    assert response.status_code == 200
-    assert "login" in response.text
+        assert client.get("/").status_code == 404
+        assert client.get("/login").status_code == 404
 
 
 def test_validate_runtime_settings_allows_disabled_vector_store(monkeypatch):
@@ -322,15 +312,12 @@ def test_validate_runtime_settings_allows_disabled_vector_store(monkeypatch):
     lifespan_module.validate_runtime_settings()
 
 
-def test_create_app_starts_without_vector_store(monkeypatch, tmp_path: Path):
-    """验证关闭向量库后启动不初始化知识库，静态页面仍可访问。"""
+def test_create_app_starts_without_vector_store(monkeypatch):
+    """验证关闭向量库后启动不初始化知识库。"""
 
     from contextlib import asynccontextmanager
 
     app_module, lifespan_module = _load_app_module(monkeypatch)
-    frontend_out = tmp_path / "frontend" / "out"
-    frontend_out.mkdir(parents=True)
-    (frontend_out / "index.html").write_text("<html><body>index</body></html>", encoding="utf-8")
 
     async def fake_init_agent_env(app):
         app.state.checkpointer = object()
@@ -349,7 +336,6 @@ def test_create_app_starts_without_vector_store(monkeypatch, tmp_path: Path):
         raise AssertionError("VECTOR_STORE_BACKEND=none 时不应初始化知识库")
 
     monkeypatch.setattr(lifespan_module.settings, "VECTOR_STORE_BACKEND", "none")
-    monkeypatch.setattr(lifespan_module, "resolve_frontend_path", lambda: frontend_out)
     monkeypatch.setattr(lifespan_module, "get_knowledge_base_manager", fail_manager)
     monkeypatch.setattr(lifespan_module, "init_agent_env", fake_init_agent_env)
     monkeypatch.setattr(lifespan_module, "setup_observability", lambda: None)
@@ -359,8 +345,7 @@ def test_create_app_starts_without_vector_store(monkeypatch, tmp_path: Path):
     with TestClient(app_module.create_app()) as client:
         response = client.get("/")
 
-    assert response.status_code == 200
-    assert "index" in response.text
+    assert response.status_code == 404
 
 
 def test_validate_runtime_settings_rejects_incomplete_rustfs(monkeypatch):

@@ -47,36 +47,3 @@ def test_resolve_home_path_falls_back_to_user_home(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(pathlib.Path, "home", classmethod(lambda cls: tmp_path / "user"))
 
     assert constant.resolve_home_path() == tmp_path / "user" / ".deepclaw"
-
-
-def test_resolve_frontend_path_prefers_source_checkout(monkeypatch, tmp_path: Path):
-    """验证源码检出优先使用仓库下的 frontend/out。"""
-
-    frontend_out = tmp_path / "frontend" / "out"
-    frontend_out.mkdir(parents=True)
-    bundled = tmp_path / "bundled"
-    bundled.mkdir()
-    monkeypatch.setattr(constant, "ROOT_DIR", tmp_path)
-    monkeypatch.setattr(constant, "BUNDLED_FRONTEND_PATH", bundled)
-
-    assert constant.resolve_frontend_path() == frontend_out
-
-
-def test_resolve_frontend_path_falls_back_to_bundled_copy(monkeypatch, tmp_path: Path):
-    """验证 wheel 安装时使用包内打包的前端副本。"""
-
-    bundled = tmp_path / "bundled"
-    bundled.mkdir()
-    monkeypatch.setattr(constant, "ROOT_DIR", tmp_path)
-    monkeypatch.setattr(constant, "BUNDLED_FRONTEND_PATH", bundled)
-
-    assert constant.resolve_frontend_path() == bundled
-
-
-def test_resolve_frontend_path_returns_none_without_assets(monkeypatch, tmp_path: Path):
-    """验证前端资源缺失时返回 None，由调用方跳过静态托管。"""
-
-    monkeypatch.setattr(constant, "ROOT_DIR", tmp_path)
-    monkeypatch.setattr(constant, "BUNDLED_FRONTEND_PATH", tmp_path / "missing")
-
-    assert constant.resolve_frontend_path() is None

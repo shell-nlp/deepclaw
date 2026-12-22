@@ -284,7 +284,6 @@
   - `is_source_checkout()` / `resolve_home_path()`
   - `HOME_PATH`（源码检出为仓库 `.deepclaw`，pip 安装为 `~/.deepclaw`，`DEEPCLAW_HOME` 可覆盖）
   - `WORKSPACE_PATH = HOME_PATH/workspace`
-  - `BUNDLED_FRONTEND_PATH` / `resolve_frontend_path()`（源码检出取 `frontend/out`，wheel 安装取包内 `web_static/frontend`）
   模块级常量统一使用全大写命名；新增常量必须沿用该约定。运行期数据目录禁止写进 `site-packages`，新增路径一律走这里的解析函数。
 
 ### 部署目录
@@ -324,8 +323,7 @@ pnpm build
 注意：
 
 - 开发态前端地址是 `http://localhost:3000`
-- 后端 `/` 只会托管 `frontend/out`
-- 修改前端后如果要通过后端访问，必须重新 `pnpm build`
+- 前后端分离部署，后端只提供 API，不再挂载 `frontend/out` 静态页面
 
 ### 打包与 pip 安装
 
@@ -336,8 +334,6 @@ pnpm build
 - `[tool.setuptools.package-data]` 把 RBAC 的 `rbac_model.conf` / `rbac_policy.csv` 带进 wheel；新增运行期数据文件必须同步登记
 - 新增运行期依赖时同步 `pyproject.toml`；`sqlite-vec` 是默认向量后端的一部分，缺失会让 `VECTOR_STORE_BACKEND=sqlite` 启动即报错
 - `enforcer.resolve_rbac_paths()` 默认按 `rbac_model.conf` / `rbac_policy.csv` 找包内文件，并允许 `<repo>/data/` 同名文件覆盖；重命名这两份文件时必须同步改常量，否则安装态启动会报“RBAC 模型/策略文件不存在”
-- 根目录 `setup.py` 用 `build_py` 钩子把 `frontend/out` 复制到 wheel 内的 `deepclaw/web_static/frontend`，因此安装态不需要 Node.js；`MANIFEST.in` 把同一目录 `graft` 进 sdist
-- `frontend/out` 更新后必须重新构建 wheel，否则 wheel 内仍是旧前端
 - SQLAlchemy 异步扩展依赖 `greenlet`，必须在 `dependencies` 显式声明，不能依赖传递解析
 - SQLModel ≥ 0.0.50 把 `datetime` 列映射成带时区的 `UTCDateTime`，写入无时区值会直接报 `Datetime values must have timezone information`。本项目统一按无时区 UTC 存储，所有时间列必须显式写成 `Field(..., sa_type=DateTime)`；漏写会让干净环境（新装 sqlmodel）启动时失败，`tests/test_model_datetime_columns.py` 负责兜底
 
@@ -469,7 +465,6 @@ uv venv .tmpvenv && uv pip install --python .tmpvenv/Scripts/python.exe .
 - Python 导入统一使用 `deepclaw.*` 绝对导入。
 - `deepclaw/agents/` 只放 Agent 实现与对应的 `Agent` 子类；Agent 自动发现和注册基础设施放在 `deepclaw/agent_registry.py`。
 - 当前 Web 目录已经统一收口到 `web_backend`，不要再新增新的根包 `auth`、`channels`、`management`、`api` 目录。
-- 如果修改会影响静态托管行为，记得同时检查 `frontend/out` 是否需要重新构建。
 - 所有数据库操作必须使用 SQLModel 的原生异步功能：`async_sessionmaker` 用 `class_=AsyncSession`（`from sqlmodel.ext.asyncio.session import AsyncSession`），查询用 `await session.exec(select(...))`（`select` 从 `sqlmodel` 导入而非 `sqlalchemy`），结果直接用 `.one()/.first()/.all()` 获取模型实例（不使用 `.scalars()`），写入用 `session.add()` + `commit()` + `refresh()`。
 
 ## 前端交互与错误处理规范
