@@ -317,10 +317,7 @@ def test_chat_file_permissions_and_tool_roundtrip(guarded_client, monkeypatch, t
     monkeypatch.setattr(auth_module, "get_auth_service", lambda: auth_service)
     graph = StateGraph(MessagesState)
     tools = files.FileMiddleware().tools
-    assert {tool.name for tool in tools} == {"list_files", "read_file", "grep_file", "write_file"}
-    assert {tool.name for tool in files.FileMiddleware(keep_workspace_tools=True).tools} == {
-        "list_files", "read_chat_file", "grep_file", "write_chat_file",
-    }
+    assert {tool.name for tool in tools} == {"list_chat_files", "read_chat_file", "grep_chat_file", "write_chat_file"}
     graph.add_node("files", ToolNode(tools))
     graph.add_edge(START, "files")
     graph.add_edge("files", END)
@@ -399,53 +396,53 @@ def test_chat_file_permissions_and_tool_roundtrip(guarded_client, monkeypatch, t
                 assert (await client.get(path, headers=other_headers)).status_code == 404
                 assert (await client.get(path, headers=denied_headers)).status_code == 403
                 assert (await client.get(path)).status_code in {401, 403}
-                assert "找不到" in await invoke(other, "read_file", file_id=file_id)
-                assert "缺少" in await invoke(other, "write_file", name="拒绝", content="拒绝")
-                assert json.loads(await invoke(other, "list_files"))["files"] == []
-                first = json.loads(await invoke(owner, "read_file", file_id=file_id, limit=2))
+                assert "找不到" in await invoke(other, "read_chat_file", file_id=file_id)
+                assert "缺少" in await invoke(other, "write_chat_file", name="拒绝", content="拒绝")
+                assert json.loads(await invoke(other, "list_chat_files"))["files"] == []
+                first = json.loads(await invoke(owner, "read_chat_file", file_id=file_id, limit=2))
                 assert first["lines"][1]["content"] == ""
                 assert first["next_start_line"] == 3
-                found = json.loads(await invoke(owner, "grep_file", file_id=file_id, pattern="命中"))
+                found = json.loads(await invoke(owner, "grep_chat_file", file_id=file_id, pattern="命中"))
                 assert found["matches"][0]["line"] == 3
-                generated = json.loads(await invoke(owner, "write_file", name="报告", content="# 正文"))
+                generated = json.loads(await invoke(owner, "write_chat_file", name="报告", content="# 正文"))
                 listing = await client.get("/api/files", headers=owner_headers)
                 assert {item["file_id"] for item in listing.json()["files"]} == {file_id, generated["file_id"]}
                 download = await client.get(generated["download_url"], headers=owner_headers)
                 assert download.content == "# 正文".encode()
                 source_id = generated["file_id"]
-                converted = json.loads(await invoke(owner, "write_file", format="docx", source_file_id=source_id))
+                converted = json.loads(await invoke(owner, "write_chat_file", format="docx", source_file_id=source_id))
                 assert converted["name"].endswith(".docx")
-                word = json.loads(await invoke(owner, "read_file", file_id=converted["file_id"]))
+                word = json.loads(await invoke(owner, "read_chat_file", file_id=converted["file_id"]))
                 assert word["lines"][0]["content"] == "正文"
                 renamed = json.loads(await invoke(
-                    owner, "write_file", format="docx", source_file_id=source_id, name="自定义报告",
+                    owner, "write_chat_file", format="docx", source_file_id=source_id, name="自定义报告",
                 ))
                 assert renamed["name"] == "自定义报告.docx"
-                assert "缺少" in await invoke(other, "write_file", format="docx", source_file_id=source_id)
-                assert "找不到" in await invoke(owner, "write_file", format="docx", source_file_id="missing")
-                assert "Markdown" in await invoke(owner, "write_file", format="docx", source_file_id=file_id)
+                assert "缺少" in await invoke(other, "write_chat_file", format="docx", source_file_id=source_id)
+                assert "找不到" in await invoke(owner, "write_chat_file", format="docx", source_file_id="missing")
+                assert "Markdown" in await invoke(owner, "write_chat_file", format="docx", source_file_id=file_id)
                 assert "只提供一项" in await invoke(
-                    owner, "write_file", format="docx", source_file_id=source_id, content="冲突",
+                    owner, "write_chat_file", format="docx", source_file_id=source_id, content="冲突",
                 )
-                assert "设为 docx" in await invoke(owner, "write_file", source_file_id=source_id)
-                assert "提供 name" in await invoke(owner, "write_file", content="缺少文件名")
+                assert "设为 docx" in await invoke(owner, "write_chat_file", source_file_id=source_id)
+                assert "提供 name" in await invoke(owner, "write_chat_file", content="缺少文件名")
                 direct_word = json.loads(await invoke(
-                    owner, "write_file", name="直接生成", format="docx", content="# Word 正文",
+                    owner, "write_chat_file", name="直接生成", format="docx", content="# Word 正文",
                 ))
                 assert direct_word["name"] == "直接生成.docx"
-                direct_preview = json.loads(await invoke(owner, "read_file", file_id=direct_word["file_id"]))
+                direct_preview = json.loads(await invoke(owner, "read_chat_file", file_id=direct_word["file_id"]))
                 assert direct_preview["lines"][0]["content"] == "Word 正文"
-                assert "缺少" in await invoke(other, "write_file", name="拒绝", format="docx", content="# 正文")
-                workbook = json.loads(await invoke(owner, "write_file", name="订单_明细", format="xlsx", sheets=[{
+                assert "缺少" in await invoke(other, "write_chat_file", name="拒绝", format="docx", content="# 正文")
+                workbook = json.loads(await invoke(owner, "write_chat_file", name="订单_明细", format="xlsx", sheets=[{
                     "name": "明细",
                     "rows": [[], ["订单号", "金额", "状态"], ["X123", 15, "已完成"], ["X1234", 60, "待处理"]],
                 }]))
                 workbook_id = workbook["file_id"]
                 await service.save(owner, "订单A明细.xlsx", await service.download(await service.get(owner, workbook_id)))
-                filtered = json.loads(await invoke(owner, "list_files", format="xlsx", keyword="订单_", limit=1))
+                filtered = json.loads(await invoke(owner, "list_chat_files", format="xlsx", keyword="订单_", limit=1))
                 assert [item["file_id"] for item in filtered["files"]] == [workbook_id]
                 assert filtered["next_offset"] is None
-                assert json.loads(await invoke(other, "list_files", format="xlsx", keyword="订单"))["files"] == []
+                assert json.loads(await invoke(other, "list_chat_files", format="xlsx", keyword="订单"))["files"] == []
                 summary_key = f"{workbook_id}/{SUMMARY_FILENAME}"
                 reads = []
                 original_read = service.storage.get_bytes
@@ -462,11 +459,11 @@ def test_chat_file_permissions_and_tool_roundtrip(guarded_client, monkeypatch, t
                     return data
 
                 monkeypatch.setattr(service.storage, "get_bytes", track_read)
-                assert "找不到" in await invoke(other, "read_file", file_id=workbook_id, mode="summary", sheet="明细")
+                assert "找不到" in await invoke(other, "read_chat_file", file_id=workbook_id, mode="summary", sheet="明细")
                 assert reads == []
-                structure = json.loads(await invoke(owner, "read_file", file_id=workbook_id, mode="summary"))
+                structure = json.loads(await invoke(owner, "read_chat_file", file_id=workbook_id, mode="summary"))
                 assert structure["sheets"] == [{"name": "明细", "total_lines": 4}]
-                preview = json.loads(await invoke(owner, "read_file", file_id=workbook_id, mode="summary", sheet="明细"))
+                preview = json.loads(await invoke(owner, "read_chat_file", file_id=workbook_id, mode="summary", sheet="明细"))
                 assert preview["preview"] == [
                     {"line": 1, "cells": {}, "truncated": False},
                     {"line": 2, "cells": {"A": "订单号", "B": "金额", "C": "状态"}, "truncated": False},
@@ -474,11 +471,11 @@ def test_chat_file_permissions_and_tool_roundtrip(guarded_client, monkeypatch, t
                 ]
                 assert [key for key, _ in reads] == [summary_key, summary_key]
                 service.storage.delete_object(BUCKET, summary_key)
-                historical = json.loads(await invoke(owner, "read_file", file_id=workbook_id, mode="summary", sheet="明细"))
+                historical = json.loads(await invoke(owner, "read_chat_file", file_id=workbook_id, mode="summary", sheet="明细"))
                 assert historical == preview
                 assert reads[-1][0] == f"{workbook_id}/parsed-v1.json"
                 match = json.loads(await invoke(
-                    owner, "grep_file", file_id=workbook_id, sheet="明细", pattern="X123",
+                    owner, "grep_chat_file", file_id=workbook_id, sheet="明细", pattern="X123",
                     exact=True, match_column="a", return_columns=["B", "C"],
                 ))
                 assert match["matches"] == [{
@@ -495,7 +492,7 @@ def test_chat_file_permissions_and_tool_roundtrip(guarded_client, monkeypatch, t
                 assert file_id not in {item["file_id"] for item in visible}
                 favorites = (await client.get("/api/files?favorite=true", headers=owner_headers)).json()["files"]
                 assert [item["file_id"] for item in favorites] == [file_id]
-                tool_favorites = json.loads(await invoke(owner, "list_files", favorite=True))
+                tool_favorites = json.loads(await invoke(owner, "list_chat_files", favorite=True))
                 assert [item["file_id"] for item in tool_favorites["files"]] == [file_id]
                 assert (await client.put(retention_path, headers=owner_headers, json={"retention_days": 1})).status_code == 200
                 assert (await client.get(retention_path, headers=other_headers)).json() == {"retention_days": None}

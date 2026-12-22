@@ -9,13 +9,12 @@ from deepclaw.middleware.files.formats import extract_document, generate_xlsx
 from deepclaw.middleware.files.query import inspect_document, read_lines, search_lines
 
 
-@pytest.mark.parametrize("keep_workspace_tools, pages, extension", [(False, None, ".pdf"), (True, [1], ".pdf"), (False, None, ".doc")])
-def test_page_document_read_reaches_model_as_an_image(monkeypatch, keep_workspace_tools, pages, extension):
+@pytest.mark.parametrize("pages, extension", [(None, ".pdf"), ([1], ".pdf"), (None, ".doc")])
+def test_page_document_read_reaches_model_as_an_image(monkeypatch, pages, extension):
     """验证只有图片的 PDF 通过工具进入模型请求，图状态只保留页码。
 
     Args:
         monkeypatch: 替换文件服务与读取权限。
-        keep_workspace_tools: 保留 DeepAgent 工作区工具时使用聊天文件别名。
         pages: 显式选页，或自动选取无文字页。
         extension: 文件后缀。
     """
@@ -101,7 +100,7 @@ def test_page_document_read_reaches_model_as_an_image(monkeypatch, keep_workspac
             observed.append(messages)
             return super()._generate(messages, *args, **kwargs)
 
-    read_name = "read_chat_file" if keep_workspace_tools else "read_file"
+    read_name = "read_chat_file"
     arguments = {"file_id": "report"}
     if pages is not None:
         arguments["pages"] = pages
@@ -109,7 +108,7 @@ def test_page_document_read_reaches_model_as_an_image(monkeypatch, keep_workspac
         AIMessage(content="", tool_calls=[{"name": read_name, "id": "view-1", "args": arguments}]),
         AIMessage(content="done"),
     ])
-    agent = create_agent(model, middleware=[middleware.FileMiddleware(keep_workspace_tools=keep_workspace_tools)])
+    agent = create_agent(model, middleware=[middleware.FileMiddleware()])
     state = asyncio.run(agent.ainvoke(
         {"messages": [HumanMessage(content="看 PDF")]},
         {"configurable": {"langgraph_auth_user": SimpleNamespace(identity="alice", permissions=[])}},

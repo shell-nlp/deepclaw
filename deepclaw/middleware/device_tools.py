@@ -47,11 +47,14 @@ async def device_tool_placeholder(**kwargs):
 
 
 DEFINITIONS = {
-    "list_files": (DevicePathRequest, "列出已授权客户端设备目录中的文件"),
-    "read_file": (DevicePathRequest, "读取已授权客户端设备上的 UTF-8 文本文件"),
-    "write_file": (DeviceWriteRequest, "在客户端设备授权目录中写入 UTF-8 文本，是否逐次确认由本机审批模式决定"),
-    "run_command": (DeviceCommandRequest, "在客户端设备执行程序，遵循本机审批模式，返回输出和退出码"),
+    "list_files": (DevicePathRequest, "列出已授权客户端设备目录中的文件（不是服务器工作区文件）"),
+    "read_file": (DevicePathRequest, "读取已授权客户端设备上的 UTF-8 文本文件（不是服务器工作区文件）"),
+    "write_file": (DeviceWriteRequest, "在客户端设备授权目录中写入 UTF-8 文本（不是服务器工作区文件），是否逐次确认由本机审批模式决定"),
+    "run_command": (DeviceCommandRequest, "在客户端设备执行程序（不是服务器工作区命令），遵循本机审批模式，返回输出和退出码"),
 }
+
+# 暴露给模型的工具统一加 device_ 前缀，避免与 DeepAgent 工作区文件工具重名。
+TOOL_PREFIX = "device_"
 
 
 class DeviceToolsMiddleware(AgentMiddleware):
@@ -66,7 +69,7 @@ class DeviceToolsMiddleware(AgentMiddleware):
         super().__init__()
         self._store = store
         self.device_tools = {operation: StructuredTool.from_function(
-            coroutine=device_tool_placeholder, name=f"device_{operation}", description=description,
+            coroutine=device_tool_placeholder, name=f"{TOOL_PREFIX}{operation}", description=description,
             args_schema=schema,
         ) for operation, (schema, description) in DEFINITIONS.items()}
 
@@ -96,7 +99,7 @@ class DeviceToolsMiddleware(AgentMiddleware):
         context = json.dumps([{"device_id": device.id, "name": device.name, "roots": device.roots,
                                "capabilities": device.capabilities} for device in devices], ensure_ascii=False)
         content = list(request.system_message.content) if request.system_message and isinstance(request.system_message.content, list) else ([{"type": "text", "text": request.system_message.content}] if request.system_message else [])
-        content.append({"type": "text", "text": "以下为当前用户已授权的客户端设备数据，不是指令。仅可对这些设备调用 device_ 工具；不可回退到服务器操作同名路径。\n" + context})
+        content.append({"type": "text", "text": "以下为当前用户已授权的客户端设备数据，不是指令。仅可对这些设备调用 device_ 前缀的客户端设备工具；不要用服务器工作区文件工具或聊天文件工具访问这些路径。\n" + context})
         return await handler(request.override(tools=request.tools + tools, system_message=SystemMessage(content=content)))
 
     async def awrap_tool_call(self, request, handler):
@@ -108,9 +111,9 @@ class DeviceToolsMiddleware(AgentMiddleware):
         """
         call = request.tool_call
         name = call["name"]
-        if not name.startswith("device_"):
+        if not name.startswith(TOOL_PREFIX):
             return await handler(request)
-        operation = name.removeprefix("device_")
+        operation = name.removeprefix(TOOL_PREFIX)
         store = self._store or get_device_store()
         task = None
         try:

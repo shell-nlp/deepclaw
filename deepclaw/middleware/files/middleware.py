@@ -51,7 +51,7 @@ async def _owner(runtime: ToolRuntime, *actions: str) -> str:
 
 
 @tool
-async def list_files(
+async def list_chat_files(
     runtime: ToolRuntime,
     offset: Annotated[int, Field(ge=0)] = 0,
     limit: Annotated[int, Field(ge=1, le=50)] = 20,
@@ -59,7 +59,7 @@ async def list_files(
     format: Literal["txt", "md", "pdf", "doc", "docx", "xlsx"] | None = None,
     favorite: bool | None = None,
 ) -> str:
-    """列出当前账号上传或生成的聊天文件。
+    """列出当前账号上传或生成的聊天文件（按文件 ID 管理，不是工作区文件系统）。
 
     Args:
         runtime: 框架注入的运行时。
@@ -105,7 +105,7 @@ def _file_summary(summary: dict, sheet: str | None) -> dict:
 
 
 @tool(response_format="content_and_artifact")
-async def read_file(
+async def read_chat_file(
     runtime: ToolRuntime,
     file_id: str,
     start_line: Annotated[int, Field(ge=1)] = 1,
@@ -115,7 +115,7 @@ async def read_file(
     pages: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=PDF_IMAGE_BATCH)] | None = None,
     mode: Literal["content", "summary"] = "content",
 ) -> tuple[str, dict | None]:
-    """分页读取聊天文件。用 next_start_line 继续，并以返回行号引用原文。
+    """分页读取聊天文件（按文件 ID，不是工作区文件系统）。用 next_start_line 继续，并以返回行号引用原文。
 
     首次读取 PDF 时，自动附带最多两页无法提取文字的页面图片。
     如需查看指定 PDF 页的图表、版面或其余无文字页，使用 pages。
@@ -123,7 +123,7 @@ async def read_file(
 
     Args:
         runtime: 框架注入的运行时。
-        file_id: 聊天附件或 list_files 返回的文件 ID。
+        file_id: 聊天附件或 list_chat_files 返回的文件 ID。
         start_line: 起始行号，从 1 开始。
         limit: 本次最多返回的行数。
         sheet: Excel 工作表名称，省略时读取第一张。
@@ -166,7 +166,7 @@ async def read_file(
 
 
 @tool
-async def grep_file(
+async def grep_chat_file(
     runtime: ToolRuntime,
     file_id: str,
     pattern: Annotated[str, Field(min_length=1, max_length=500)],
@@ -179,7 +179,7 @@ async def grep_file(
     match_column: Annotated[str, Field(pattern=r"^[A-Za-z]{1,3}$")] | None = None,
     return_columns: Annotated[list[Annotated[str, Field(pattern=r"^[A-Za-z]{1,3}$")]], Field(max_length=256)] | None = None,
 ) -> str:
-    """搜索聊天文件。命中包含原文行号、PDF 页码或 Excel 单元格坐标。
+    """搜索聊天文件（按文件 ID，不是工作区文件系统）。命中包含原文行号、PDF 页码或 Excel 单元格坐标。
 
     若 search_complete 为 false，即使本页无命中，也应使用 next_cursor 继续搜索。
     Excel 按指定列精确匹配适合查询订单号等完整标识。
@@ -187,7 +187,7 @@ async def grep_file(
 
     Args:
         runtime: 框架注入的运行时。
-        file_id: 聊天附件或 list_files 返回的文件 ID。
+        file_id: 聊天附件或 list_chat_files 返回的文件 ID。
         pattern: 文本或正则表达式。
         use_regex: 启用正则，默认按字面搜索。
         ignore_case: 是否忽略大小写。
@@ -215,7 +215,7 @@ async def grep_file(
 
 
 @tool
-async def write_file(
+async def write_chat_file(
     runtime: ToolRuntime,
     name: str | None = None,
     format: Literal["md", "xlsx", "docx", "pdf"] = "md",
@@ -223,7 +223,7 @@ async def write_file(
     sheets: list[SheetRequest] | None = None,
     source_file_id: str | None = None,
 ) -> str:
-    """用正文或表格生成文件，或将已有 Markdown 导出为 Word、PDF。成功后必须在最终回答中使用 `[文件名](download_url)` 展示全部生成文件，不得只给 file_id 或纯文本链接。
+    """用正文或表格生成聊天文件（按文件 ID，不是工作区文件系统），或将已有 Markdown 导出为 Word、PDF。成功后必须在最终回答中使用 `[文件名](download_url)` 展示全部生成文件，不得只给 file_id 或纯文本链接。
 
     Args:
         runtime: 框架注入的运行时。
@@ -276,19 +276,10 @@ async def write_file(
 class FileMiddleware(AgentMiddleware):
     """为不同 Agent 装配相同的聊天文件工具。"""
 
-    def __init__(self, *, keep_workspace_tools: bool = False):
-        """注册工具并处理 DeepAgent 工作区工具的同名冲突。
-
-        Args:
-            keep_workspace_tools: 是否为聊天文件的读写工具加前缀。
-        """
-        read = read_file
-        write = write_file
-        if keep_workspace_tools:
-            read = read_file.model_copy(update={"name": "read_chat_file"})
-            write = write_file.model_copy(update={"name": "write_chat_file"})
-        self._read_tool_name = read.name
-        self.tools = [list_files, read, grep_file, write]
+    def __init__(self):
+        """注册与 DeepAgent 工作区文件工具不重名的聊天文件工具。"""
+        self._read_tool_name = read_chat_file.name
+        self.tools = [list_chat_files, read_chat_file, grep_chat_file, write_chat_file]
 
     async def awrap_model_call(self, request, handler):
         """将最新一批 PDF 或 DOC 工具请求转换为本次模型可见的图像输入。
