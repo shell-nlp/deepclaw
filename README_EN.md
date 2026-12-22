@@ -73,7 +73,7 @@ It fits these situations:
 
 ### Client devices
 
-The "My devices" page pairs multiple computers and shows permissions and task records. Install the [desktop assistant](desktop/README.md), select local directories, enable access locally, then select the device in chat. Local approval has two modes: request approval before writes and commands, or automatically execute enabled capabilities. The installed assistant checks for updates hourly and only downloads and installs when the user clicks to update. Access turns off after disconnect or exit. The desktop uses Electron and TypeScript with the existing Python server. See [deployment and permission boundaries](docs/local-devices.md) and [client device execution architecture](#client-device-execution-architecture) for the implementation flow.
+The "My devices" page pairs multiple computers and shows permissions and task records. Install the [desktop assistant](desktop/README.md), select local directories, enable access locally, then select the device in chat. Local approval has two modes: request approval before writes and commands, or automatically execute enabled capabilities. The installed assistant checks for updates hourly and only downloads and installs when the user clicks to update. Access turns off after disconnect or exit. The desktop uses Tauri v2 + Rust on Windows and Linux with the existing Python server. See [deployment and permission boundaries](docs/local-devices.md) and [client device execution architecture](#client-device-execution-architecture) for the implementation flow.
 
 ![Web device management](assets/img/devices-web.png)
 
@@ -294,7 +294,7 @@ Browser  ·  Feishu  ·  DingTalk  ·  WeChat ClawBot
 
 ### Client Device Execution Architecture
 
-Device support spans three layers: the browser/IM, the FastAPI server, and the Electron desktop assistant. The browser never connects to the desktop directly; every command goes through the server-side task queue. The server only handles pairing, task queuing and state transitions, while the raw device credentials, file access, command execution and approvals stay on the local machine. Solid arrows show the main path of one `device_*` tool call; dotted arrows show heartbeat and installer/update checks.
+Device support spans three layers: the browser/IM, the FastAPI server, and the Tauri/Rust desktop assistant. The browser never connects to the desktop directly; every command goes through the server-side task queue. The server only handles pairing, task queuing and state transitions, while the raw device credentials, file access, command execution and approvals stay on the local machine. Solid arrows show the main path of one `device_*` tool call; dotted arrows show heartbeat and installer/update checks.
 
 ```mermaid
 flowchart TB
@@ -314,14 +314,14 @@ flowchart TB
 
   DB[("Shared database<br/>PostgreSQL or .deepclaw/devices.db")]
 
-  subgraph LOCAL["Electron desktop assistant (main process)"]
-    PAIR["Pairing<br/>one-time code → dd_ token → safeStorage"]
+  subgraph LOCAL["Tauri / Rust desktop assistant"]
+    PAIR["Pairing<br/>one-time code → dd_ token → DPAPI / Secret Service"]
     RUNNER["Runner<br/>WSS · heartbeat · reconnect · revision"]
     JOURNAL["Journal (SQLite)<br/>task dedupe · event sequence · pending events"]
     PERM["Local policy<br/>master switch · roots · capabilities · approval mode"]
     EXEC["Executor<br/>read / write / command"]
-    PANEL["Renderer<br/>permissions · approval · tasks"]
-    UPD["electron-updater<br/>hourly check, install on click"]
+    PANEL["React WebView UI<br/>permissions · approval · tasks"]
+    UPD["Rust updater<br/>hourly check, install on click"]
   end
 
   WEB -->|"login token: pairing code / polling / cancel / revoke"| API
@@ -350,12 +350,12 @@ flowchart TB
   UPD -.->|"check latest.yml"| PKG
 ```
 
-1. **Pairing and credentials**: the web page issues a one-time code valid for five minutes (only its hash is stored). The desktop calls `POST /api/devices/pairings/claim` to exchange it for a `dd_` device token, then stores the credentials locally with the OS `safeStorage`.
+1. **Pairing and credentials**: the web page issues a one-time code valid for five minutes (only its hash is stored). The desktop calls `POST /api/devices/pairings/claim` to exchange it for a `dd_` device token, then stores it with Windows DPAPI or the Linux Secret Service.
 2. **Connection and presence**: the desktop opens `WSS /api/devices/connect`. An atomic database lease keeps one active connection per device; a heartbeat runs every 10 seconds, a device with no lease renewal for 30 seconds is offline, and a lost connection switches local access off. The web page refreshes device state every 10 seconds.
 3. **Local policy**: the master switch is off by default and stays off after a restart. Authorized roots, capabilities (`files.read` / `files.write` / `command.run`) and the approval mode are controlled only on the local machine and reported with a monotonically increasing `revision`. Changing roots, capabilities or the switch cancels unfinished tasks from the previous revision.
 4. **Tool injection**: `DeviceToolsMiddleware` injects `device_*` tools before each model call based on the trusted user, online/enabled state and the run's `device_id`. Guests, disabled devices, or a run with an explicitly empty `device_id` get no device tools; the model cannot fall back to executing the same path on the server.
 5. **Tasks and events**: a stable task ID is derived from user, device, thread and tool-call ID. The desktop persists the task in local SQLite before approval or execution, and output plus terminal state are acknowledged by sequence. The server never moves a terminal task backwards, and reconnects do not replay already executed commands. Cancellation is persisted as intent first; a running process reports `cancelled` only after it actually exits. On client restart, unfinished tasks become `cancelled` or `uncertain` and are never retried automatically.
-6. **Storage and distribution**: `devices`, `device_pairings` and `device_tasks` are three standalone tables stored with the metadata database in PostgreSQL or `.deepclaw/devices.db`. The Windows installer and `latest.yml` are served by read-only routes; the desktop checks hourly and downloads only after the user clicks.
+6. **Storage and distribution**: `devices`, `device_pairings` and `device_tasks` are three standalone tables stored with the metadata database in PostgreSQL or `.deepclaw/devices.db`. The Windows installer, Linux AppImage and `latest.yml` are served by read-only routes; the Windows desktop checks hourly and downloads only after the user clicks, while Linux updates via a re-downloaded package or the package manager.
 
 See [client device execution](docs/local-devices.md) for the detailed permission boundary, approval modes and deployment guidance.
 

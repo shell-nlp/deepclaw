@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "DeepClaw 本机助手主窗口权限",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

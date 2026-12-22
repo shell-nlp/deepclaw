@@ -19,6 +19,7 @@ def installer_client(tmp_path, monkeypatch):
         monkeypatch: 隔离发布路径。
     """
     monkeypatch.setattr(installer, "INSTALLER_PATH", tmp_path / installer.INSTALLER_NAME)
+    monkeypatch.setattr(installer, "LINUX_INSTALLER_PATH", tmp_path / installer.LINUX_INSTALLER_NAME)
     app = FastAPI()
     app.include_router(router)
     with TestClient(app) as client:
@@ -35,9 +36,17 @@ def test_installer_unpublished_and_empty(installer_client):
         if empty:
             installer.INSTALLER_PATH.touch()
         response = installer_client.get("/api/devices/installer")
-        assert response.json() == {"available": False, "size_bytes": None}
+        assert response.json() == {
+            "available": False,
+            "size_bytes": None,
+            "linux_available": False,
+            "linux_size_bytes": None,
+        }
         assert response.headers["cache-control"] == "no-store"
         response = installer_client.get("/api/devices/installer/windows-x64")
+        assert response.status_code == 404
+        assert "暂未发布" in response.json()["detail"]
+        response = installer_client.get("/api/devices/installer/linux-x64")
         assert response.status_code == 404
         assert "暂未发布" in response.json()["detail"]
 
@@ -51,7 +60,10 @@ def test_installer_download_and_range_without_login(installer_client):
     content = b"MZ-test-installer"
     installer.INSTALLER_PATH.write_bytes(content)
     assert installer_client.get("/api/devices/installer").json() == {
-        "available": True, "size_bytes": len(content),
+        "available": True,
+        "size_bytes": len(content),
+        "linux_available": False,
+        "linux_size_bytes": None,
     }
     response = installer_client.get("/api/devices/installer/windows-x64")
     assert response.status_code == 200
@@ -61,6 +73,30 @@ def test_installer_download_and_range_without_login(installer_client):
     response = installer_client.get("/api/devices/installer/windows-x64", headers={"Range": "bytes=0-1"})
     assert response.status_code == 206
     assert response.content == b"MZ"
+
+
+def test_linux_installer_download_and_range(installer_client):
+    """Linux AppImage 提供真实附件下载与范围读取。
+
+    Args:
+        installer_client: 隔离 HTTP 客户端。
+    """
+    content = b"\x7fELF-linux-appimage"
+    installer.LINUX_INSTALLER_PATH.write_bytes(content)
+    assert installer_client.get("/api/devices/installer").json() == {
+        "available": False,
+        "size_bytes": None,
+        "linux_available": True,
+        "linux_size_bytes": len(content),
+    }
+    response = installer_client.get("/api/devices/installer/linux-x64")
+    assert response.status_code == 200
+    assert response.content == content
+    assert response.headers["content-type"] == "application/octet-stream"
+    assert f'attachment; filename="{installer.LINUX_INSTALLER_NAME}"' == response.headers["content-disposition"]
+    response = installer_client.get("/api/devices/installer/linux-x64", headers={"Range": "bytes=0-3"})
+    assert response.status_code == 206
+    assert response.content == b"\x7fELF"
 
 
 def test_update_manifest_and_versioned_files(installer_client):

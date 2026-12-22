@@ -1,6 +1,3 @@
 allowBuilds:
-  electron: true
+  electron: set this to true or false
   esbuild: true
-  electron-winstaller: false
-overrides:
-  'app-builder-lib>@electron/get': 3.1.0

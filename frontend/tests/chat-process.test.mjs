@@ -123,6 +123,10 @@ test('安装包发布后提供真实附件链接，未发布或加载失败时�
   }
   assert.match(render({ status: 'unavailable' }), /请联系管理员/)
   assert.match(render({ status: 'error' }), /请检查网络后重试/)
+  const linux = render({ status: 'available', sizeBytes: 0, linuxAvailable: true, linuxSizeBytes: 10485760 })
+  assert.match(linux, /href="\/api\/devices\/installer\/linux-x64"/)
+  assert.match(linux, /download="DeepClaw-linux-x64.AppImage"/)
+  assert.match(linux, /Linux x64 · 10\.0 MB/)
 })
 
 test('设备选择默认不启用，网页仅展示授权并引导本机开启', () => {

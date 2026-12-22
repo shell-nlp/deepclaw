@@ -8,7 +8,7 @@ flowchart LR
   G[服务端通用智能体] -->|动态设备工具| M[设备中间件]
   M --> Q[(共享数据库：任务与输出)]
   A --> Q
-  D[Electron 本机助手] -->|设备专用凭据：主动 WSS| A
+  D[Tauri 本机助手] -->|设备专用凭据：主动 WSS| A
   D --> S{本机总开关与能力校验}
   S -->|读取| F[授权目录文件工具]
   S -->|请求批准模式：写入或命令| H[本机人工确认]
@@ -17,7 +17,7 @@ flowchart LR
   X -->|输出与最终状态| D
 ```
 
-桌面端全部使用 TypeScript，复用现有 Python 服务端。网页不能打开本机授权；配对、客户端启动与重连均默认关闭。服务端从登录身份覆盖 `state.user_id`，设备归属按用户隔离，管理员也不能操作他人的设备。
+桌面端使用 Tauri v2 + Rust 与 TypeScript，复用现有 Python 服务端。网页不能打开本机授权；配对、客户端启动与重连均默认关闭。服务端从登录身份覆盖 `state.user_id`，设备归属按用户隔离，管理员也不能操作他人的设备。
 
 网页聊天显式发送 `state.device_id`：空值禁用本轮设备工具，非空只允许该设备。IM 未传该字段时可使用当前用户已开启的设备。模型调用时才注入在线、开启设备的名称、目录与能力；关闭后不再注入新信息，但已经进入聊天历史的内容不会被追溯删除。
 
@@ -65,35 +65,37 @@ sequenceDiagram
 
 ### 下载安装
 
-网页「我的设备」提供「下载 Windows 本机助手」按钮。下载后运行安装向导，打开本机助手，再在网页点击「连接新设备」生成配对码；在助手中输入当前服务器地址和配对码，选择目录后开启访问。目前提供 Windows x64 安装包。
+网页「我的设备」按服务器已发布的安装包提供「下载 Windows 本机助手」与「下载 Linux 本机助手」按钮。下载后运行安装包，打开本机助手，再在网页点击「连接新设备」生成配对码；在助手中输入当前服务器地址和配对码，选择目录后开启访问。Windows 分发固定文件 `DeepClaw-Setup-x64.exe`，Linux 分发固定文件 `DeepClaw-linux-x64.AppImage`。
 
-在 `desktop` 目录执行 `pnpm package:win` 会生成 NSIS 安装包，并自动发布至仓库的 `.deepclaw/downloads/DeepClaw-Setup-x64.exe`。已有安装包可执行 `node scripts/publish-installer.mjs` 单独发布。安装包为构建产物，不进入 Git。
+在 `desktop` 目录执行 `pnpm package:win` 会通过 Tauri 构建在 `src-tauri/target/release/bundle/nsis/` 生成 NSIS 安装包，由发布脚本复制/重命名为 `release/DeepClaw-Setup-x64-<版本>.exe`，并自动发布至仓库的 `.deepclaw/downloads/DeepClaw-Setup-x64.exe`。已有安装包可执行 `node scripts/publish-installer.mjs` 单独发布。安装包为构建产物，不进入 Git。
 
-服务端公开 `GET /api/devices/installer` 查询发布状态，`GET /api/devices/installer/windows-x64` 下载附件（支持范围请求）。仅分发固定文件，不接受路径参数；下载无需登录，设备配对仍需登录。缺包或空文件时网页显示暂未发布并提供重新检查。
+Linux 环境安装 `libwebkit2gtk-4.1-dev`、`libgtk-3-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev`、`libssl-dev`、`pkg-config`、`build-essential` 后执行 `pnpm package:linux`，会在 `src-tauri/target/release/bundle/deb/` 与 `src-tauri/target/release/bundle/appimage/` 生成 `.deb` 和 `.AppImage`，并由 `scripts/publish-linux.mjs` 把 AppImage 复制/发布为 `.deepclaw/downloads/DeepClaw-linux-x64.AppImage`；已有 AppImage 可执行 `node scripts/publish-linux.mjs` 单独发布。设备令牌由 Secret Service（GNOME Keyring / KWallet）保存。
 
-Docker 镜像不内置安装包。部署时将安装包目录只读挂载至 `/deepclaw/.deepclaw/downloads`，文件名必须为 `DeepClaw-Setup-x64.exe`；多实例使用相同发布文件，例如 Compose 服务配置：
+服务端公开 `GET /api/devices/installer` 查询发布状态（含 Windows 与 Linux 发布状态），`GET /api/devices/installer/windows-x64` 与 `GET /api/devices/installer/linux-x64` 下载对应附件（支持范围请求）。仅分发固定文件，不接受路径参数；下载无需登录，设备配对仍需登录。缺包或空文件时网页显示暂未发布并提供重新检查。
+
+Docker 镜像不内置安装包。部署时将安装包目录只读挂载至 `/deepclaw/.deepclaw/downloads`，Windows 文件名必须为 `DeepClaw-Setup-x64.exe`，Linux 文件名必须为 `DeepClaw-linux-x64.AppImage`；多实例使用相同发布文件，例如 Compose 服务配置：
 
 ```yaml
 volumes:
   - ./desktop-downloads:/deepclaw/.deepclaw/downloads:ro
 ```
 
-将构建生成的 `.deepclaw/downloads` 整体复制到宿主机 `desktop-downloads`，包含固定下载安装包与 `updates/` 下的版本文件、blockmap、`latest.yml`；确保容器用户可读。发布时先传版本文件，最后原子替换清单，防止客户端读到半成品。无需为安装包分发执行数据库迁移。
+将构建生成的 `.deepclaw/downloads` 整体复制到宿主机 `desktop-downloads`，包含固定下载安装包与 `updates/` 下的版本文件、`latest.yml`（blockmap 若存在则一并包含）；确保容器用户可读。发布时先传版本文件，最后原子替换清单，防止客户端读到半成品。无需为安装包分发执行数据库迁移。
 
 ### 用户主动更新
 
-Windows 安装版使用 electron-updater 连接已配对服务器的 `/api/devices/updates/`。配对后立即检查，之后每小时检查一次；断线时仍使用已保存的服务器检查，解绑后停止检查。发现新版本时显示面板与一次系统通知，通知只打开助手，不触发安装。
+Windows 安装版通过 Rust 更新模块连接已配对服务器的 `/api/devices/updates/`。配对后立即检查，之后每小时检查一次；断线时仍使用已保存的服务器检查，解绑后停止检查。发现新版本时显示面板与一次系统通知，通知只打开助手，不触发安装。
 
-只有用户点击「更新并重启」才下载；禁止后台自动下载、降级，以及退出时自动安装。下载期间展示进度，库按清单 SHA-512 校验完整性；通过后停止本机任务、关闭访问，再安装并重启。检查或下载失败展示可重试错误，不暴露内部路径或错误堆栈。完全退出发生在下载期间时不继续触发安装。
+只有用户点击「更新并重启」才下载；禁止后台自动下载、降级，以及退出时自动安装。下载期间展示进度，客户端按清单 SHA-512 校验完整性；通过后停止本机任务、关闭访问，再安装并重启。检查或下载失败展示可重试错误，不暴露内部路径或错误堆栈。完全退出发生在下载期间时不继续触发安装。
 
-服务器只公开 `latest.yml` 和匹配 `DeepClaw-Setup-x64-<版本>.exe[.blockmap]` 的受控文件，支持范围读取。发布器禁止不同内容覆盖同一版本，多实例需同步同一目录。此更新通道没有新增数据库字段或迁移；生产发布仍应配置企业代码签名，并使用 HTTPS。
+服务器只公开 `latest.yml` 和匹配 `DeepClaw-Setup-x64-<版本>.exe[.blockmap]` 的受控文件，支持范围读取。发布器禁止不同内容覆盖同一版本，多实例需同步同一目录。此更新通道没有新增数据库字段或迁移；生产发布仍应配置企业代码签名，并使用 HTTPS。Linux 版本当前不启用该 Windows 安装包更新通道，更新面板会提示通过重新下载安装包或包管理器更新。
 
 | 项目 | 当前实现 |
 | --- | --- |
 | 数据库 | 配置 `PG_DATABASE_URL` 时共享 PostgreSQL；本地回退 `.deepclaw/devices.db` |
 | 任务路由 | 数据库队列，每连接约 1 秒轮询；暂不依赖 Redis |
 | 连接 | 数据库原子连接租约，同一设备只接收一个活动连接；心跳与连接标识防止旧连接覆盖 |
-| 凭据 | 五分钟高熵单次配对码；设备专用令牌，服务端只存散列；桌面端由系统 safeStorage 加密保存 |
+| 凭据 | 五分钟高熵单次配对码；设备专用令牌，服务端只存散列；Windows 由 DPAPI 加密保存，Linux 由系统 Secret Service 保存 |
 | 本机权限 | 总开关默认关闭；修改与命令单独开启；操作审批在本机选择请求批准或完全访问权限 |
 | 限额 | 任务十分钟过期，命令 1–300 秒；文本读写最大 256 KB，输出最大 128 KB，目录最多返回 1000 项 |
 | 历史 | 界面展示最近 50 项；任务去重记录保留，不提供自动清理，需按部署数据策略管理 |
