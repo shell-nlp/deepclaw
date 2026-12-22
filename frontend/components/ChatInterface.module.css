@@ -4048,7 +4048,7 @@ textarea.interruptInput {
   gap: 5px;
   min-height: 0;
   margin: 2px 0;
-  padding: 7px 6px;
+  padding: 7px 5px;
   border: 1px solid var(--sidebar-line);
   border-radius: 10px;
   background: #fafbfc;
@@ -4084,11 +4084,21 @@ textarea.interruptInput {
 }
 
 .chatHistoryTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   color: #52656b;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: uppercase;
+}
+
+.chatHistoryTitle svg {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  color: #5c7075;
 }
 
 .chatHistoryToggleIcon,
@@ -4126,7 +4136,7 @@ textarea.interruptInput {
   align-items: center;
   gap: 3px;
   width: 100%;
-  padding: 7px 8px;
+  padding: 7px 4px 7px 32px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
@@ -5286,25 +5296,29 @@ button.extensionListRow { cursor: pointer; }
 .modelRegistrySummary { display: grid; justify-items: end; gap: 3px; color: var(--text-muted); font-size: 12px; }
 .modelRegistrySummary strong { color: var(--text-primary); font-family: 'IBM Plex Mono', monospace; font-size: 28px; font-weight: 500; line-height: 1; }
 .modelRegistryGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.modelShelf { min-height: 0; padding: 16px; }
+.modelShelf { min-height: 0; padding: 18px; }
 .modelShelfHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border-subtle); }
 .modelShelfHeader h3 { margin: 2px 0 5px; font-size: 18px; }
-.modelShelfHeader p { margin: 0; color: var(--text-muted); font-size: 12px; }
-.modelActiveStrip { display: flex; align-items: center; gap: 8px; min-height: 42px; color: var(--text-muted); font-size: 11px; }
+.modelShelfHeader p { margin: 0; color: var(--text-secondary); font-size: 12px; }
+.modelActiveStrip { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--text-secondary); font-size: 12px; }
 .modelActiveStrip strong { color: var(--text-primary); font-weight: 650; }
-.modelPulse { width: 7px; height: 7px; border-radius: 50%; background: #4cb782; box-shadow: 0 0 0 4px rgba(76,183,130,.12); }
-.modelList { display: grid; gap: 0; }
-.modelRow { display: grid; grid-template-columns: 25px minmax(0, 1fr) auto; gap: 9px; align-items: center; padding: 12px 2px; border: 0; border-bottom: 1px solid var(--border-subtle); border-radius: 0; background: transparent; }
-.modelRow:last-child { border-bottom: 0; }
+.modelPulse { width: 7px; height: 7px; border-radius: 50%; background: #2f9e6f; box-shadow: 0 0 0 4px rgba(47, 158, 111, .14); }
+.modelList { display: grid; gap: 8px; }
+.modelRow { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 13px 14px; border: 1px solid rgba(32, 33, 36, 0.12); border-radius: 11px; background: #f8f9fc; transition: background 0.18s ease, border-color 0.18s ease; }
+.modelRow:hover { border-color: rgba(63, 91, 232, 0.24); background: #f3f6fd; }
+.modelRowActive { border-color: rgba(63, 91, 232, 0.3); background: rgba(63, 91, 232, 0.06); }
 .modelRowActive .modelRowTitle strong { color: var(--accent-primary); }
-.modelRowMark { display: grid; place-items: center; width: 23px; height: 23px; border-radius: 7px; background: #fff; color: var(--accent-primary); font-size: 13px; }
-.modelRowBody { min-width: 0; display: grid; gap: 3px; }
+.modelRowMark { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid rgba(63, 91, 232, 0.16); border-radius: 9px; background: var(--accent-soft); color: var(--accent-primary); font-size: 14px; font-weight: 700; }
+.modelRowBody { min-width: 0; display: grid; gap: 4px; }
 .modelRowTitle { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.modelRowTitle strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-size: 13px; }
-.modelRowMeta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-family: 'IBM Plex Mono', monospace; font-size: 11px; }
-.modelActiveBadge { padding: 2px 5px; border-radius: 4px; background: rgba(76,183,130,.13); color: #1f6f4b; font-size: 11px; white-space: nowrap; }
-.modelRowActions { display: flex; gap: 4px; opacity: .8; }
-.modelShelf .managementButton, .modelShelf .managementMinorButton, .modelShelf .managementDangerMinorButton { min-height: 30px; padding: 6px 9px; border-radius: 8px; font-size: 11px; }
+.modelRowTitle strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-size: 14px; font-weight: 650; }
+.modelRowMeta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #465463; font-family: 'IBM Plex Mono', monospace; font-size: 12px; line-height: 1.45; }
+.modelRowBody .modelRowMeta + .modelRowMeta { color: var(--text-secondary); }
+.modelActiveBadge { padding: 3px 7px; border-radius: 5px; background: rgba(18, 116, 95, 0.12); color: #12745f; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.modelRowActions { display: flex; gap: 6px; opacity: 1; }
+.modelShelf .managementButton, .modelShelf .managementMinorButton, .modelShelf .managementDangerMinorButton { min-height: 32px; padding: 6px 10px; border-radius: 8px; font-size: 12px; }
+.modelShelf .managementMinorButton { border-color: rgba(63, 91, 232, 0.3); }
+.modelShelf .managementDangerMinorButton { border-color: rgba(201, 80, 80, 0.3); }
 @media (max-width: 900px) { .modelRegistryGrid { grid-template-columns: 1fr; } }
 
 

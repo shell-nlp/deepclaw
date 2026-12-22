@@ -192,7 +192,10 @@ const hasSystemNavItems =
                   onClick={onToggleHistory}
                   aria-expanded={historyExpanded}
                 >
-                  <span className={styles.chatHistoryTitle}>聊天历史</span>
+                  <span className={styles.chatHistoryTitle}>
+                    <SidebarIcon name="history" />
+                    <span>聊天历史</span>
+                  </span>
                   <SidebarChevron
                     className={
                       historyExpanded
