@@ -117,8 +117,8 @@ async def read_chat_file(
 ) -> tuple[str, dict | None]:
     """分页读取聊天文件（按文件 ID，不是工作区文件系统）。用 next_start_line 继续，并以返回行号引用原文。
 
-    首次读取 PDF 时，自动附带最多两页无法提取文字的页面图片。
-    如需查看指定 PDF 页的图表、版面或其余无文字页，使用 pages。
+    首次读取 PDF 或 DOC 时，自动附带最多两页无法提取文字的页面图片。
+    如需查看指定 PDF 或 DOC 页的图表、版面或其余无文字页，使用 pages。
     使用 mode="summary" 查看文件结构、总行数、PDF 页数及无文字页。指定 Excel Sheet 可预览最多三行。
 
     Args:
@@ -149,7 +149,7 @@ async def read_chat_file(
         if pages is not None:
             image_pages = list(dict.fromkeys(pages))
             if any(page > document["page_count"] for page in image_pages):
-                raise ValueError(f"页码超出范围。该 PDF 共 {document['page_count']} 页。")
+                raise ValueError(f"页码超出范围。该文档共 {document['page_count']} 页。")
             result = {"page_count": document["page_count"]}
         else:
             result = await asyncio.to_thread(read_lines, document, sheet, start_line, limit, columns)
@@ -183,7 +183,7 @@ async def grep_chat_file(
 
     若 search_complete 为 false，即使本页无命中，也应使用 next_cursor 继续搜索。
     Excel 按指定列精确匹配适合查询订单号等完整标识。
-    PDF 的 pages_without_text 未参与搜索，可用聊天文件读取工具按页查看。
+    PDF 的 pages_without_text 未参与搜索，可用 read_chat_file 的 pages 参数按页查看。
 
     Args:
         runtime: 框架注入的运行时。
