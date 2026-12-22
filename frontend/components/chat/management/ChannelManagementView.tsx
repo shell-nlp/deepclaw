@@ -230,6 +230,11 @@ export function ChannelManagementView({
     () => buildBindingOwnerRows(filteredBindings),
     [filteredBindings]
   )
+  const hasBindingFilter =
+    bindingSearch.trim() !== '' ||
+    scope === 'all' ||
+    adminOwnerFilter.trim() !== '' ||
+    adminStatusFilter.trim() !== ''
   const selectedBinding = useMemo(
     () => filteredBindings.find((binding) => binding.id === selectedBindingId) || filteredBindings[0] || null,
     [filteredBindings, selectedBindingId]
@@ -421,7 +426,13 @@ export function ChannelManagementView({
       <div className={styles.channelPanelHeading}><strong>绑定列表</strong><span>{filteredBindings.length} 条 · {ownerRows.length} 个用户</span></div>
       <div>
         {ownerRows.length === 0 ? (
-          <div className={styles.extensionEmpty}><strong>没有匹配的绑定</strong><span>可调整筛选条件，或新增一个{currentChannelLabel}绑定。</span></div>
+          <div className={styles.extensionEmpty}>
+            {hasBindingFilter ? (
+              <><strong>没有匹配的绑定</strong><span>可调整筛选条件，或新增一个{currentChannelLabel}绑定。</span></>
+            ) : (
+              <><strong>还没有绑定</strong><span>点击右上角「新增绑定」创建第一个绑定。</span></>
+            )}
+          </div>
         ) : (
           ownerRows.map((row) => (
             <div key={row.ownerUserId} className={styles.channelOwnerGroup}>
@@ -447,7 +458,6 @@ export function ChannelManagementView({
     <div className={`${styles.managementWorkspace} ${styles.extensionWorkspace} ${styles.channelWorkspace}`}>
       <header className={styles.extensionHeading}>
         <div>
-          <span className={styles.extensionEyebrow}>CONNECTIONS / {channelPage === 'weixin' ? 'WECHAT' : 'FEISHU'}</span>
           <h2>{currentPageTitle}</h2>
           <p>{currentPageDescription}</p>
         </div>
@@ -461,16 +471,16 @@ export function ChannelManagementView({
       </header>
 
       <div className={styles.channelToolbar}>
-        <div className={styles.channelScope} role="group" aria-label="绑定查看范围">
-          <button
-            className={
-              scope === 'my' ? styles.channelScopeActive : ''
-            }
-            onClick={() => setScope('my')}
-          >
-            我的绑定
-          </button>
-          {canViewAdminScope ? (
+        {canViewAdminScope ? (
+          <div className={styles.channelScope} role="group" aria-label="绑定查看范围">
+            <button
+              className={
+                scope === 'my' ? styles.channelScopeActive : ''
+              }
+              onClick={() => setScope('my')}
+            >
+              我的绑定
+            </button>
             <button
               className={
                 scope === 'all'
@@ -481,8 +491,8 @@ export function ChannelManagementView({
             >
               全部绑定
             </button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
         <div className={styles.channelFilters}>
           {scope === 'all' && <>
             <input className={styles.channelFilterInput} value={adminOwnerFilter} onChange={(event) => setAdminOwnerFilter(event.target.value)} placeholder="所属用户 ID" aria-label="筛选所属用户" />
@@ -507,7 +517,7 @@ export function ChannelManagementView({
       {createOpen && (
         <div className={styles.extensionDialogOverlay} onMouseDown={(event) => { if (event.target === event.currentTarget) setCreateOpen(false) }}>
           <section className={`${styles.extensionDialog} ${styles.channelCreateDialog}`} role="dialog" aria-modal="true" aria-labelledby="channel-create-title">
-            <div className={styles.extensionDialogHeader}><div><span className={styles.extensionEyebrow}>NEW / {currentChannelLabel}</span><h3 id="channel-create-title">新增{currentChannelLabel}绑定</h3></div><button type="button" className={styles.extensionIconButton} aria-label="关闭新增绑定" onClick={() => setCreateOpen(false)}>×</button></div>
+            <div className={styles.extensionDialogHeader}><div><h3 id="channel-create-title">新增{currentChannelLabel}绑定</h3></div><button type="button" className={styles.extensionIconButton} aria-label="关闭新增绑定" onClick={() => setCreateOpen(false)}>×</button></div>
             <div className={styles.channelCreateFields}>
               <label>所属系统用户 ID<input className={styles.managementInput} value={channelPage === 'weixin' ? weixinOwnerUserId : feishuOwnerUserId} onChange={(event) => channelPage === 'weixin' ? setWeixinOwnerUserId(event.target.value) : setFeishuOwnerUserId(event.target.value)} /></label>
               <label>绑定备注名<input className={styles.managementInput} value={channelPage === 'weixin' ? weixinDisplayName : feishuDisplayName} onChange={(event) => channelPage === 'weixin' ? setWeixinDisplayName(event.target.value) : setFeishuDisplayName(event.target.value)} placeholder="便于识别的名称" /></label>
@@ -525,15 +535,16 @@ export function ChannelManagementView({
         </div>
       )}
 
-      <div className={styles.channelWorkspaceGrid}>
+      <div className={`${styles.channelWorkspaceGrid} ${filteredBindings.length === 0 ? styles.channelWorkspaceGridSingle : ''}`}>
         {ownerListSection}
+        {filteredBindings.length === 0 ? null : (
         <section className={styles.channelDetailPanel} aria-label="绑定详情">
           {!selectedBinding ? (
             <div className={styles.extensionEmpty}><strong>选择绑定查看详情</strong><span>选中左侧记录后，可检查状态和管理配置。</span></div>
           ) : (
             <>
               <div className={styles.channelDetailHeading}>
-                <div><span className={styles.extensionEyebrow}>BINDING / {selectedBinding.id}</span><h3>{selectedBinding.display_name || `绑定 ${selectedBinding.id}`}</h3><span className={styles.channelDetailSubtitle}>所属用户 {selectedBinding.owner_user_id} · 管理人 {selectedBinding.manager_user_id}</span></div>
+                <div><h3>{selectedBinding.display_name || `绑定 ${selectedBinding.id}`}</h3><span className={styles.channelDetailSubtitle}>所属用户 {selectedBinding.owner_user_id} · 管理人 {selectedBinding.manager_user_id}</span></div>
                 <span className={`${styles.channelStatus} ${selectedStatus === 'connected' ? styles.channelStatusConnected : selectedStatus === 'error' ? styles.channelStatusError : ''}`}>{selectedStatus}</span>
               </div>
               {channelPage === 'weixin' ? (
@@ -574,6 +585,7 @@ export function ChannelManagementView({
             </>
           )}
         </section>
+        )}
       </div>
     </div>
   )

@@ -34,7 +34,7 @@ export function CreateKnowledgeBaseModal({
     <div className={styles.extensionDialogOverlay} onClick={onClose}>
       <div className={`${styles.extensionDialog} ${styles.knowledgeModal}`} role="dialog" aria-modal="true" aria-labelledby="knowledge-modal-title" onClick={(event) => event.stopPropagation()}>
         <div className={styles.extensionDialogHeader}>
-          <div><span className={styles.extensionEyebrow}>KNOWLEDGE / {isEditing ? 'EDIT' : 'NEW'}</span><h3 id="knowledge-modal-title">{isEditing ? '编辑知识库' : '新建知识库'}</h3></div>
+          <div><h3 id="knowledge-modal-title">{isEditing ? '编辑知识库' : '新建知识库'}</h3></div>
           <button
             type="button"
             className={styles.extensionIconButton}

@@ -52,12 +52,10 @@ export function SkillManagementView({
     <div className={`${styles.managementWorkspace} ${styles.extensionWorkspace}`}>
       <header className={styles.extensionHeading}>
         <div>
-          <span className={styles.extensionEyebrow}>EXTENSIONS / SKILLS</span>
           <h2>技能管理</h2>
           <p>个人技能开关只影响当前账号；共用技能由管理员维护，开关会影响所有用户。</p>
         </div>
         <div className={styles.extensionHeadingActions}>
-          <span className={styles.extensionCount}>{total} 个技能</span>
           {canManageSharedSkills && (
             <label className={styles.extensionScopeSelect}>
               <span>上传到</span>

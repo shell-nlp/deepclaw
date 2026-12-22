@@ -20,13 +20,14 @@ type Preview = {
 }
 
 /** 显示并预览当前账号的上传文件和模型产物。Args: 请求、鉴权及当前账号的权限。 */
-export function FileKnowledgeView({ canRead, canWrite, isGuest, ownerId, requestJson, withAuthHeaders }: {
+export function FileKnowledgeView({ canRead, canWrite, isGuest, ownerId, requestJson, withAuthHeaders, onLogin }: {
   canRead: boolean
   canWrite: boolean
   isGuest: boolean
   ownerId: string
   requestJson: <T>(path: string, init?: RequestInit) => Promise<T>
   withAuthHeaders: () => HeadersInit
+  onLogin: () => void
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [offset, setOffset] = useState(0)
@@ -240,7 +241,11 @@ export function FileKnowledgeView({ canRead, canWrite, isGuest, ownerId, request
         </button>
       </>}
     </header>
-    {!canRead ? <p className={styles.empty}>{isGuest ? '登录后可使用文件知识库。' : '当前账号没有读取文件的权限。'}</p> : <>
+    {!canRead ? (isGuest ? <div className={`${styles.empty} ${styles.emptyState}`}>
+      <h2>登录后可使用文件知识库</h2>
+      <p>登录后可以查看上传文档、聊天附件和模型生成的文件。</p>
+      <button type="button" className={styles.primary} onClick={onLogin}>前往登录</button>
+    </div> : <p className={styles.empty}>当前账号没有读取文件的权限。</p>) : <>
       {actionError && <p className={styles.error} role="alert">{actionError}</p>}
       {uploadNotice && <p role="status">{uploadNotice}</p>}
       <div className={styles.toolbar}>

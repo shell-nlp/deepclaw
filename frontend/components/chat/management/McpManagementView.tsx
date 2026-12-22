@@ -77,8 +77,7 @@ export function McpManagementView({
     <div className={`${styles.managementWorkspace} ${styles.extensionWorkspace}`}>
       <header className={styles.extensionHeading}>
         <div>
-          <span className={styles.extensionEyebrow}>EXTENSIONS / MCP</span>
-          <h2>MCP 服务</h2>
+          <h2>MCP 管理</h2>
           <p>管理通用 Agent 可用的外部工具服务。</p>
         </div>
         <div className={styles.extensionHeadingActions}>
@@ -205,7 +204,6 @@ export function McpManagementView({
           <section className={styles.extensionDialog} role="dialog" aria-modal="true" aria-labelledby="mcp-editor-title">
             <div className={styles.extensionDialogHeader}>
               <div>
-                <span className={styles.extensionEyebrow}>MCP CONFIGURATION</span>
                 <h3 id="mcp-editor-title">批量配置</h3>
               </div>
               <button className={styles.extensionIconButton} onClick={() => setEditorOpen(false)} aria-label="关闭配置编辑器" title="关闭">×</button>

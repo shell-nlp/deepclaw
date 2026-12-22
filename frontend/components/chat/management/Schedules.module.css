@@ -2,7 +2,7 @@
   --border: #dce3eb;
   --ink: #172236;
   --muted: #516178;
-  max-width: 1040px;
+  max-width: 1320px;
   margin: 0 auto;
   color: var(--ink);
 }
@@ -21,7 +21,7 @@
 .page button, .notifications button {
   padding: 7px 12px;
   border: 1px solid #dce3eb;
-  border-radius: 6px;
+  border-radius: 8px;
   background: #fff;
   color: #233752;
   font: inherit;
@@ -30,10 +30,11 @@
 }
 
 .page button:disabled, .notifications button:disabled { opacity: .55; cursor: default; }
-.page button.primary { background: #3157c4; color: #fff; border-color: #3157c4; }
+.page button.primary { background: var(--accent-primary); color: #fff; border-color: var(--accent-primary); }
+.page button.primary:hover:not(:disabled) { background: #3049c9; border-color: #3049c9; }
 .page button.danger { color: #a52e37; }
 .page button:focus-visible, .bell:focus-visible, .notifications button:focus-visible {
-  outline: 2px solid #3157c4;
+  outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
 }
 
@@ -120,7 +121,7 @@
   padding: 1px 4px;
   border: 1px solid white;
   border-radius: 12px;
-  background: #3157c4;
+  background: var(--accent-primary);
   color: white;
   font-size: 11px;
 }
@@ -141,7 +142,7 @@
 .notifications h2 { font-size: 15px; margin: 0; }
 .notifications ol { list-style: none; overflow-y: auto; margin: 0; padding: 0; }
 .notifications li { border-top: 1px solid #edf0f5; overflow-wrap: anywhere; }
-.notifications li.unread { border-inline-start: 3px solid #3157c4; background: #f2f6ff; }
+.notifications li.unread { border-inline-start: 3px solid var(--accent-primary); background: #f2f6ff; }
 .notifications button.notificationRow {
   display: flex;
   gap: 8px;

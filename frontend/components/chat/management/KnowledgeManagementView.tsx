@@ -423,7 +423,6 @@ export function KnowledgeManagementView({
     <div className={`${styles.managementWorkspace} ${styles.extensionWorkspace} ${styles.knowledgeWorkspace}`}>
       <header className={styles.extensionHeading}>
         <div>
-          <span className={styles.extensionEyebrow}>KNOWLEDGE / LIBRARIES</span>
           <h2>知识库</h2>
           <p>集中管理用于检索和问答的资料。</p>
         </div>

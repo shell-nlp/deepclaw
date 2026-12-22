@@ -79,7 +79,6 @@ export function UsageOverviewView({ request_json, can_view_accounts }: {
   return <section className={styles.page} data-system-usage-overview>
     <header className={styles.header}>
       <div>
-        <span className={styles.eyebrow}>使用统计</span>
         <h1>使用概览</h1>
         <p>掌握当前活跃账号和问答使用情况。</p>
       </div>

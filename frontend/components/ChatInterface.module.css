@@ -2452,13 +2452,12 @@ textarea.interruptInput {
 
 .managementTopbar {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 16px;
-  padding: 0 0 14px;
+  margin-bottom: 20px;
+  padding: 0 0 24px;
   border: none;
-  border-bottom: 1px solid var(--border-subtle);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
@@ -2467,27 +2466,33 @@ textarea.interruptInput {
 .managementRouteInfo {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 0;
 }
 
 .managementRouteInfo h2 {
+  margin: 0 0 6px;
   font-family: 'Bricolage Grotesque', 'Manrope', sans-serif;
-  font-size: 20px;
-  line-height: 1.2;
+  font-size: 26px;
+  line-height: 1.22;
+  font-weight: 730;
   letter-spacing: -0.025em;
   color: var(--text-primary);
 }
 
 .managementRouteInfo p {
-  display: none;
+  display: block;
+  margin: 0;
+  color: #5f6b7a;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .managementBreadcrumb {
-  color: var(--accent-primary);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  color: var(--sidebar-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
 }
 
 .managementNoticeRow {
@@ -4492,13 +4497,13 @@ textarea.interruptInput {
 }
 
 .extensionHeading {
-  padding: 10px 0 32px;
+  padding: 0 0 24px;
 }
 
 .extensionHeading h2 {
-  margin: 6px 0 6px;
+  margin: 0 0 6px;
   color: var(--extension-ink);
-  font-size: 27px;
+  font-size: 26px;
   line-height: 1.22;
   font-weight: 730;
 }
@@ -4509,12 +4514,6 @@ textarea.interruptInput {
   color: var(--extension-muted);
   font-size: 13px;
   line-height: 1.5;
-}
-
-.extensionEyebrow {
-  color: #586a80;
-  font: 700 11px/1.3 'IBM Plex Mono', monospace;
-  letter-spacing: 0.1em;
 }
 
 .extensionHeadingActions,
@@ -4533,24 +4532,26 @@ textarea.interruptInput {
 
 .extensionPrimaryButton,
 .extensionSecondaryButton {
-  min-height: 37px;
+  min-height: 38px;
   padding: 0 15px;
-  border: 1px solid #28313d;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 650;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 }
 
 .extensionPrimaryButton {
-  background: #28313d;
+  border: 1px solid var(--accent-primary);
+  background: var(--accent-primary);
   color: #fff;
 }
 
-.extensionPrimaryButton:hover { background: #131b25; }
+.extensionPrimaryButton:hover:not(:disabled) { background: #3049c9; border-color: #3049c9; }
 .extensionPrimaryButton:disabled { opacity: 0.45; cursor: not-allowed; }
-.extensionSecondaryButton { background: #fff; color: var(--extension-ink); border-color: var(--extension-line); }
-.extensionSecondaryButton:hover { background: #f3f6f9; }
+.extensionSecondaryButton { border: 1px solid var(--border-subtle); background: #fff; color: var(--text-primary); }
+.extensionSecondaryButton:hover:not(:disabled) { background: rgba(63, 91, 232, 0.06); border-color: rgba(63, 91, 232, 0.22); }
+.extensionSecondaryButton:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .extensionSectionLabel {
   color: #394659;
@@ -4842,11 +4843,12 @@ button.extensionListRow { cursor: pointer; }
 .channelToolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 18px; }
 .channelScope { display: flex; align-items: center; gap: 20px; border-bottom: 1px solid #e2e9f0; }
 .channelScope button { min-height: 42px; padding: 0 3px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #56667c; font-size: 13px; font-weight: 600; cursor: pointer; }
-.channelScope .channelScopeActive { color: #233244; border-bottom-color: #273647; }
-.channelFilters { display: flex; align-items: center; justify-content: flex-end; gap: 9px; flex-wrap: wrap; }
+.channelScope .channelScopeActive { color: var(--accent-primary); border-bottom-color: var(--accent-primary); }
+.channelFilters { display: flex; align-items: center; justify-content: flex-end; gap: 9px; flex-wrap: wrap; margin-left: auto; }
 .channelFilterInput { width: 150px; height: 38px; min-width: 0; padding: 0 10px; border: 1px solid #e3e9f0; border-radius: 6px; background: white; color: #29384b; font-size: 12px; }
 .channelFilters .extensionSearch { width: 220px; }
 .channelWorkspaceGrid { display: grid; grid-template-columns: minmax(250px, 0.82fr) minmax(0, 1.5fr); align-items: start; gap: 18px; min-height: 0; }
+.channelWorkspaceGridSingle { grid-template-columns: minmax(0, 1fr); }
 .channelListPanel, .channelDetailPanel { min-width: 0; overflow: hidden; border: 1px solid #e3e9f0; border-radius: 8px; background: #fff; }
 .channelPanelHeading { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid #edf1f5; font-size: 13px; }
 .channelPanelHeading span { color: #687584; font-size: 11px; white-space: nowrap; }
@@ -4857,7 +4859,7 @@ button.extensionListRow { cursor: pointer; }
 .channelBindingRow { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 67px; padding: 10px 16px; border: 0; background: #fff; text-align: left; color: #273647; cursor: pointer; }
 .channelBindingRow + .channelBindingRow { border-top: 1px solid #f0f3f6; }
 .channelBindingRow:hover { background: #f8fafc; }
-.channelBindingRowActive { background: #f0f7f5; box-shadow: inset 0 0 0 1px rgba(35, 121, 102, 0.28); }
+.channelBindingRowActive { background: rgba(63, 91, 232, 0.07); box-shadow: inset 0 0 0 1px rgba(63, 91, 232, 0.22); }
 .channelBindingIcon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 6px; background: #e7f3ee; color: #237966; font-size: 13px; font-weight: 700; }
 .channelBindingIdentity { display: grid; gap: 4px; min-width: 0; flex: 1; }
 .channelBindingIdentity strong, .channelBindingIdentity small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -4894,7 +4896,7 @@ button.extensionListRow { cursor: pointer; }
 .channelCreateFields .managementInput { width: 100%; border-radius: 6px; }
 .channelCreateFields .channelCreateSwitch { display: flex; justify-content: space-between; align-items: center; }
 .channelCreateDialog .extensionDialogActions { justify-content: flex-end; }
-.channelWorkspace button:focus-visible, .channelWorkspace input:focus-visible, .channelWorkspace select:focus-visible { outline: 2px solid #5479a9; outline-offset: 2px; }
+.channelWorkspace button:focus-visible, .channelWorkspace input:focus-visible, .channelWorkspace select:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 
 @media (max-width: 1080px) { .channelWorkspaceGrid { grid-template-columns: 1fr; } }
 @media (max-width: 700px) {
@@ -5288,7 +5290,6 @@ button.extensionListRow { cursor: pointer; }
 .modelShelfHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border-subtle); }
 .modelShelfHeader h3 { margin: 2px 0 5px; font-size: 18px; }
 .modelShelfHeader p { margin: 0; color: var(--text-muted); font-size: 12px; }
-.modelShelfKicker { color: var(--accent-primary); font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: .1em; }
 .modelActiveStrip { display: flex; align-items: center; gap: 8px; min-height: 42px; color: var(--text-muted); font-size: 11px; }
 .modelActiveStrip strong { color: var(--text-primary); font-weight: 650; }
 .modelPulse { width: 7px; height: 7px; border-radius: 50%; background: #4cb782; box-shadow: 0 0 0 4px rgba(76,183,130,.12); }

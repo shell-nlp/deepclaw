@@ -421,7 +421,7 @@ export default function ChatInterface() {
               <FileKnowledgeView key={actor.userId} isGuest={actor.isGuest} ownerId={actor.userId}
                 canRead={actorCapabilities.canReadChatFiles}
                 canWrite={actorCapabilities.canWriteChatFiles}
-                requestJson={requestJson} withAuthHeaders={withAuthHeaders} />
+                requestJson={requestJson} withAuthHeaders={withAuthHeaders} onLogin={openLoginPage} />
             </div>
           ) : knowledgePage === 'users' ? (
             <div className={styles.managementViewport}>

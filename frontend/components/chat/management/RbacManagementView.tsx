@@ -202,7 +202,7 @@ export function RbacManagementView({
                 return <section className={styles.permissionGroup} key={group}>
                   <button type="button" className={styles.groupHeader} aria-expanded={expanded} onClick={() => setExpandedGroups((current) => current.includes(group) ? current.filter((item) => item !== group) : [...current, group])}>
                     <span><strong>{group}</strong><small>{permissions.length} 项功能</small></span>
-                    <span>{enabledCount} / {permissions.length} 已授权 <b>{expanded ? '⌃' : '⌄'}</b></span>
+                    <span>{enabledCount} / {permissions.length} 已授权 <svg className={styles.groupChevron} viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></span>
                   </button>
                   {expanded && <div className={styles.groupPermissions}>{permissions.map((permission) => {
                     const checked = enabledCodes.includes(permission.code)
