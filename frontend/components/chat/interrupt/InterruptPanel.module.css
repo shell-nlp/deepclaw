@@ -26,7 +26,7 @@
 .interruptContent { padding: 0 24px; }
 .interruptAction { padding: 18px 0 22px; border-top: 1px solid var(--approval-line); }
 .interruptActionHeader { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.toolGlyph { display: inline-flex; color: #8794ab; }
+.toolGlyph { display: inline-flex; color: #657490; }
 .interruptToolName { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .actionCount { margin-left: auto; white-space: nowrap; color: var(--approval-muted); font-size: 11px; }
 .interruptDescription { margin: 9px 0 0; color: var(--approval-muted); line-height: 1.7; font-size: 13px; overflow-wrap: anywhere; }

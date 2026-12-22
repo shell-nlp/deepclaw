@@ -1,7 +1,7 @@
 .page { width: 100%; max-width: 1180px; min-width: 0; margin: 0 auto; color: #172438; }
 .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
 .header h1 { margin: 0; font-size: 26px; line-height: 1.3; }
-.header p { margin: 8px 0 0; color: #61738a; font-size: 13px; line-height: 1.7; }
+.header p { margin: 8px 0 0; color: #53657a; font-size: 13px; line-height: 1.7; }
 .headerActions { display: flex; gap: 9px; }
 .primary, .secondary { min-height: 36px; padding: 6px 14px; border-radius: 7px; font: inherit; font-size: 13px; cursor: pointer; }
 .primary { border: 1px solid #245feb; background: #245feb; color: #fff; font-weight: 600; }
@@ -19,7 +19,7 @@
 .table td { padding: 12px 14px; border-top: 1px solid #e5ebf4; vertical-align: middle; }
 .table code { padding: 1px 5px; border-radius: 4px; background: #eef3fa; font-size: 12px; }
 .issuer { max-width: 320px; overflow-wrap: anywhere; color: #52647a; font-size: 12px; }
-.status { display: inline-flex; align-items: center; gap: 6px; color: #7a8799; font-size: 12px; }
+.status { display: inline-flex; align-items: center; gap: 6px; color: #56667c; font-size: 12px; }
 .status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #a9b4c1; }
 .status[data-on="true"] { color: #18765f; }
 .status[data-on="true"]::before { background: #1c9a79; }
@@ -28,7 +28,7 @@
 .link:hover { text-decoration: underline; }
 .linkDanger { border: 0; padding: 0; background: transparent; color: #a13c43; font: inherit; font-size: 13px; cursor: pointer; }
 .linkDanger:hover { text-decoration: underline; }
-.state { margin: 0; padding: 34px 16px; color: #738398; font-size: 13px; text-align: center; }
+.state { margin: 0; padding: 34px 16px; color: #56687c; font-size: 13px; text-align: center; }
 .editor { margin-top: 20px; padding: 18px 20px; border: 1px solid #dae3ef; border-radius: 12px; background: #fff; }
 .editorHeader { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .editorHeader h2 { margin: 0; color: #20344d; font-size: 15px; }
@@ -39,7 +39,7 @@
 .help {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
   width: 14px; height: 14px; border: 1px solid #b9c7d9; border-radius: 50%;
-  color: #6b7f98; font-size: 10px; font-weight: 700; line-height: 1; cursor: help;
+  color: #556880; font-size: 11px; font-weight: 700; line-height: 1; cursor: help;
   user-select: none; flex: none;
 }
 .help::after {
@@ -55,7 +55,7 @@
   min-width: 0; width: 100%; padding: 8px 10px; border: 1px solid #cdd9e7; border-radius: 7px;
   background: #fff; color: #20344d; font: inherit; font-size: 13px; font-weight: 400;
 }
-.field input:disabled { background: #f4f7fb; color: #7a8799; }
+.field input:disabled { background: #f4f7fb; color: #56667c; }
 .fieldWide textarea { resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 .callbackRow { display: flex; gap: 8px; }
 .callbackRow input { flex: 1; }

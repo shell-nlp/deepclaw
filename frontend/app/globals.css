@@ -12,10 +12,10 @@
   --ink-800: #122a35;
   --text-primary: #202124;
   --text-secondary: #4b5563;
-  --text-muted: #8b93a1;
+  --text-muted: #5f6b7a;
 
-  --accent-primary: #4d6bfe;
-  --accent-secondary: #718bff;
+  --accent-primary: #3f5be8;
+  --accent-secondary: #3550d0;
   --accent-tertiary: #d68a2e;
   --accent-soft: #edf1ff;
 
@@ -23,9 +23,9 @@
   --border-strong: rgba(32, 33, 36, 0.14);
   --border-glow: rgba(77, 107, 254, 0.24);
 
-  --success: #16866f;
-  --warning: #c47b2d;
-  --error: #c95050;
+  --success: #12745f;
+  --warning: #8f5a12;
+  --error: #b94040;
 
   --radius-sm: 7px;
   --radius-md: 11px;
@@ -44,7 +44,7 @@
   --sidebar-bg: #ffffff;
   --sidebar-bg-raised: #f5f7fb;
   --sidebar-text: #2c2f36;
-  --sidebar-muted: #8b93a1;
+  --sidebar-muted: #5f6b7a;
   --sidebar-line: rgba(32, 33, 36, 0.08);
 }
 
@@ -85,12 +85,17 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border-subtle);
+  background: rgba(32, 33, 36, 0.18);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(32, 33, 36, 0.32);
+}
+
+:where(button, a, summary, [role='button']):focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
 }
 
 input,

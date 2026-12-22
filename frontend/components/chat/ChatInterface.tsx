@@ -226,9 +226,6 @@ export default function ChatInterface() {
   )
   return (
     <div className={styles.container}>
-      <div className={styles.backgroundGrid} />
-      <div className={styles.backgroundGlow} />
-
       <div
         className={`${styles.workspaceLayout} ${
           sidebarCollapsed ? styles.workspaceLayoutSidebarCollapsed : ''
