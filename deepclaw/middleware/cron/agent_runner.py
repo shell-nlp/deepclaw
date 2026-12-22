@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from langchain_core.messages import HumanMessage
 from loguru import logger
 
-from deepclaw.agents.general.utils import SKILLS_DIR, sync_skills_store
+from deepclaw.agents.general.utils import sync_skills_store
 from deepclaw.middleware.cron.schedule_store import ScheduledRun
 from deepclaw.middleware.cron.schemas import ScheduleRequest
 from deepclaw.settings import settings
@@ -123,16 +123,19 @@ class AppScheduleAgentRunner:
         self.app = app
 
     async def _prepare_user_store(self, user_id: str) -> None:
-        """在 Store 后端下同步当前账号的最新技能。
+        """按账号物化技能，并在 Store 后端下同步到当前账号命名空间。
 
         Args:
             user_id: 定时任务所属账号。
         """
 
+        from deepclaw.web_backend.skills.service import skill_manager
+
+        effective_skills = skill_manager.materialize_skills(user_id)
         langgraph_store = getattr(self.app.state, "store", None)
         if settings.BACKEND_TYPE != "store" or langgraph_store is None:
             return
-        await sync_skills_store(SKILLS_DIR, langgraph_store, user_id)
+        await sync_skills_store(effective_skills, langgraph_store, user_id)
 
     async def generate(self, run: ScheduledRun, task: ScheduleRequest) -> str:
         """进入完整智能体流程并返回最终可交付正文。

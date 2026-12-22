@@ -26,6 +26,9 @@ wheels/
 # 旧版本的对象存储根目录名，保留忽略以避免存量数据被误提交。
 .deepclaw/workspace/pdf_files/
 .deepclaw/workspace/skills/
+# 用户私有技能与按用户物化的运行时技能，禁止提交。
+.deepclaw/user_skills/
+.deepclaw/.skill_runtime/
 .vscode/
 .trae
 conversation_history/

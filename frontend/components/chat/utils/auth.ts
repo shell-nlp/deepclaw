@@ -47,6 +47,7 @@ export interface ActorCapabilities {
   canViewKnowledge: boolean
   canManageKnowledge: boolean
   canManageSkills: boolean
+  canManageSharedSkills: boolean
   canManageUsers: boolean
   canViewRoles: boolean
   canManageRoles: boolean
@@ -132,6 +133,7 @@ export function getActorCapabilities(actor: ActorState): ActorCapabilities {
     canViewKnowledge: actor.isGuest || !hasPermissions || allowed('/api/rag/knowledge-bases/list', 'read'),
     canManageKnowledge: actor.isGuest || !hasPermissions || allowed('/api/rag/knowledge-bases/list', 'write'),
     canManageSkills: actor.isGuest || !hasPermissions || allowed('/api/agent/skills/list', 'write'),
+    canManageSharedSkills: actor.role === 'admin',
     canManageUsers: allowed('/api/auth/users/list', 'read') && allowed('/api/auth/users/create', 'write'),
     canViewRoles: allowed('/api/auth/rbac/catalog/roles', 'read'),
     canManageRoles: allowed('/api/auth/rbac/catalog/roles', 'write'),

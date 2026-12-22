@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import io
+import json
 import re
 import shutil
+import threading
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
@@ -10,15 +12,25 @@ from zipfile import ZipFile
 from loguru import logger
 from pydantic import BaseModel, Field
 
+from deepclaw.constant import (
+    SKILL_RUNTIME_PATH,
+    USER_SKILLS_PATH,
+    WORKSPACE_PATH,
+    skill_user_key,
+)
 from deepclaw.web_backend.common.errors import BusinessRuleError
-from deepclaw.constant import WORKSPACE_PATH
+
+SKILL_SCOPE_SHARED = "shared"
+SKILL_SCOPE_USER = "user"
 
 
 class SkillRecord(BaseModel):
     skill_name: str
+    scope: str = SKILL_SCOPE_USER
     path: str
     description: str = ""
     file_count: int = 0
+    enabled: bool = True
     created_at: str
     updated_at: str
 
@@ -35,39 +47,70 @@ class SkillUploadResponse(BaseModel):
 
 class SkillDeleteResponse(BaseModel):
     skill_name: str
+    scope: str = SKILL_SCOPE_USER
     deleted_path: str
 
 
 class SkillManager:
+    # 共用技能目录，仅管理员可上传与删除。
     SKILLS_ROOT = WORKSPACE_PATH / "skills"
+    # 用户私有技能根目录，每个用户一个子目录。
+    USER_SKILLS_ROOT = USER_SKILLS_PATH
+    # 按用户物化后的有效技能目录。
+    RUNTIME_ROOT = SKILL_RUNTIME_PATH
 
     def __init__(self) -> None:
         self.SKILLS_ROOT.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
 
-    def list_skills(self, *, search: str = "") -> SkillListResponse:
+    def list_skills(
+        self,
+        *,
+        user_id: str | None = None,
+        search: str = "",
+    ) -> SkillListResponse:
         normalized_search = search.strip().lower()
+        disabled = self._disabled_keys(user_id)
         items: list[SkillRecord] = []
 
-        for skill_dir in self._iter_skill_dirs():
-            record = self._build_skill_record(skill_dir)
-            if normalized_search and normalized_search not in (
-                f"{record.skill_name}\n{record.description}".lower()
-            ):
-                continue
-            items.append(record)
+        for scope, root in (
+            (SKILL_SCOPE_USER, self._user_skills_root(user_id)),
+            (SKILL_SCOPE_SHARED, self.SKILLS_ROOT),
+        ):
+            for skill_dir in self._iter_skill_dirs(root):
+                record = self._build_skill_record(
+                    skill_dir,
+                    scope=scope,
+                    enabled=self._skill_key(scope, skill_dir.name) not in disabled,
+                )
+                if normalized_search and normalized_search not in (
+                    f"{record.skill_name}\n{record.description}".lower()
+                ):
+                    continue
+                items.append(record)
 
         items.sort(key=lambda item: item.updated_at, reverse=True)
+        items.sort(key=lambda item: 0 if item.scope == SKILL_SCOPE_USER else 1)
         return SkillListResponse(items=items, total=len(items))
 
-    def upload_skill_zip(self, *, file_name: str, data: bytes) -> SkillUploadResponse:
+    def upload_skill_zip(
+        self,
+        *,
+        file_name: str,
+        data: bytes,
+        user_id: str | None = None,
+        scope: str = SKILL_SCOPE_USER,
+    ) -> SkillUploadResponse:
+        normalized_scope = self._normalize_scope(scope)
         if not data:
             raise BusinessRuleError("Uploaded zip file is empty.")
         if not file_name.lower().endswith(".zip"):
             raise BusinessRuleError("Only .zip skill packages are supported.")
 
-        self.SKILLS_ROOT.mkdir(parents=True, exist_ok=True)
+        root = self._scope_root(user_id, normalized_scope)
+        root.mkdir(parents=True, exist_ok=True)
         members, skill_name = self._load_archive_members(file_name=file_name, data=data)
-        target_dir = self.SKILLS_ROOT / skill_name
+        target_dir = root / skill_name
         if target_dir.exists():
             raise BusinessRuleError(
                 f"Skill {skill_name!r} already exists. Delete it before uploading again."
@@ -84,46 +127,231 @@ class SkillManager:
             shutil.rmtree(target_dir, ignore_errors=True)
             raise
 
+        self._set_disabled_key(
+            user_id,
+            normalized_scope,
+            skill_name,
+            disabled=False,
+        )
         logger.info("Skill uploaded: {} -> {}", file_name, target_dir)
         return SkillUploadResponse(
-            skill=self._build_skill_record(target_dir),
+            skill=self._build_skill_record(
+                target_dir,
+                scope=normalized_scope,
+                enabled=True,
+            ),
             extracted_files=extracted_files,
         )
 
-    def delete_skill(self, *, skill_name: str) -> SkillDeleteResponse:
+    def delete_skill(
+        self,
+        *,
+        skill_name: str,
+        user_id: str | None = None,
+        scope: str = SKILL_SCOPE_USER,
+    ) -> SkillDeleteResponse:
+        normalized_scope = self._normalize_scope(scope)
         normalized_name = self._normalize_skill_name(skill_name)
-        target_dir = self.SKILLS_ROOT / normalized_name
+        root = self._scope_root(user_id, normalized_scope)
+        target_dir = root / normalized_name
         if not target_dir.exists() or not target_dir.is_dir():
             raise BusinessRuleError("Skill not found.")
         if not (target_dir / "SKILL.md").exists():
             raise BusinessRuleError("Target directory is not a valid skill.")
 
         shutil.rmtree(target_dir)
+        self._set_disabled_key(
+            user_id,
+            normalized_scope,
+            normalized_name,
+            disabled=False,
+        )
         logger.info("Skill deleted: {}", target_dir)
         return SkillDeleteResponse(
             skill_name=normalized_name,
+            scope=normalized_scope,
             deleted_path=str(target_dir),
         )
 
-    def _iter_skill_dirs(self) -> list[Path]:
-        if not self.SKILLS_ROOT.exists():
+    def set_skill_enabled(
+        self,
+        *,
+        skill_name: str,
+        scope: str,
+        enabled: bool,
+        user_id: str | None = None,
+    ) -> SkillRecord:
+        normalized_scope = self._normalize_scope(scope)
+        normalized_name = self._normalize_skill_name(skill_name)
+        target_dir = self._scope_root(user_id, normalized_scope) / normalized_name
+        if not target_dir.is_dir() or not (target_dir / "SKILL.md").exists():
+            raise BusinessRuleError("Skill not found.")
+
+        self._set_disabled_key(
+            user_id,
+            normalized_scope,
+            normalized_name,
+            disabled=not enabled,
+        )
+        return self._build_skill_record(
+            target_dir,
+            scope=normalized_scope,
+            enabled=enabled,
+        )
+
+    def materialize_skills(self, user_id: str | None = None) -> Path:
+        """按用户生成只包含已启用技能的有效技能目录。
+
+        Args:
+            user_id: 当前用户标识。
+
+        Returns:
+            运行时有效技能目录，供各执行后端加载。
+        """
+
+        disabled = self._disabled_keys(user_id)
+        entries: dict[str, Path] = {}
+        for skill_dir in self._iter_skill_dirs(self.SKILLS_ROOT):
+            if self._skill_key(SKILL_SCOPE_SHARED, skill_dir.name) not in disabled:
+                entries[skill_dir.name] = skill_dir
+        for skill_dir in self._iter_skill_dirs(self._user_skills_root(user_id)):
+            if self._skill_key(SKILL_SCOPE_USER, skill_dir.name) not in disabled:
+                entries[skill_dir.name] = skill_dir
+
+        signature_payload = [
+            {
+                "name": name,
+                "source": str(skill_dir),
+                "fingerprint": self._skill_fingerprint(skill_dir),
+            }
+            for name, skill_dir in sorted(entries.items())
+        ]
+        signature = json.dumps(signature_payload, ensure_ascii=False)
+
+        runtime_root = self.RUNTIME_ROOT / skill_user_key(user_id)
+        skills_dir = runtime_root / "skills"
+        signature_path = runtime_root / "signature.json"
+        if skills_dir.is_dir() and self._read_signature(signature_path) == signature:
+            return skills_dir
+
+        with self._lock:
+            if skills_dir.is_dir() and self._read_signature(signature_path) == signature:
+                return skills_dir
+            if skills_dir.exists():
+                shutil.rmtree(skills_dir, ignore_errors=True)
+            skills_dir.mkdir(parents=True, exist_ok=True)
+            for name, skill_dir in sorted(entries.items()):
+                shutil.copytree(skill_dir, skills_dir / name)
+            signature_path.write_text(signature, encoding="utf-8")
+        logger.info(
+            "技能已物化到运行时目录：用户 {}，启用 {} 个",
+            skill_user_key(user_id),
+            len(entries),
+        )
+        return skills_dir
+
+    def _normalize_scope(self, scope: str | None) -> str:
+        normalized = (scope or SKILL_SCOPE_USER).strip().lower()
+        if normalized not in {SKILL_SCOPE_USER, SKILL_SCOPE_SHARED}:
+            raise BusinessRuleError("Invalid skill scope.")
+        return normalized
+
+    def _scope_root(self, user_id: str | None, scope: str) -> Path:
+        if scope == SKILL_SCOPE_SHARED:
+            return self.SKILLS_ROOT
+        return self._user_skills_root(user_id)
+
+    def _user_root(self, user_id: str | None) -> Path:
+        return self.USER_SKILLS_ROOT / skill_user_key(user_id)
+
+    def _user_skills_root(self, user_id: str | None) -> Path:
+        return self._user_root(user_id) / "skills"
+
+    def _skill_key(self, scope: str, skill_name: str) -> str:
+        return f"{scope}:{skill_name}"
+
+    def _preferences_path(self, user_id: str | None) -> Path:
+        return self._user_root(user_id) / "preferences.json"
+
+    def _read_signature(self, path: Path) -> str | None:
+        try:
+            return path.read_text(encoding="utf-8")
+        except OSError:
+            return None
+
+    def _disabled_keys(self, user_id: str | None) -> set[str]:
+        path = self._preferences_path(user_id)
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return set()
+        disabled = payload.get("disabled") if isinstance(payload, dict) else None
+        if not isinstance(disabled, list):
+            return set()
+        return {str(item) for item in disabled}
+
+    def _set_disabled_key(
+        self,
+        user_id: str | None,
+        scope: str,
+        skill_name: str,
+        *,
+        disabled: bool,
+    ) -> None:
+        key = self._skill_key(scope, skill_name)
+        with self._lock:
+            disabled_keys = self._disabled_keys(user_id)
+            if disabled:
+                disabled_keys.add(key)
+            else:
+                disabled_keys.discard(key)
+            path = self._preferences_path(user_id)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_suffix(".json.tmp")
+            temporary.write_text(
+                json.dumps(
+                    {"disabled": sorted(disabled_keys)},
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            temporary.replace(path)
+
+    def _skill_fingerprint(self, skill_dir: Path) -> list[int]:
+        files = [path for path in skill_dir.rglob("*") if path.is_file()]
+        return [
+            len(files),
+            max((path.stat().st_mtime_ns for path in files), default=0),
+        ]
+
+    def _iter_skill_dirs(self, root: Path | None = None) -> list[Path]:
+        target_root = root or self.SKILLS_ROOT
+        if not target_root.exists():
             return []
         return [
             path
-            for path in self.SKILLS_ROOT.iterdir()
+            for path in target_root.iterdir()
             if path.is_dir() and (path / "SKILL.md").exists()
         ]
 
-    def _build_skill_record(self, skill_dir: Path) -> SkillRecord:
+    def _build_skill_record(
+        self,
+        skill_dir: Path,
+        *,
+        scope: str,
+        enabled: bool,
+    ) -> SkillRecord:
         skill_md = skill_dir / "SKILL.md"
         stat = skill_dir.stat()
         description = self._extract_description(skill_md)
         file_count = sum(1 for path in skill_dir.rglob("*") if path.is_file())
         return SkillRecord(
             skill_name=skill_dir.name,
+            scope=scope,
             path=str(skill_dir),
             description=description,
             file_count=file_count,
+            enabled=enabled,
             created_at=datetime.fromtimestamp(stat.st_ctime).isoformat(),
             updated_at=datetime.fromtimestamp(stat.st_mtime).isoformat(),
         )
@@ -202,4 +430,3 @@ class SkillManager:
 
 
 skill_manager = SkillManager()
-

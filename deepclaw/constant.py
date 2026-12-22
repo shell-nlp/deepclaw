@@ -1,4 +1,6 @@
+import hashlib
 import os
+import re
 from pathlib import Path
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -46,6 +48,26 @@ def resolve_home_path() -> Path:
 # 宿主侧路径（Windows / Linux / macOS 通用，由 pathlib.Path 自动处理分隔符）
 HOME_PATH = resolve_home_path()
 WORKSPACE_PATH = HOME_PATH / "workspace"
+# 用户私有技能目录（位于共享工作区之外，避免被沙箱公共挂载暴露给其他用户）。
+USER_SKILLS_PATH = HOME_PATH / "user_skills"
+# 按用户物化后的有效技能目录，供本地、沙箱与 Store 后端统一加载。
+SKILL_RUNTIME_PATH = HOME_PATH / ".skill_runtime"
+
+
+def skill_user_key(user_id: str | None) -> str:
+    """把用户标识转换为可安全用于目录名的键。
+
+    Args:
+        user_id: 用户标识；为空时归入 guest。
+
+    Returns:
+        安全目录键。
+    """
+
+    raw = (user_id or "guest").strip() or "guest"
+    if re.fullmatch(r"[A-Za-z0-9_.-]+", raw) and raw not in {".", ".."}:
+        return raw
+    return f"u-{hashlib.sha256(raw.encode('utf-8')).hexdigest()[:16]}"
 
 # 构建 wheel 时由 setup.py 把 frontend/out 复制到这里，供安装态静态托管。
 BUNDLED_FRONTEND_PATH = PACKAGE_DIR / "web_static" / "frontend"

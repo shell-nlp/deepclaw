@@ -167,6 +167,7 @@ export default function ChatInterface() {
     openSkillUploadDialog,
     handleUploadSkill,
     deleteSkill,
+    toggleSkill,
     openKnowledgeBaseLibrary,
     openDocumentDetail,
     createKnowledgeBase,
@@ -357,11 +358,13 @@ export default function ChatInterface() {
                 skillNotice={skillNotice}
                 skillError={skillError}
                 canManageSkills={actorCapabilities.canManageSkills}
+                canManageSharedSkills={actorCapabilities.canManageSharedSkills}
                 disabledMessage=""
                 uploadInputRef={skillUploadInputRef}
                 onOpenUploadDialog={openSkillUploadDialog}
                 onUploadSkills={handleUploadSkill}
                 onDeleteSkill={deleteSkill}
+                onToggleSkill={toggleSkill}
               />
             </div>
           ) : viewMode === 'mcp' ? (

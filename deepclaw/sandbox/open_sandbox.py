@@ -19,8 +19,14 @@ from opensandbox.models.execd import (
 )
 from opensandbox.models.sandboxes import Host, Volume
 
-from deepclaw.constant import HOME_PATH, ROOT_DIR, WORKSPACE_PATH, is_source_checkout
+from deepclaw.constant import (
+    HOME_PATH,
+    ROOT_DIR,
+    WORKSPACE_PATH,
+    is_source_checkout,
+)
 from deepclaw.sandbox.naming import build_sandbox_volume_name
+from deepclaw.sandbox.skills import mirror_managed_skills, user_skills_source
 from deepclaw.settings import settings
 
 
@@ -98,6 +104,19 @@ class OpenSandbox(BaseSandbox):
         new_skills_path.mkdir(parents=True, exist_ok=True)
         return str(new_workspace_path)
 
+    def sync_user_skills(self, user_id: str) -> None:
+        """把当前用户已启用的个人与共用技能同步到私有工作区。
+
+        Args:
+            user_id: 当前用户标识。
+        """
+
+        workspace_path = Path(self.get_user_workspace_path(user_id))
+        mirror_managed_skills(
+            user_skills_source(user_id),
+            workspace_path / "workspace" / "skills",
+        )
+
     def create_sandbox(self, user_id) -> SandboxSync:
         """创建用户沙箱 skills 私有,没有公共沙箱"""
         _user_workspace_path = self.get_user_workspace_path(user_id)
@@ -162,6 +181,7 @@ class OpenSandbox(BaseSandbox):
     def get_sandbox(self) -> SandboxSync:
         runtime = get_runtime()
         user_id = (getattr(runtime, "state", {}) or {}).get("user_id", "default")
+        self.sync_user_skills(user_id)
         user_store_item = runtime.store.get((f"user_{user_id}",), "sandbox_id")
         if user_store_item:
             logger.debug(f"得到用户:{user_id} 已存在的沙箱ID: {user_store_item.value['sandbox_id']}")

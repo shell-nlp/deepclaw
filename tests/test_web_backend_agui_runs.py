@@ -305,10 +305,14 @@ def test_run_manager_injects_auth_user_and_syncs_skills(monkeypatch, tmp_path):
         AgentRunManager,
     )
 
-    skills_dir = tmp_path / "skills"
+    from deepclaw.web_backend.skills.service import skill_manager
+
+    skills_dir = tmp_path / "shared_skills"
     (skills_dir / "demo").mkdir(parents=True)
     (skills_dir / "demo" / "SKILL.md").write_text("# demo", encoding="utf-8")
-    monkeypatch.setattr(general_utils, "SKILLS_DIR", skills_dir)
+    monkeypatch.setattr(skill_manager, "SKILLS_ROOT", skills_dir)
+    monkeypatch.setattr(skill_manager, "USER_SKILLS_ROOT", tmp_path / "user_skills")
+    monkeypatch.setattr(skill_manager, "RUNTIME_ROOT", tmp_path / "skill_runtime")
     monkeypatch.setattr(settings, "BACKEND_TYPE", "store")
 
     langgraph_store = InMemoryStore()

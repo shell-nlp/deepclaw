@@ -6,19 +6,21 @@ import type { ChangeEvent } from 'react'
 import {
   SKILL_DELETE_API_PATH,
   SKILL_LIST_API_PATH,
+  SKILL_TOGGLE_API_PATH,
   SKILL_UPLOAD_API_PATH,
 } from '../utils/constants'
 import type {
   SkillDeleteResponse,
   SkillListResponse,
   SkillRecord,
+  SkillScope,
   SkillUploadResponse,
 } from '../utils/types'
 
 type RequestJson = <T>(path: string, init?: RequestInit) => Promise<T>
 
 /**
- * 管理技能列表的加载、上传与删除。
+ * 管理技能列表的加载、上传、删除与启停。
  *
  * Args:
  *   requestJson: 带认证头的接口请求函数。
@@ -57,7 +59,10 @@ export function useSkills(requestJson: RequestJson) {
     skillUploadInputRef.current?.click()
   }
 
-  const handleUploadSkill = async (event: ChangeEvent<HTMLInputElement>) => {
+  const handleUploadSkill = async (
+    event: ChangeEvent<HTMLInputElement>,
+    scope: SkillScope = 'user'
+  ) => {
     const file = event.target.files?.[0]
     if (!file) return
 
@@ -67,6 +72,7 @@ export function useSkills(requestJson: RequestJson) {
 
     const formData = new FormData()
     formData.append('file', file)
+    formData.append('scope', scope)
 
     try {
       const result = await requestJson<SkillUploadResponse>(SKILL_UPLOAD_API_PATH, {
@@ -85,8 +91,11 @@ export function useSkills(requestJson: RequestJson) {
     }
   }
 
-  const deleteSkill = async (skillName: string) => {
-    if (!window.confirm(`确认删除技能 "${skillName}" 吗？`)) return
+  const deleteSkill = async (skillName: string, scope: SkillScope = 'user') => {
+    const message = scope === 'shared'
+      ? `确认删除共用技能 "${skillName}" 吗？删除后所有用户都将无法使用。`
+      : `确认删除技能 "${skillName}" 吗？`
+    if (!window.confirm(message)) return
 
     setSkillNotice('')
     setSkillError('')
@@ -94,12 +103,28 @@ export function useSkills(requestJson: RequestJson) {
       const result = await requestJson<SkillDeleteResponse>(SKILL_DELETE_API_PATH, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ skill_name: skillName }),
+        body: JSON.stringify({ skill_name: skillName, scope }),
       })
       await loadSkills()
       setSkillNotice(`技能 "${result.skill_name}" 已删除。`)
     } catch (error) {
       setSkillError(error instanceof Error ? error.message : '删除技能失败。')
+    }
+  }
+
+  const toggleSkill = async (skillName: string, scope: SkillScope, enabled: boolean) => {
+    setSkillNotice('')
+    setSkillError('')
+    try {
+      await requestJson<SkillRecord>(SKILL_TOGGLE_API_PATH, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ skill_name: skillName, scope, enabled }),
+      })
+      await loadSkills()
+      setSkillNotice(`技能 "${skillName}" 已${enabled ? '启用' : '停用'}。`)
+    } catch (error) {
+      setSkillError(error instanceof Error ? error.message : '切换技能状态失败。')
     }
   }
 
@@ -114,5 +139,6 @@ export function useSkills(requestJson: RequestJson) {
     openSkillUploadDialog,
     handleUploadSkill,
     deleteSkill,
+    toggleSkill,
   }
 }

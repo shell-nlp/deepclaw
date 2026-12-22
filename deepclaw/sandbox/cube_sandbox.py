@@ -18,7 +18,7 @@ from e2b import Volume
 from langgraph.runtime import get_runtime
 from loguru import logger
 
-from deepclaw.constant import WORKSPACE_PATH
+from deepclaw.sandbox.skills import collect_workspace_entries
 from deepclaw.sandbox.naming import build_sandbox_volume_name
 from deepclaw.settings import settings
 
@@ -116,58 +116,40 @@ class CubeSandbox(BaseSandbox):
             **self._api_opts(),
         )
         try:
-            self._bootstrap_sandbox(sandbox)
+            self._bootstrap_sandbox(sandbox, user_id)
         except Exception as exc:
             logger.warning(f"CubeSandbox 初始化工作目录失败({exc})，继续使用沙箱")
         return sandbox
 
-    def _bootstrap_sandbox(self, sandbox: E2BSandbox) -> None:
-        """创建用户目录并同步公共技能。
+    def _bootstrap_sandbox(self, sandbox: E2BSandbox, user_id: str) -> None:
+        """创建用户目录并同步该用户的有效技能与公共 AGENTS.md。
 
         Args:
             sandbox: 新建的沙箱实例。
+            user_id: 当前用户标识。
         """
         sandbox.commands.run(
             f"mkdir -p {_USER_WORKSPACE}/workspace/skills "
             f"{_CONVERSATION_HISTORY} {_SHARED_WORKSPACE}",
             timeout=self.command_timeout,
         )
-        self._sync_shared_workspace(sandbox)
+        self.sync_user_skills(sandbox, user_id)
 
-    def _sync_shared_workspace(self, sandbox: E2BSandbox) -> None:
-        """把公共技能和 AGENTS.md 复制到当前用户的沙箱内。
+    def sync_user_skills(self, sandbox: E2BSandbox, user_id: str) -> None:
+        """把当前用户的有效技能和 AGENTS.md 复制到其沙箱内。
 
-        这是按用户复制，不是跨用户共享挂载，因此不会破坏用户文件隔离。
+        技能已按用户启用开关物化，再按用户复制到各自私有技能目录，不会跨用户共享。
 
         Args:
             sandbox: 目标沙箱实例。
+            user_id: 当前用户标识。
         """
-        if not WORKSPACE_PATH.is_dir():
-            return
-
-        entries: list[dict[str, object]] = []
-        total_bytes = 0
-        for candidate in (WORKSPACE_PATH / "skills", WORKSPACE_PATH / "AGENTS.md"):
-            if not candidate.exists():
-                continue
-            files = (
-                [candidate]
-                if candidate.is_file()
-                else [path for path in candidate.rglob("*") if path.is_file()]
-            )
-            for path in files:
-                data = path.read_bytes()
-                total_bytes += len(data)
-                if total_bytes > _SHARED_SYNC_MAX_BYTES:
-                    logger.warning(
-                        f"公共工作区超过 {_SHARED_SYNC_MAX_BYTES} 字节，跳过同步"
-                    )
-                    return
-                relative = path.relative_to(WORKSPACE_PATH).as_posix()
-                entries.append(
-                    {"path": f"{_SHARED_WORKSPACE}/{relative}", "data": data}
-                )
-
+        entries = collect_workspace_entries(
+            user_id,
+            skills_root=f"{_USER_WORKSPACE}/workspace/skills",
+            agents_root=f"{_SHARED_WORKSPACE}/AGENTS.md",
+            max_bytes=_SHARED_SYNC_MAX_BYTES,
+        )
         if entries:
             sandbox.files.write_files(entries)
 
@@ -198,6 +180,10 @@ class CubeSandbox(BaseSandbox):
             try:
                 sandbox = self.connect_sandbox(sandbox_id)
                 sandbox.set_timeout(settings.CUBE_SANDBOX_TIMEOUT_SECONDS)
+                try:
+                    self.sync_user_skills(sandbox, user_id)
+                except Exception as exc:
+                    logger.warning(f"CubeSandbox 同步技能失败({exc})，继续使用沙箱")
                 return sandbox
             except Exception as exc:
                 logger.warning(

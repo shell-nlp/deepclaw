@@ -36,6 +36,7 @@ export const RBAC_PERMISSION_CATALOG_API_PATH = '/api/auth/rbac/catalog/permissi
 export const SKILL_LIST_API_PATH = '/api/agent/skills/list'
 export const SKILL_UPLOAD_API_PATH = '/api/agent/skills/upload'
 export const SKILL_DELETE_API_PATH = '/api/agent/skills/delete'
+export const SKILL_TOGGLE_API_PATH = '/api/agent/skills/toggle'
 export const CHANNEL_BINDINGS_API_PATH = '/api/channels/bindings'
 export const FEISHU_BINDINGS_API_PATH = '/api/channels/feishu/bindings'
 export const FEISHU_BINDING_API_PATH = (bindingId: number) =>

@@ -10,9 +10,9 @@ from deepclaw.constant import (
     AGENT_VIRTUAL_PREFERENCES,
     HOME_PATH,
     SANDBOX_SHARED_AGENTS,
-    SANDBOX_SHARED_SKILLS,
     SANDBOX_USER_AGENTS,
     SANDBOX_USER_SKILLS,
+    SKILL_RUNTIME_PATH,
     WORKSPACE_PATH,
 )
 from deepclaw.settings import settings
@@ -146,7 +146,8 @@ class GeneralAgent(Agent):
 
             # 注意：以下是 Docker 容器内路径（容器 OS 永远为 Linux），
             # 与宿主 OS 无关，不要替换为 WORKSPACE_PATH 等 host 路径。
-            skills = [SANDBOX_SHARED_SKILLS, SANDBOX_USER_SKILLS]
+            # 共用与个人技能会按用户物化到私有技能目录，避免共享挂载绕过停用开关。
+            skills = [SANDBOX_USER_SKILLS]
             memory = [SANDBOX_SHARED_AGENTS, SANDBOX_USER_AGENTS]
             middleware.append(OpenSandboxKillMiddleware())
             backend = OpenSandbox()
@@ -157,7 +158,7 @@ class GeneralAgent(Agent):
             )
             from deepclaw.sandbox.cube_sandbox import CubeSandbox
 
-            skills = [SANDBOX_SHARED_SKILLS, SANDBOX_USER_SKILLS]
+            skills = [SANDBOX_USER_SKILLS]
             memory = [SANDBOX_SHARED_AGENTS, SANDBOX_USER_AGENTS]
             middleware.append(CubeSandboxKillMiddleware())
             backend = CubeSandbox()
@@ -165,8 +166,8 @@ class GeneralAgent(Agent):
         elif settings.BACKEND_TYPE == "local_shell":
             from deepagents.backends.local_shell import LocalShellBackend
 
-            # 宿主机路径，使用 pathlib.Path 自动处理 Windows / Linux / macOS 分隔符
-            skills = [str(WORKSPACE_PATH / "skills")]
+            # 实际目录按运行用户动态解析，见下方 UserSkillsMiddleware。
+            skills = [str(SKILL_RUNTIME_PATH)]
             memory = [str(WORKSPACE_PATH / "AGENTS.md")]
             backend = LocalShellBackend(
                 root_dir=HOME_PATH,
@@ -207,6 +208,15 @@ class GeneralAgent(Agent):
                     DeepAgentPromptMiddleware(),
                 ]
             )
+            if settings.BACKEND_TYPE == "local_shell":
+                from deepclaw.middleware.user_skills import UserSkillsMiddleware
+
+                middleware.append(
+                    UserSkillsMiddleware(
+                        backend=composite_backend,
+                        runtime_root=SKILL_RUNTIME_PATH,
+                    )
+                )
             logger.info("使用 DeepAgent")
             from deepagents import FilesystemPermission, create_deep_agent
 

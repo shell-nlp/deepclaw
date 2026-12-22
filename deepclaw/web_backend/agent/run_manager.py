@@ -403,20 +403,23 @@ class AgentRunManager:
         return config
 
     async def _prepare_langgraph_store(self, user_id: str) -> None:
-        """运行前准备当前用户的 LangGraph 长期存储。
+        """运行前准备当前用户的技能目录与 LangGraph 长期存储。
 
-        store 后端下 deep agent 从 Store 读取技能，而 Store 命名空间按用户隔离，
-        因此必须在图启动前把最新技能写进该用户的命名空间。
+        所有后端都先按用户物化有效技能（个人技能 + 已启用的共用技能），
+        store 后端再把这些技能写进该用户的 Store 命名空间。
 
         Args:
             user_id: 当前用户 ID。
         """
+        from deepclaw.web_backend.skills.service import skill_manager
+
+        effective_skills = skill_manager.materialize_skills(user_id)
         if settings.BACKEND_TYPE != "store" or self.langgraph_store is None:
             return
 
-        from deepclaw.agents.general.utils import SKILLS_DIR, sync_skills_store
+        from deepclaw.agents.general.utils import sync_skills_store
 
-        await sync_skills_store(SKILLS_DIR, self.langgraph_store, user_id)
+        await sync_skills_store(effective_skills, self.langgraph_store, user_id)
 
     def _start_task(self, run_id: str, payload: RunAgentInput) -> asyncio.Task[None]:
         """启动 Run 后台执行任务和取消监听任务。

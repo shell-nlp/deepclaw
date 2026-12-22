@@ -4557,6 +4557,7 @@ textarea.interruptInput {
 }
 
 .extensionSwitchOn { background: var(--extension-green); }
+.extensionSwitch:disabled { opacity: 0.45; cursor: not-allowed; }
 .extensionSwitchOn span { transform: translateX(16px); }
 
 .extensionSectionHeading { margin-bottom: 13px; }
@@ -4602,6 +4603,8 @@ textarea.interruptInput {
   text-align: left;
 }
 
+.extensionListRow .extensionSwitch { margin-left: auto; }
+
 button.extensionListRow { cursor: pointer; }
 .extensionListRow:hover { background: #f9fbfc; }
 .mcpServerActions { display: flex; align-items: center; flex: none; gap: 16px; }
@@ -4644,6 +4647,12 @@ button.extensionListRow { cursor: pointer; }
 .extensionTransport { flex: none; padding: 4px 8px; border-radius: 4px; background: #f2f5f8; color: #607086; font: 600 11px 'IBM Plex Mono', monospace; white-space: nowrap; }
 .extensionRowEnd { color: #677486; font-size: 11px; white-space: nowrap; }
 
+.extensionScopeBadge { flex: none; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.extensionScopeShared { background: #e6f5f0; color: #147d65; }
+.extensionScopeUser { background: #eef0f9; color: #414d81; }
+.extensionScopeSelect { display: flex; align-items: center; gap: 6px; color: var(--extension-muted); font-size: 12px; white-space: nowrap; }
+.extensionScopeSelect select { min-height: 35px; padding: 0 8px; border: 1px solid var(--extension-line); border-radius: 6px; background: #fff; color: var(--extension-ink); font: inherit; font-size: 12px; cursor: pointer; }
+.extensionScopeSelect select:focus-visible { outline: 2px solid #5479a9; outline-offset: 2px; }
 .extensionSkillExpand { display: flex; align-items: center; gap: 15px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .extensionDeleteButton { flex: none; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; color: #956060; font-size: 12px; cursor: pointer; }
 .extensionDeleteButton:hover { background: #fff0ef; color: #b43d39; }

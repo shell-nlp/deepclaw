@@ -298,11 +298,15 @@ export interface McpToolMetadata {
   input_schema: Record<string, unknown>
 }
 
+export type SkillScope = 'user' | 'shared'
+
 export interface SkillRecord {
   skill_name: string
+  scope: SkillScope
   path: string
   description: string
   file_count: number
+  enabled: boolean
   created_at: string
   updated_at: string
 }
@@ -319,6 +323,7 @@ export interface SkillUploadResponse {
 
 export interface SkillDeleteResponse {
   skill_name: string
+  scope?: SkillScope
   deleted_path: string
 }
 

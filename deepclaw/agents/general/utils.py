@@ -7,7 +7,7 @@ from deepclaw.constant import WORKSPACE_PATH
 
 # 技能在虚拟文件系统中的挂载点，必须与 create_deep_agent 的 skills 源保持一致。
 SKILLS_VIRTUAL_ROOT = "/workspace/skills"
-# 技能在宿主机上的存放目录。
+# 共用技能在宿主机上的存放目录；个人技能按用户存放在 USER_SKILLS_PATH。
 SKILLS_DIR = WORKSPACE_PATH / "skills"
 # 运行时取不到用户身份时使用的兜底用户 ID。
 FALLBACK_USER_ID = "default"

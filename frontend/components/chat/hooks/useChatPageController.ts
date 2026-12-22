@@ -390,6 +390,7 @@ export function useChatPageController() {
     openSkillUploadDialog,
     handleUploadSkill,
     deleteSkill,
+    toggleSkill,
   } = useSkills(requestJson)
 
   const addMessage = useCallback((message: Message) => {
@@ -920,6 +921,7 @@ export function useChatPageController() {
     openSkillUploadDialog,
     handleUploadSkill,
     deleteSkill,
+    toggleSkill,
     openKnowledgeBaseLibrary,
     openDocumentDetail,
     createKnowledgeBase,

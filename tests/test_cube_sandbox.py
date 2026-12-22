@@ -8,6 +8,7 @@ from pydantic import ValidationError
 pytest.importorskip("e2b")
 
 from deepclaw.sandbox import cube_sandbox as cube_module
+from deepclaw.sandbox import skills as sandbox_skills
 from deepclaw.sandbox.cube_sandbox import CubeSandbox
 from deepclaw.sandbox.naming import build_sandbox_volume_name
 from deepclaw.settings import Settings, settings
@@ -148,7 +149,8 @@ def test_create_sandbox_uses_per_user_volumes(monkeypatch, tmp_path):
     _patch_cube_settings(monkeypatch)
     monkeypatch.setattr(cube_module, "E2BSandbox", FakeSandbox)
     monkeypatch.setattr(cube_module, "Volume", FakeVolume)
-    monkeypatch.setattr(cube_module, "WORKSPACE_PATH", tmp_path / "missing")
+    monkeypatch.setattr(sandbox_skills, "WORKSPACE_PATH", tmp_path / "missing")
+    monkeypatch.setattr(sandbox_skills, "SKILL_RUNTIME_PATH", tmp_path / "runtime")
     FakeVolume.created.clear()
 
     sandbox = CubeSandbox().create_sandbox("User A")
@@ -179,7 +181,8 @@ def test_create_sandbox_without_volumes(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "CUBE_SANDBOX_USE_VOLUMES", False)
     monkeypatch.setattr(cube_module, "E2BSandbox", FakeSandbox)
     monkeypatch.setattr(cube_module, "Volume", FakeVolume)
-    monkeypatch.setattr(cube_module, "WORKSPACE_PATH", tmp_path / "missing")
+    monkeypatch.setattr(sandbox_skills, "WORKSPACE_PATH", tmp_path / "missing")
+    monkeypatch.setattr(sandbox_skills, "SKILL_RUNTIME_PATH", tmp_path / "runtime")
 
     CubeSandbox().create_sandbox("User B")
 

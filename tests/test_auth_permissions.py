@@ -38,18 +38,29 @@ def test_guest_can_upload_skill_and_create_kb(monkeypatch):
     captured: dict[str, object] = {}
     created: dict[str, object] = {}
 
-    def fake_upload_skill_zip(*, file_name: str, data: bytes) -> SkillUploadResponse:
+    def fake_upload_skill_zip(
+        *,
+        file_name: str,
+        data: bytes,
+        user_id: str | None = None,
+        scope: str = "user",
+    ) -> SkillUploadResponse:
         """记录上传参数并返回稳定的技能上传响应。
 
         Args:
         - file_name: 上传文件名。
         - data: 上传文件内容。
+        - user_id: 上传用户。
+        - scope: 技能作用域。
         """
         captured["file_name"] = file_name
         captured["data"] = data
+        captured["user_id"] = user_id
+        captured["scope"] = scope
         return SkillUploadResponse(
             skill=SkillRecord(
                 skill_name="demo",
+                scope=scope,
                 path="demo",
                 description="demo",
                 file_count=1,

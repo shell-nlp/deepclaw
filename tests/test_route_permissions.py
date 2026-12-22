@@ -83,19 +83,22 @@ class FakeKnowledgeBaseManager:
         )
 
 
-def _fake_list_skills(*, search: str = "") -> SkillListResponse:
+def _fake_list_skills(*, user_id: str | None = None, search: str = "") -> SkillListResponse:
     """返回固定的技能列表，避免测试读取真实工作区。
 
     Args:
+        user_id: 当前用户 ID。
         search: 搜索关键字，测试中忽略。
     """
     return SkillListResponse(
         items=[
             SkillRecord(
                 skill_name="demo",
+                scope="user",
                 path="demo",
                 description="demo",
                 file_count=1,
+                enabled=True,
                 created_at="2026-01-01T00:00:00",
                 updated_at="2026-01-01T00:00:00",
             )
