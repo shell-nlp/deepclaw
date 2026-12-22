@@ -44,7 +44,6 @@
   width: min(320px, calc(100vw - 16px));
   box-sizing: border-box;
   padding: 16px 18px 18px;
-  transform: translateY(-100%);
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid #e7ebf2;
@@ -52,6 +51,14 @@
   background: #fff;
   color: #1f2937;
   box-shadow: 0 16px 44px rgba(20, 40, 80, 0.14), 0 2px 8px rgba(20, 40, 80, 0.06);
+}
+
+.panelDown {
+  transform: none;
+}
+
+.panelUp {
+  transform: translateY(-100%);
 }
 
 .levelLabel {

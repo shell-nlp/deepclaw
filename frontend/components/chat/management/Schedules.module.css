@@ -96,14 +96,21 @@
   display: grid;
   position: relative;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   padding: 0;
-  border: 1px solid #dce3eb;
-  border-radius: 7px;
-  background: #fff;
-  color: #233752;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+  color: #475569;
   cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.bell:hover {
+  border-color: rgba(63, 91, 232, 0.28);
+  background: #ffffff;
+  color: var(--accent-primary);
 }
 .badge {
   position: absolute;

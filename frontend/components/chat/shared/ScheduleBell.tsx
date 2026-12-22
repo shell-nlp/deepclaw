@@ -31,7 +31,7 @@ export function ScheduleBell({ requestJson, withAuthHeaders, canManage }: {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  const [position, setPosition] = useState({ top: 0, right: 0 })
+  const [position, setPosition] = useState<{ top?: number; bottom?: number; right: number }>({ right: 0 })
   const panel = useRef<HTMLElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const revision = useRef(0)
@@ -91,7 +91,17 @@ export function ScheduleBell({ requestJson, withAuthHeaders, canManage }: {
    */
   function updatePosition() {
     const rect = trigger.current?.getBoundingClientRect()
-    if (rect) setPosition({ top: rect.bottom + 8, right: Math.max(12, document.documentElement.clientWidth - rect.right) })
+    if (!rect) return
+    const width = Math.min(405, window.innerWidth - 44)
+    const right = Math.min(
+      Math.max(12, document.documentElement.clientWidth - rect.right),
+      Math.max(12, window.innerWidth - width - 12),
+    )
+    const availableBelow = window.innerHeight - rect.bottom
+    const openUp = availableBelow < 360 && rect.top > availableBelow
+    setPosition(openUp
+      ? { bottom: window.innerHeight - rect.top + 8, right }
+      : { top: rect.bottom + 8, right })
   }
 
   const currentIds = new Set(page.items.map((item) => item.id))

@@ -250,14 +250,30 @@ export function ChatView({
 
   return (
     <>
-      <div className={styles.sessionBar}>
-        <div className={styles.statusArea}>
-          <span className={`${styles.statusDot} ${styles[status]}`} />
-          <span className={styles.statusText}>
-            {status === 'ready' ? '就绪' : status === 'connecting' ? '处理中' : '错误'}
-          </span>
-          <button className={styles.clearBtn} onClick={onClearChat}>
-            新建/清空会话
+      <div className={styles.chatTopActions}>
+        <div className={styles.chatTopLeft}>
+          {status !== 'ready' && (
+            <span className={`${styles.chatStatusPill} ${styles[status]}`} role="status">
+              <span className={`${styles.statusDot} ${styles[status]}`} />
+              {status === 'connecting' ? '处理中' : '连接异常'}
+            </span>
+          )}
+        </div>
+        <div className={styles.chatTopRight}>
+          <button type="button" className={styles.chatTopButton} onClick={onClearChat}>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="1.8"
+            >
+              <path d="M12 5v14" />
+              <path d="M5 12h14" />
+            </svg>
+            <span>新建对话</span>
           </button>
           {notifications}
         </div>

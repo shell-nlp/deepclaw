@@ -13,12 +13,12 @@ interface Props {
   onChoiceChange: (choice: ReasoningChoice) => void
 }
 
-/** 在输入框上方显示模型和推理等级，支持滑动选择推理等级。Args: props 为当前配置与选择回调。 */
+/** 显示模型和推理等级，支持滑动选择推理等级。Args: props 为当前配置与选择回调。 */
 export function ChatModelPicker({ models, modelId, choice, onModelChange, onChoiceChange }: Props) {
   const panelId = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
-  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null)
+  const [anchor, setAnchor] = useState<{ top: number; left: number; maxHeight: number; openDown: boolean } | null>(null)
   const [modelListOpen, setModelListOpen] = useState(false)
   const open = anchor !== null
   const selectedId = modelId || models.default_id
@@ -30,6 +30,16 @@ export function ChatModelPicker({ models, modelId, choice, onModelChange, onChoi
   const activeIndex = Math.max(0, stops.indexOf(activeChoice))
   const ratio = stops.length > 1 ? activeIndex / (stops.length - 1) : 0
   const stopPosition = (value: number) => `calc(${(value * 100).toFixed(4)}% + ${(13 - 26 * value).toFixed(2)}px)`
+  const anchorFor = (bounds: DOMRect) => {
+    const width = Math.min(320, window.innerWidth - 16)
+    const left = Math.max(8, Math.min(bounds.left, window.innerWidth - width - 8))
+    const spaceBelow = window.innerHeight - bounds.bottom - 16
+    const spaceAbove = bounds.top - 16
+    const openDown = spaceBelow >= 240 || spaceBelow >= spaceAbove
+    return openDown
+      ? { top: bounds.bottom + 8, left, maxHeight: Math.max(0, spaceBelow), openDown: true }
+      : { top: bounds.top - 8, left, maxHeight: Math.max(0, spaceAbove), openDown: false }
+  }
 
   useEffect(() => {
     if (!open) return
@@ -49,7 +59,7 @@ export function ChatModelPicker({ models, modelId, choice, onModelChange, onChoi
     }
     const reposition = () => {
       const bounds = trigger.current?.getBoundingClientRect()
-      if (bounds) setAnchor({ top: bounds.top, right: document.documentElement.clientWidth - bounds.right })
+      if (bounds) setAnchor(anchorFor(bounds))
     }
     document.addEventListener('pointerdown', dismissOutside)
     document.addEventListener('keydown', dismissOnEscape)
@@ -77,7 +87,7 @@ export function ChatModelPicker({ models, modelId, choice, onModelChange, onChoi
           setModelListOpen(false)
           setAnchor(null)
         } else {
-          setAnchor({ top: bounds.top, right: document.documentElement.clientWidth - bounds.right })
+          setAnchor(anchorFor(bounds))
         }
       }}
     >
@@ -89,10 +99,10 @@ export function ChatModelPicker({ models, modelId, choice, onModelChange, onChoi
       <div
         role="group"
         aria-label="模型与推理设置"
-        className={styles.panel}
+        className={`${styles.panel} ${anchor.openDown ? styles.panelDown : styles.panelUp}`}
         id={panelId}
         ref={panel}
-        style={{ top: anchor.top - 8, right: Math.max(8, anchor.right), maxHeight: Math.max(0, anchor.top - 16) }}
+        style={{ top: anchor.top, left: anchor.left, maxHeight: anchor.maxHeight }}
       >
         <div className={styles.levelLabel} aria-live="polite">{labels[activeChoice]}</div>
         {models.items.length > 0 ? (
