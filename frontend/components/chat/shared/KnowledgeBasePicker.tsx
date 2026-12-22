@@ -18,10 +18,12 @@ interface FavoriteFilesPicker {
 
 interface KnowledgeBasePickerProps {
   open: boolean
+  enabled: boolean
   options: KnowledgeBase[]
   selectedIds: string[]
   loading: boolean
   disabled: boolean
+  onEnabledChange: (enabled: boolean) => void
   onOpenChange: (open: boolean) => void
   onSelectionChange: (ids: string[]) => void
   onNavigateToKnowledge: () => void
@@ -64,14 +66,16 @@ function ChevronIcon({ open }: { open: boolean }): ReactNode {
 }
 
 /**
- * 渲染输入框底部的知识库选择器：默认全选，可逐项勾选。
+ * 渲染输入框底部的知识库开关与选择器：开启后默认全选，可逐项勾选。
  *
  * Args:
  *   open: 选择面板是否展开。
+ *   enabled: 是否开启知识库检索。
  *   options: 可选知识库列表。
  *   selectedIds: 已选中的知识库 ID。
  *   loading: 是否正在加载知识库列表。
  *   disabled: 是否禁用交互。
+ *   onEnabledChange: 知识库检索开关变更回调。
  *   onOpenChange: 展开状态变更回调。
  *   onSelectionChange: 选中集合变更回调。
  *   onNavigateToKnowledge: 跳转知识库管理页回调。
@@ -79,10 +83,12 @@ function ChevronIcon({ open }: { open: boolean }): ReactNode {
  */
 export function KnowledgeBasePicker({
   open,
+  enabled,
   options,
   selectedIds,
   loading,
   disabled,
+  onEnabledChange,
   onOpenChange,
   onSelectionChange,
   onNavigateToKnowledge,
@@ -125,7 +131,7 @@ export function KnowledgeBasePicker({
     )
   }
 
-  const active = selectedIds.length > 0
+  const hasSelection = selectedIds.length > 0
   const valueLabel = allSelected
     ? '全部知识库'
     : selectedIds.length === 1
@@ -135,24 +141,36 @@ export function KnowledgeBasePicker({
 
   return (
     <div className={styles.knowledgePicker} ref={rootRef}>
-      <button
-        type="button"
-        className={active ? styles.toggleActive : styles.toggle}
-        title={active ? valueLabel : '选择知识库'}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        disabled={disabled}
-        onClick={() => onOpenChange(!open)}
-      >
-        <KnowledgeIcon />
-        <span className={styles.toggleLabel}>知识库</span>
-        {active ? (
-          <span className={styles.knowledgePickerValue}>
-            {allSelected ? '全部' : valueLabel}
-          </span>
-        ) : null}
-        <ChevronIcon open={open} />
-      </button>
+      <div className={`${styles.knowledgePickerControl} ${enabled ? styles.knowledgePickerControlActive : ''}`}>
+        <button
+          type="button"
+          className={styles.knowledgePickerToggleButton}
+          title={enabled ? '关闭知识库检索' : '开启知识库检索'}
+          aria-pressed={enabled}
+          disabled={disabled}
+          onClick={() => onEnabledChange(!enabled)}
+        >
+          <KnowledgeIcon />
+          <span className={styles.toggleLabel}>知识库</span>
+          {enabled && hasSelection ? (
+            <span className={styles.knowledgePickerValue}>
+              {allSelected ? '全部' : valueLabel}
+            </span>
+          ) : null}
+        </button>
+        <button
+          type="button"
+          className={styles.knowledgePickerChevronButton}
+          title="选择知识库"
+          aria-label="选择知识库"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          disabled={disabled}
+          onClick={() => onOpenChange(!open)}
+        >
+          <ChevronIcon open={open} />
+        </button>
+      </div>
 
       {open ? (
         <div className={styles.knowledgePickerPanel} role="dialog" aria-label="选择知识来源">
@@ -164,7 +182,13 @@ export function KnowledgeBasePicker({
               </div>
             )}
             {!favoriteFiles && <strong>选择知识库</strong>}
-            <span>{showFiles ? '从收藏中选择文件，用于本轮对话。' : '选中的知识库会一起参与检索。'}</span>
+            <span>
+              {showFiles
+                ? '从收藏中选择文件，用于本轮对话。'
+                : enabled
+                  ? '选中的知识库会一起参与检索。'
+                  : '知识库检索已关闭，开启后通用智能体会按需检索选中的知识库。'}
+            </span>
           </header>
 
           {showFiles && favoriteFiles ? (

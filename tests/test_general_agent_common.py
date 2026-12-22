@@ -71,9 +71,10 @@ def test_general_agent_exposes_knowledge_retrieval_tool() -> None:
 
 
 def test_general_agent_accepts_index_names_state() -> None:
-    """通用 Agent 需要接收 index_names，retrieve_context 才能按库检索。
+    """通用 Agent 需要接收知识库开关与 index_names，retrieve_context 才能按库检索。
 
     Args:
         无。
     """
+    assert "knowledge_enabled" in GeneralAgent.allowed_state_keys
     assert "index_names" in GeneralAgent.allowed_state_keys

@@ -68,10 +68,19 @@ class BusinessMiddleware(AgentMiddleware):
             request = request.override(model=selected_model)
         state = request.state or {}
         internet_search = bool(state.get("internet_search", False))
+        knowledge_enabled = state.get("knowledge_enabled")
+        if knowledge_enabled is None:
+            knowledge_enabled = bool(state.get("index_names"))
+        knowledge_available = bool(knowledge_enabled) and bool(state.get("index_names"))
         deep_thinking = bool(state.get("deep_thinking", False) or getattr(selected_model, "reasoning_effort", None))
+        filtered_tools = list(request.tools)
         if not internet_search:
             # 禁用互联网搜索相关的工具调用
-            filtered_tools = [tool for tool in request.tools if tool.name != "tavily_search"]
+            filtered_tools = [tool for tool in filtered_tools if tool.name != "tavily_search"]
+        if not knowledge_available:
+            # 关闭知识库检索时不向模型暴露 retrieve_context。
+            filtered_tools = [tool for tool in filtered_tools if tool.name != "retrieve_context"]
+        if len(filtered_tools) != len(request.tools):
             request = request.override(tools=filtered_tools)
 
         if hasattr(request, "model_settings"):

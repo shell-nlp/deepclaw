@@ -8,7 +8,6 @@ import { InterruptPanel } from './interrupt/InterruptPanel'
 import type { InterruptEditedAction } from './interrupt/utils'
 import { AssistantMessageBody } from './cards/AssistantMessageBody'
 import { UserMessageBody } from './cards/UserMessageBody'
-import { AgentModeSwitcher } from './shared/AgentModeSwitcher'
 import { ChatModelPicker } from './shared/ChatModelPicker'
 import type { ChatModelOptions, ReasoningChoice } from './utils/reasoning'
 import { DevicePicker } from './shared/DevicePicker'
@@ -20,7 +19,6 @@ import {
   KnowledgeBasePicker,
 } from './shared/KnowledgeBasePicker'
 import type {
-  ChatModeOption,
   ChatStatus,
   InterruptData,
   KnowledgeBase,
@@ -74,12 +72,9 @@ interface ChatViewProps {
   selectedDeviceId?: string
   onDeviceChange?: (id: string) => void
   messages: Message[]
-  chatModeOptions: ChatModeOption[]
-  activeChatModeId: string
-  mcpStatusLabel: string
   status: ChatStatus
   isProcessing: boolean
-  isKnowledgeMode: boolean
+  knowledgeEnabled: boolean
   knowledgeBaseOptions: KnowledgeBase[]
   selectedKnowledgeBaseIds: string[]
   knowledgePickerOpen: boolean
@@ -119,7 +114,7 @@ interface ChatViewProps {
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
   onKnowledgePickerOpenChange: (open: boolean) => void
   onKnowledgeSelectionChange: (ids: string[]) => void
-  onChatModeChange: (optionId: string) => void
+  onKnowledgeEnabledChange: (enabled: boolean) => void
   onInternetSearchChange: (checked: boolean) => void
   onNavigateToKnowledge: () => void
   onNavigateToFiles: () => void
@@ -135,12 +130,9 @@ export function ChatView({
   selectedDeviceId = '',
   onDeviceChange,
   messages,
-  chatModeOptions,
-  activeChatModeId,
-  mcpStatusLabel,
   status,
   isProcessing,
-  isKnowledgeMode,
+  knowledgeEnabled,
   knowledgeBaseOptions,
   selectedKnowledgeBaseIds,
   knowledgePickerOpen,
@@ -177,7 +169,7 @@ export function ChatView({
   onKeyDown,
   onKnowledgePickerOpenChange,
   onKnowledgeSelectionChange,
-  onChatModeChange,
+  onKnowledgeEnabledChange,
   onInternetSearchChange,
   onNavigateToKnowledge,
   onNavigateToFiles,
@@ -259,17 +251,6 @@ export function ChatView({
   return (
     <>
       <div className={styles.sessionBar}>
-        <div className={styles.sessionInfo}>
-          <span className={styles.sessionLabel}>模式</span>
-          <AgentModeSwitcher
-            options={chatModeOptions}
-            value={activeChatModeId}
-            disabled={isProcessing}
-            onChange={onChatModeChange}
-          />
-          <span className={styles.sessionLabel}>MCP</span>
-          <code className={styles.sessionId}>{mcpStatusLabel}</code>
-        </div>
         <div className={styles.statusArea}>
           <span className={`${styles.statusDot} ${styles[status]}`} />
           <span className={styles.statusText}>
@@ -392,11 +373,9 @@ export function ChatView({
             placeholder={
               !canUseChat
                 ? '当前账号没有发送消息的权限。'
-                : isKnowledgeMode
-                ? chatDisabled
-                  ? '请先在知识管理中选择一个知识库...'
-                  : '输入您的知识库问题...'
-                : '给 DeepClaw 发送消息...'
+                : knowledgeEnabled && chatDisabled
+                  ? '请选择知识库，或关闭知识库检索...'
+                  : '给 DeepClaw 发送消息...'
             }
             rows={1}
           />
@@ -407,13 +386,15 @@ export function ChatView({
                 disabled={busyWithAttachments || isProcessing} onClick={() => imageInput.current?.click()}>
                 <span aria-hidden="true">+</span>
               </button>
-              {!isKnowledgeMode && onDeviceChange && <DevicePicker devices={devices} value={selectedDeviceId} disabled={isProcessing} onChange={onDeviceChange}/>}
+              {onDeviceChange && <DevicePicker devices={devices} value={selectedDeviceId} disabled={isProcessing} onChange={onDeviceChange}/>}
               <KnowledgeBasePicker
                 open={knowledgePickerOpen}
+                enabled={knowledgeEnabled}
                 options={knowledgeBaseOptions}
                 selectedIds={selectedKnowledgeBaseIds}
                 loading={loadingKnowledgeBaseOptions}
                 disabled={status === 'connecting'}
+                onEnabledChange={onKnowledgeEnabledChange}
                 onOpenChange={onKnowledgePickerOpenChange}
                 onSelectionChange={onKnowledgeSelectionChange}
                 onNavigateToKnowledge={onNavigateToKnowledge}

@@ -18,14 +18,12 @@ type GlobalMcpState = {
  *
  * Args:
  *   viewMode: 当前页面视图，用于离开 MCP 页时清理提示。
- *   isKnowledgeMode: 当前是否处于知识库问答模式。
  *   requestJson: 携带登录凭据的接口请求函数。
  *   canManage: 当前账号是否具备 MCP 管理权限。
  *   isGuest: 当前是否尚未登录。
  */
 export function useMcpConfig(
   viewMode: ViewMode,
-  isKnowledgeMode: boolean,
   requestJson: McpRequest,
   canManage: boolean,
   isGuest: boolean,
@@ -101,7 +99,6 @@ export function useMcpConfig(
   const mcpDraftParseResult = parseMcpConfig(mcpConfigDraft)
   const savedMcpParseResult = parseMcpConfig(savedMcpConfigText)
   const mcpConfigDirty = mcpConfigDraft !== savedMcpConfigText
-  const activeServerCount = savedMcpParseResult.serverSummaries.filter((server) => server.enabled).length
 
   const save_remote = useCallback(async (
     configuration: Record<string, unknown>,
@@ -210,14 +207,6 @@ export function useMcpConfig(
     setMcpError('')
   }
 
-  const mcpStatusLabel = mcpEnabled
-    ? isKnowledgeMode
-      ? '已启用，但当前 RAG 不使用'
-      : `已启用 ${activeServerCount} 个服务`
-    : savedMcpParseResult.serverSummaries.length > 0
-      ? `已配置 ${savedMcpParseResult.serverSummaries.length} 个服务`
-      : '未配置'
-
   return {
     mcpConfigDraft,
     setMcpConfigDraft,
@@ -238,6 +227,5 @@ export function useMcpConfig(
     toggleMcpServer,
     loadMcpExample,
     clearMcpConfig,
-    mcpStatusLabel,
   }
 }

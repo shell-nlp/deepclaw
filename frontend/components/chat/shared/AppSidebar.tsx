@@ -151,7 +151,6 @@ const hasSystemNavItems =
                 src="/logo.png"
                 alt="DeepClaw"
               />
-              <p className={styles.subtitle}>Agent workspace</p>
             </div>
           </div>
           <button

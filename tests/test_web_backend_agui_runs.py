@@ -206,6 +206,19 @@ def test_create_run_keeps_index_names_and_drops_legacy_index_name():
     assert "index_name" not in manager.created.state
 
 
+def test_create_run_keeps_knowledge_toggle_for_general_agent():
+    """通用 Agent Run 显式保留知识库关闭状态，便于覆盖线程历史状态。"""
+    client, manager, _ = build_client()
+    body = payload(agent_id="agent")
+    body["state"] = {"knowledge_enabled": False, "index_names": []}
+
+    response = client.post("/api/agui/runs", json=body)
+
+    assert response.status_code == 202
+    assert manager.created.state["knowledge_enabled"] is False
+    assert manager.created.state["index_names"] == []
+
+
 def test_create_run_rejects_unknown_agent():
     """验证未知 agentId 返回 422。"""
     client, _, _ = build_client()

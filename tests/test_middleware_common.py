@@ -76,6 +76,83 @@ def test_business_middleware_keeps_successful_tool_result() -> None:
     assert result is expected
 
 
+class FakeTool:
+    """仅包含名称的工具替身。"""
+
+    def __init__(self, name: str) -> None:
+        """记录工具名称。
+
+        Args:
+            name: 工具名称。
+        """
+        self.name = name
+
+
+class FakeModelRequest:
+    """支持 override 的最小模型请求替身。"""
+
+    def __init__(self, *, tools: list[FakeTool], state: dict) -> None:
+        """初始化工具列表与图状态。
+
+        Args:
+            tools: 可用工具列表。
+            state: 当前图状态。
+        """
+        from langchain_core.messages import SystemMessage
+
+        self.tools = list(tools)
+        self.state = state
+        self.model = None
+        self.model_settings: dict = {}
+        self.system_message = SystemMessage(content="基础提示词")
+
+    def override(self, **kwargs):
+        """返回包含覆盖字段的新请求。
+
+        Args:
+            kwargs: 需要覆盖的请求字段。
+        """
+        updated = FakeModelRequest(tools=self.tools, state=self.state)
+        updated.model = self.model
+        updated.model_settings = dict(self.model_settings)
+        updated.system_message = self.system_message
+        for key, value in kwargs.items():
+            setattr(updated, key, value)
+        return updated
+
+
+def test_business_middleware_hides_retrieve_context_when_knowledge_disabled() -> None:
+    """关闭知识库检索时模型不应看到 retrieve_context。
+
+    Args:
+        无。
+    """
+    from deepclaw.middleware.common import BusinessMiddleware
+
+    captured: dict[str, list[str]] = {}
+
+    def handler(request):
+        """记录传给后续中间件的工具列表。
+
+        Args:
+            request: 当前模型请求。
+        """
+        captured["tools"] = [tool.name for tool in request.tools]
+        return "ok"
+
+    middleware = BusinessMiddleware()
+    tools = [FakeTool("get_weather"), FakeTool("ask_user"), FakeTool("retrieve_context")]
+    cases = [
+        ({"knowledge_enabled": False, "index_names": ["kb_a_passages"]}, ["get_weather", "ask_user"]),
+        ({"knowledge_enabled": True, "index_names": ["kb_a_passages"]}, ["get_weather", "ask_user", "retrieve_context"]),
+        ({"knowledge_enabled": True, "index_names": []}, ["get_weather", "ask_user"]),
+        ({"index_names": ["kb_a_passages"]}, ["get_weather", "ask_user", "retrieve_context"]),
+    ]
+    for state, expected in cases:
+        assert middleware.wrap_model_call(FakeModelRequest(tools=tools, state=state), handler) == "ok"
+        assert captured["tools"] == expected
+
+
 def test_business_middleware_requires_generated_file_links() -> None:
     """验证生成文件后必须在最终回答中展示下载链接。
 

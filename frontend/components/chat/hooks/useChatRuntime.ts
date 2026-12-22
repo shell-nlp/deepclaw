@@ -145,6 +145,7 @@ type UseChatRuntimeDeps = {
     channelPage?: ChannelManagementPage,
     replace?: boolean
   ) => void
+  knowledgeEnabled: boolean
   knowledgeIndexNames: string[]
   primaryKnowledgeBase: KnowledgeBase | null
   activeChatModeId: string
@@ -219,6 +220,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     requestJson,
     withAuthHeaders,
     navigateTo,
+    knowledgeEnabled,
     knowledgeIndexNames,
     primaryKnowledgeBase,
     activeChatModeId,
@@ -1155,6 +1157,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
 
     const selectedAgentId = runtime.agentId ?? activeChatModeId
     const requestMode: RequestMode = selectedAgentId === KNOWLEDGE_AGENT_ID ? 'rag' : 'agent'
+    const knowledgeActive = knowledgeEnabled || requestMode === 'rag'
     if (
       availableAgents.length > 0 &&
       !availableAgents.some((agent) => agent.id === selectedAgentId)
@@ -1162,8 +1165,8 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
       setManagementError(`智能体 ${selectedAgentId} 当前不可用。`)
       return
     }
-    if (requestMode === 'rag' && knowledgeIndexNames.length === 0) {
-      setManagementError('启用知识库问答后，必须先选择至少一个知识库。')
+    if (knowledgeActive && knowledgeIndexNames.length === 0) {
+      setManagementError('启用知识库检索后，必须先选择至少一个知识库。')
       navigateTo('knowledge', 'libraries')
       return
     }
@@ -1238,10 +1241,9 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
         internet_search: internetSearch,
         deep_thinking: deepThinking,
         device_id: selectedDeviceId || null,
-      }
-      if (knowledgeIndexNames.length > 0) {
-        // 知识库模式由中间件自动检索，通用模式交给 retrieve_context 工具按需检索。
-        state.index_names = knowledgeIndexNames
+        // 显式写入空值，覆盖线程里上次持久化的知识库状态，确保关闭时模型看不到检索工具。
+        knowledge_enabled: knowledgeActive,
+        index_names: knowledgeActive ? knowledgeIndexNames : [],
       }
       const runInput = createAgUiRunInput({
         agentId: selectedAgentId,

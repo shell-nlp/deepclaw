@@ -27,7 +27,14 @@ class GeneralAgent(Agent):
     description = "通用工具调用、MCP 与深度思考"
     capabilities = frozenset({"mcp", "deep_thinking", "internet_search"})
     allowed_state_keys = frozenset(
-        {"internet_search", "deep_thinking", "mcp_config", "index_names", "device_id"}
+        {
+            "internet_search",
+            "deep_thinking",
+            "mcp_config",
+            "knowledge_enabled",
+            "index_names",
+            "device_id",
+        }
     )
     is_default = True
     default_deep_agent: ClassVar[bool] = False

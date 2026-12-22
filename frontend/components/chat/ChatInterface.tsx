@@ -59,7 +59,7 @@ export default function ChatInterface() {
     runningThreadIds,
     internetSearch,
     setInternetSearch,
-    isKnowledgeMode,
+    knowledgeEnabled,
     selectedKnowledgeBaseIds,
     knowledgeBaseOptions,
     knowledgePickerOpen,
@@ -146,9 +146,7 @@ export default function ChatInterface() {
     loadAdminUsers,
     handleKnowledgePickerOpenChange,
     handleKnowledgeSelectionChange,
-    chatModeOptions,
-    activeChatModeId,
-    handleChatModeChange,
+    handleKnowledgeEnabledChange,
     saveMcpConfig,
     saveMcpServer,
     formatMcpConfig,
@@ -195,7 +193,6 @@ export default function ChatInterface() {
     documentChunkPageTotal,
     visibleChunkTotal,
     chatDisabled,
-    mcpStatusLabel,
   } = useChatPageController()
 
   const route_forbidden =
@@ -286,12 +283,9 @@ export default function ChatInterface() {
               selectedDeviceId={deviceState.selectedDeviceId}
               onDeviceChange={deviceState.setSelectedDeviceId}
               messages={messages}
-              chatModeOptions={chatModeOptions}
-              activeChatModeId={activeChatModeId}
-              mcpStatusLabel={actorCapabilities.canUseMcp ? mcpStatusLabel : 'MCP 未授权'}
               status={status}
               isProcessing={isProcessing}
-              isKnowledgeMode={isKnowledgeMode}
+              knowledgeEnabled={knowledgeEnabled}
               knowledgeBaseOptions={knowledgeBaseOptions}
               selectedKnowledgeBaseIds={selectedKnowledgeBaseIds}
               knowledgePickerOpen={knowledgePickerOpen}
@@ -328,7 +322,7 @@ export default function ChatInterface() {
               onKeyDown={handleKeyDown}
               onKnowledgePickerOpenChange={handleKnowledgePickerOpenChange}
               onKnowledgeSelectionChange={handleKnowledgeSelectionChange}
-              onChatModeChange={handleChatModeChange}
+              onKnowledgeEnabledChange={handleKnowledgeEnabledChange}
               onInternetSearchChange={setInternetSearch}
               onNavigateToKnowledge={() => navigateTo('knowledge', 'libraries')}
               onNavigateToFiles={() => navigateTo('knowledge', 'files')}

@@ -1,7 +1,7 @@
 'use client'
 
 import type { ChatModelOptions, ReasoningChoice, ReasoningEffort } from '../utils/reasoning'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
   buildAuthorizationHeaders,
@@ -14,6 +14,8 @@ import {
 import {
   AGUI_AGENTS_API_PATH,
   DEFAULT_AGUI_API_PATH,
+  GENERAL_AGENT_ID,
+  KNOWLEDGE_AGENT_CAPABILITY,
   RUNTIME_CONFIG_API_PATH,
 } from '../utils/constants'
 import { generateMessageId, generateSessionId, getApiUrl } from '../utils'
@@ -82,7 +84,6 @@ export function useChatPageController() {
   const [internetSearch, setInternetSearch] = useState(false)
   const [deepThinking, setDeepThinking] = useState(true)
   const reasoningChoice: ReasoningChoice = reasoningEffort || (deepThinking ? 'on' : 'off')
-  const [isKnowledgeMode, setIsKnowledgeMode] = useState(false)
   const [showInterrupt, setShowInterrupt] = useState(false)
   const [interruptData, setInterruptData] = useState<InterruptData | null>(null)
   const [toolCallDurations, setToolCallDurations] = useState<Record<string, number>>({})
@@ -138,10 +139,8 @@ export function useChatPageController() {
     toggleMcpServer,
     loadMcpExample,
     clearMcpConfig,
-    mcpStatusLabel,
   } = useMcpConfig(
     viewMode,
-    isKnowledgeMode,
     requestJson,
     actorCapabilities.canManageMcp,
     actor.isGuest,
@@ -595,9 +594,6 @@ export function useChatPageController() {
   const knowledge = useKnowledgeManagement({
     requestJson,
     currentUserId,
-    availableAgents,
-    isKnowledgeMode,
-    setIsKnowledgeMode,
     clearChat,
     navigateTo,
     setViewMode,
@@ -607,9 +603,6 @@ export function useChatPageController() {
     knowledgePage,
     channelPage,
     requestKnowledgeBaseRef,
-    requestModeRef,
-    setShowInterrupt,
-    setInterruptData,
   })
   const {
     selectedKnowledgeBaseIds,
@@ -652,9 +645,8 @@ export function useChatPageController() {
     uploadInputRef,
     handleKnowledgePickerOpenChange,
     handleKnowledgeSelectionChange,
-    chatModeOptions,
-    activeChatModeId,
-    handleChatModeChange,
+    knowledgeEnabled,
+    handleKnowledgeEnabledChange,
     knowledgeIndexNames,
     primaryKnowledgeBase,
     openKnowledgeBaseLibrary,
@@ -680,6 +672,14 @@ export function useChatPageController() {
   } = knowledge
   selectedKnowledgeBaseRef.current = knowledge.selectedKnowledgeBase
   resetKnowledgeStateRef.current = knowledge.resetKnowledgeState
+  const activeChatModeId = useMemo(() => {
+    const generalAgent =
+      availableAgents.find((agent) => agent.default) ??
+      availableAgents.find(
+        (agent) => !agent.capabilities.includes(KNOWLEDGE_AGENT_CAPABILITY)
+      )
+    return generalAgent?.id ?? GENERAL_AGENT_ID
+  }, [availableAgents])
   useEffect(() => {
     const frame = requestAnimationFrame(scrollToBottom)
     return () => cancelAnimationFrame(frame)
@@ -760,6 +760,7 @@ export function useChatPageController() {
     requestJson,
     withAuthHeaders,
     navigateTo,
+    knowledgeEnabled,
     knowledgeIndexNames,
     primaryKnowledgeBase,
     activeChatModeId,
@@ -776,7 +777,7 @@ export function useChatPageController() {
     handleInterruptAction,
     handleAskUserResponse,
   } = runtime
-  const chatDisabled = !actorCapabilities.canUseChat || (isKnowledgeMode && knowledgeIndexNames.length === 0)
+  const chatDisabled = !actorCapabilities.canUseChat || (knowledgeEnabled && knowledgeIndexNames.length === 0)
   return {
     deviceState,
     viewMode,
@@ -813,7 +814,7 @@ export function useChatPageController() {
     runningThreadIds,
     internetSearch,
     setInternetSearch,
-    isKnowledgeMode,
+    knowledgeEnabled,
     selectedKnowledgeBaseIds,
     knowledgeBaseOptions,
     knowledgePickerOpen,
@@ -900,9 +901,7 @@ export function useChatPageController() {
     loadAdminUsers,
     handleKnowledgePickerOpenChange,
     handleKnowledgeSelectionChange,
-    chatModeOptions,
-    activeChatModeId,
-    handleChatModeChange,
+    handleKnowledgeEnabledChange,
     saveMcpConfig,
     saveMcpServer,
     formatMcpConfig,
@@ -949,6 +948,5 @@ export function useChatPageController() {
     documentChunkPageTotal,
     visibleChunkTotal,
     chatDisabled,
-    mcpStatusLabel,
   }
 }

@@ -5,7 +5,6 @@ import { ChangeEvent, MouseEvent, MutableRefObject, useCallback, useEffect, useM
 import {
   DOCUMENT_CHUNK_PAGE_SIZE,
   DOCUMENT_PAGE_SIZE,
-  GENERAL_AGENT_ID,
   KB_BULK_DELETE_API_PATH,
   KB_CREATE_API_PATH,
   KB_DELETE_API_PATH,
@@ -22,29 +21,23 @@ import {
   KB_DOCUMENT_UPLOAD_TASKS_API_PATH,
   KB_LIST_API_PATH,
   KB_UPDATE_API_PATH,
-  KNOWLEDGE_AGENT_CAPABILITY,
-  KNOWLEDGE_AGENT_ID,
   KNOWLEDGE_BASE_OPTION_PAGE_SIZE,
   KNOWLEDGE_BASE_PAGE_SIZE,
 } from '../utils/constants'
 import { getPageTotal, getRouteHash } from '../utils'
 import { getFileFingerprint } from '../utils/chatFiles'
 import type {
-  AgentSummary,
   BulkDeleteDocumentResponse,
   BulkDeleteKnowledgeBaseResponse,
   ChannelManagementPage,
-  ChatModeOption,
   KnowledgeBase,
   KnowledgeChunk,
   KnowledgeDocument,
-  InterruptData,
   KnowledgeDocumentDetailResponse,
   KnowledgePage,
   KnowledgeUploadTask,
   PaginatedKnowledgeBaseResponse,
   PaginatedKnowledgeDocumentResponse,
-  RequestMode,
   UploadResult,
   ViewMode,
 } from '../utils/types'
@@ -52,9 +45,6 @@ import type {
 type UseKnowledgeManagementOptions = {
   requestJson: <T>(path: string, init?: RequestInit) => Promise<T>
   currentUserId: string
-  availableAgents: AgentSummary[]
-  isKnowledgeMode: boolean
-  setIsKnowledgeMode: (value: boolean) => void
   clearChat: () => void
   navigateTo: (viewMode: ViewMode, knowledgePage?: KnowledgePage, channelPage?: ChannelManagementPage, replace?: boolean) => void
   setViewMode: (mode: ViewMode) => void
@@ -64,18 +54,12 @@ type UseKnowledgeManagementOptions = {
   knowledgePage: KnowledgePage
   channelPage: ChannelManagementPage
   requestKnowledgeBaseRef: MutableRefObject<KnowledgeBase | null>
-  requestModeRef: MutableRefObject<RequestMode>
-  setShowInterrupt: (value: boolean) => void
-  setInterruptData: (value: InterruptData | null) => void
 }
 
 export function useKnowledgeManagement(options: UseKnowledgeManagementOptions) {
   const {
     requestJson,
     currentUserId,
-    availableAgents,
-    isKnowledgeMode,
-    setIsKnowledgeMode,
     clearChat,
     navigateTo,
     setViewMode,
@@ -85,11 +69,9 @@ export function useKnowledgeManagement(options: UseKnowledgeManagementOptions) {
     knowledgePage,
     channelPage,
     requestKnowledgeBaseRef,
-    requestModeRef,
-    setShowInterrupt,
-    setInterruptData,
   } = options
 
+  const [knowledgeEnabled, setKnowledgeEnabled] = useState(false)
   const [selectedKnowledgeBaseIds, setSelectedKnowledgeBaseIds] = useState<string[]>([])
   const [knowledgeBaseOptions, setKnowledgeBaseOptions] = useState<KnowledgeBase[]>([])
   const [knowledgePickerOpen, setKnowledgePickerOpen] = useState(false)
@@ -381,10 +363,6 @@ export function useKnowledgeManagement(options: UseKnowledgeManagementOptions) {
 
   const selectKnowledgeBase = useCallback(
     (knowledgeBase: KnowledgeBase) => {
-      if (isKnowledgeMode && knowledgeBase.knowledge_base_id !== selectedKnowledgeBaseId) {
-        clearChat()
-        setCheckedDocumentIds([])
-      }
       setSelectedKnowledgeBaseId(knowledgeBase.knowledge_base_id)
       setSelectedKnowledgeBase(knowledgeBase)
       setDocumentPage(1)
@@ -394,7 +372,7 @@ export function useKnowledgeManagement(options: UseKnowledgeManagementOptions) {
       setSelectedDocumentDetail(null)
       setDocumentChunkPage(1)
     },
-    [clearChat, selectedKnowledgeBaseId, isKnowledgeMode]
+    []
   )
 
   const applyKnowledgeSelection = useCallback(
@@ -439,49 +417,11 @@ export function useKnowledgeManagement(options: UseKnowledgeManagementOptions) {
     [applyKnowledgeSelection]
   )
 
-  const chatModeOptions = useMemo<ChatModeOption[]>(() => {
-    const knowledgeAgent = availableAgents.find((agent) =>
-      agent.capabilities.includes(KNOWLEDGE_AGENT_CAPABILITY)
-    )
-    const generalAgent =
-      availableAgents.find((agent) => agent.default) ??
-      availableAgents.find(
-        (agent) => !agent.capabilities.includes(KNOWLEDGE_AGENT_CAPABILITY)
-      )
-    return [
-      {
-        id: generalAgent?.id ?? GENERAL_AGENT_ID,
-        label: generalAgent?.name ?? '通用智能体',
-        description: generalAgent?.description,
-        isKnowledge: false,
-      },
-      {
-        id: knowledgeAgent?.id ?? KNOWLEDGE_AGENT_ID,
-        label: knowledgeAgent?.name ?? '知识库问答',
-        description: knowledgeAgent?.description,
-        isKnowledge: true,
-      },
-    ]
-  }, [availableAgents])
-
-  const activeChatModeId =
-    chatModeOptions.find((option) => option.isKnowledge === isKnowledgeMode)?.id ??
-    chatModeOptions[0].id
-
-  const handleChatModeChange = useCallback(
-    (optionId: string) => {
-      const option = chatModeOptions.find((item) => item.id === optionId)
-      if (!option || option.isKnowledge === isKnowledgeMode) return
-
-      clearChat()
-      setShowInterrupt(false)
-      setInterruptData(null)
-      setKnowledgePickerOpen(false)
-      requestModeRef.current = option.isKnowledge ? 'rag' : 'agent'
-      setIsKnowledgeMode(option.isKnowledge)
-      if (!option.isKnowledge) return
-
-      // 切到知识库模式时默认全选知识库，避免必须先手动打开选择器才能提问。
+  const handleKnowledgeEnabledChange = useCallback(
+    (enabled: boolean) => {
+      setKnowledgeEnabled(enabled)
+      if (!enabled) return
+      // 开启时默认全选知识库，避免还要先手动打开选择器才能提问。
       void (async () => {
         const options = knowledgeBaseOptions.length
           ? knowledgeBaseOptions
@@ -496,12 +436,9 @@ export function useKnowledgeManagement(options: UseKnowledgeManagementOptions) {
     },
     [
       applyKnowledgeSelection,
-      chatModeOptions,
-      clearChat,
       knowledgeBaseOptions,
       loadKnowledgeBaseOptions,
       selectedKnowledgeBaseIds,
-      isKnowledgeMode,
     ]
   )
 
@@ -1099,9 +1036,8 @@ export function useKnowledgeManagement(options: UseKnowledgeManagementOptions) {
     applyKnowledgeSelection,
     handleKnowledgePickerOpenChange,
     handleKnowledgeSelectionChange,
-    chatModeOptions,
-    activeChatModeId,
-    handleChatModeChange,
+    knowledgeEnabled,
+    handleKnowledgeEnabledChange,
     knowledgeIndexNames,
     primaryKnowledgeBase,
     openKnowledgeBaseLibrary,
