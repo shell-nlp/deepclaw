@@ -27,7 +27,7 @@
   background: linear-gradient(145deg, #f6f8ff, #e8edff);
   border: 1px solid rgba(77, 107, 254, 0.14);
   border-radius: 13px;
-  display: flex;
+  display: none;
   align-items: center;
   justify-content: center;
   color: var(--accent-primary);
@@ -70,11 +70,24 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 18px 10px 10px;
+  gap: 4px;
+  padding: 14px 8px 8px;
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
+  scrollbar-color: rgba(32, 33, 36, 0.16) transparent;
+}
+
+.sidebarPanel::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sidebarNavList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
 }
 
 .sidebarBrand {
@@ -83,9 +96,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 52px;
-  margin-bottom: 12px;
-  padding: 0 4px 14px;
+  min-height: 48px;
+  margin-bottom: 8px;
+  padding: 0 4px 10px;
   border-bottom: 1px solid var(--sidebar-line);
 }
 
@@ -108,7 +121,7 @@
 
 .sidebarNavCollapsed .sidebarPanel {
   align-items: center;
-  padding: 16px 10px 12px;
+  padding: 14px 10px 10px;
 }
 
 .sidebarNavCollapsed .channelSubnav,
@@ -126,6 +139,7 @@
 }
 
 .sidebarNavCollapsed .logoIcon {
+  display: flex;
   width: 40px;
   height: 40px;
   border-radius: 12px;
@@ -161,14 +175,24 @@
   background: rgba(255, 255, 255, 0.8);
   color: var(--sidebar-muted);
   cursor: pointer;
-  font-size: 19px;
   line-height: 1;
   transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
 }
 
+.sidebarCollapseIcon {
+  width: 16px;
+  height: 16px;
+  transform: rotate(90deg);
+  transition: transform 0.18s ease;
+}
+
+.sidebarNavCollapsed .sidebarCollapseIcon {
+  transform: rotate(-90deg);
+}
+
 .sidebarAccount {
   flex-shrink: 0;
-  padding: 10px 10px 12px;
+  padding: 8px 8px 10px;
   border-top: 1px solid var(--sidebar-line);
 }
 
@@ -208,14 +232,14 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 11px;
+  gap: 10px;
   width: 100%;
-  min-height: 42px;
-  padding: 10px 11px;
-  border-radius: 11px;
+  min-height: 36px;
+  padding: 8px 10px;
+  border-radius: 10px;
   border: 1px solid transparent;
   background: transparent;
-  color: #5d747a;
+  color: #4e6268;
   font-size: 13px;
   font-weight: 550;
   cursor: pointer;
@@ -246,10 +270,10 @@
 }
 
 .sidebarButtonIcon {
-  width: 19px;
-  height: 19px;
+  width: 18px;
+  height: 18px;
   flex: 0 0 auto;
-  color: #61777b;
+  color: #5c7075;
   transition: color 0.18s ease;
 }
 
@@ -261,11 +285,11 @@
 }
 
 .sidebarSectionLabel {
-  margin: 11px 10px 2px;
-  color: #556c70;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
+  margin: 12px 10px 2px;
+  color: var(--sidebar-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
 }
 
@@ -278,19 +302,29 @@
   position: absolute;
   right: 12px;
   margin-left: 0;
-  font-size: 12px;
-  color: #556c70;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--sidebar-muted);
   transition: transform 0.18s ease;
 }
 
+.sidebarChevronIcon {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
 .sidebarChevronExpanded {
-  transform: rotate(0deg);
+  transform: rotate(180deg);
 }
 
 .channelSubnav {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   padding: 1px 0 4px 26px;
 }
 
@@ -3969,6 +4003,10 @@ textarea.interruptInput {
     display: none;
   }
 
+  .logoIcon {
+    display: flex;
+  }
+
   .sidebarBrandDetails,
   .sidebarSectionLabel,
   .sidebarButtonLabel,
@@ -4002,12 +4040,12 @@ textarea.interruptInput {
   display: flex;
   flex-shrink: 0;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
   min-height: 0;
-  margin: 2px 0 7px;
-  padding: 9px 7px;
+  margin: 2px 0;
+  padding: 7px 6px;
   border: 1px solid var(--sidebar-line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: #fafbfc;
 }
 
@@ -4033,7 +4071,7 @@ textarea.interruptInput {
   justify-content: space-between;
   align-items: center;
   gap: 6px;
-  padding: 3px 4px;
+  padding: 2px 4px;
   border: 0;
   background: transparent;
   color: var(--sidebar-muted);
@@ -4041,11 +4079,24 @@ textarea.interruptInput {
 }
 
 .chatHistoryTitle {
-  color: #63767b;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  color: #52656b;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
+}
+
+.chatHistoryToggleIcon,
+.chatHistoryToggleIconExpanded {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  color: var(--sidebar-muted);
+  transition: transform 0.18s ease;
+}
+
+.chatHistoryToggleIconExpanded {
+  transform: rotate(180deg);
 }
 
 .chatHistoryDeleteButton {
@@ -4057,9 +4108,10 @@ textarea.interruptInput {
 .chatHistoryList {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: min(38vh, 360px);
+  gap: 2px;
+  max-height: min(32vh, 280px);
   overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .chatHistoryItem {
@@ -4069,11 +4121,11 @@ textarea.interruptInput {
   align-items: center;
   gap: 3px;
   width: 100%;
-  padding: 7px 6px;
+  padding: 7px 8px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
-  color: #62797e;
+  color: #52656b;
   text-align: left;
   cursor: pointer;
 }
@@ -4116,33 +4168,34 @@ textarea.interruptInput {
 }
 
 .chatHistorySessionTitle {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
+  line-height: 1.35;
 }
 
 .chatHistoryTime {
-  color: #566b6f;
+  color: #63767b;
   font-size: 11px;
 }
 
 .chatHistoryDeleteButton {
   padding: 4px 6px;
   border-radius: 6px;
-  color: #566b6f;
-  font-size: 11px;
+  color: #63767b;
+  font-size: 12px;
   line-height: 1;
-  opacity: 0;
-  pointer-events: none;
+  opacity: 0.55;
   transition: opacity 0.16s ease, color 0.16s ease, background 0.16s ease;
 }
 
 .chatHistoryItem:hover .chatHistoryDeleteButton,
+.chatHistoryItemActive .chatHistoryDeleteButton,
 .chatHistoryDeleteButton:focus-visible {
   opacity: 1;
-  pointer-events: auto;
 }
 
 .chatHistoryDeleteButton:hover {
+  background: rgba(199, 72, 72, 0.08);
   color: #c74848;
 }
 
@@ -4982,17 +5035,17 @@ button.extensionListRow { cursor: pointer; }
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 10px;
+  padding: 8px 9px;
   border-radius: 12px;
   border: 1px solid var(--sidebar-line);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--sidebar-bg-raised);
   cursor: pointer;
   transition: background 0.18s ease, border-color 0.18s ease;
 }
 
 .accountEntry:hover {
-  border-color: rgba(151, 224, 215, 0.18);
-  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(77, 107, 254, 0.22);
+  background: rgba(77, 107, 254, 0.055);
 }
 
 .accountPanelShell {
@@ -5010,7 +5063,7 @@ button.extensionListRow { cursor: pointer; }
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  border: 1px solid rgba(184, 235, 228, 0.12);
+  border: 1px solid rgba(77, 107, 254, 0.14);
 }
 
 .accountMeta {
@@ -5026,7 +5079,7 @@ button.extensionListRow { cursor: pointer; }
   max-width: 150px;
   overflow: hidden;
   color: #2c2f36;
-  font-size: 12px;
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

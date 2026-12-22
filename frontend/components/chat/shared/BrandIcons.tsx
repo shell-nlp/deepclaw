@@ -15,6 +15,29 @@ export type SidebarIconName =
   | 'notifications'
 
 /**
+ * 渲染侧边栏折叠与展开指示箭头。
+ *
+ * Args:
+ *   className: 附加样式类名。
+ */
+export function SidebarChevron({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.7"
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  )
+}
+
+/**
  * 渲染侧边栏导航图标。
  *
  * Args:
