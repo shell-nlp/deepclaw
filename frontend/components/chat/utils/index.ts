@@ -186,8 +186,10 @@ export async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> 
       const payload = await response.json()
       if (payload?.detail) {
         message = Array.isArray(payload.detail)
-          ? payload.detail.map((item: { msg?: string } | null) => item?.msg || String(item)).join('；')
-          : String(payload.detail)
+          ? payload.detail
+              .map((item: { msg?: string } | null) => (item?.msg || String(item)).replace(/^Value error,\s*/, ''))
+              .join('；')
+          : String(payload.detail).replace(/^Value error,\s*/, '')
       }
     } catch {
       // ignore parse error

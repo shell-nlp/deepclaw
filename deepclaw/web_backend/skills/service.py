@@ -70,12 +70,13 @@ class SkillManager:
         search: str = "",
     ) -> SkillListResponse:
         normalized_search = search.strip().lower()
-        disabled = self._disabled_keys(user_id)
+        user_disabled = self._user_disabled_keys(user_id)
+        shared_disabled = self._shared_disabled_keys()
         items: list[SkillRecord] = []
 
-        for scope, root in (
-            (SKILL_SCOPE_USER, self._user_skills_root(user_id)),
-            (SKILL_SCOPE_SHARED, self.SKILLS_ROOT),
+        for scope, root, disabled in (
+            (SKILL_SCOPE_USER, self._user_skills_root(user_id), user_disabled),
+            (SKILL_SCOPE_SHARED, self.SKILLS_ROOT, shared_disabled),
         ):
             for skill_dir in self._iter_skill_dirs(root):
                 record = self._build_skill_record(
@@ -209,13 +210,14 @@ class SkillManager:
             运行时有效技能目录，供各执行后端加载。
         """
 
-        disabled = self._disabled_keys(user_id)
+        shared_disabled = self._shared_disabled_keys()
+        user_disabled = self._user_disabled_keys(user_id)
         entries: dict[str, Path] = {}
         for skill_dir in self._iter_skill_dirs(self.SKILLS_ROOT):
-            if self._skill_key(SKILL_SCOPE_SHARED, skill_dir.name) not in disabled:
+            if self._skill_key(SKILL_SCOPE_SHARED, skill_dir.name) not in shared_disabled:
                 entries[skill_dir.name] = skill_dir
         for skill_dir in self._iter_skill_dirs(self._user_skills_root(user_id)):
-            if self._skill_key(SKILL_SCOPE_USER, skill_dir.name) not in disabled:
+            if self._skill_key(SKILL_SCOPE_USER, skill_dir.name) not in user_disabled:
                 entries[skill_dir.name] = skill_dir
 
         signature_payload = [
@@ -273,14 +275,16 @@ class SkillManager:
     def _preferences_path(self, user_id: str | None) -> Path:
         return self._user_root(user_id) / "preferences.json"
 
+    def _shared_preferences_path(self) -> Path:
+        return self.SKILLS_ROOT / ".preferences.json"
+
     def _read_signature(self, path: Path) -> str | None:
         try:
             return path.read_text(encoding="utf-8")
         except OSError:
             return None
 
-    def _disabled_keys(self, user_id: str | None) -> set[str]:
-        path = self._preferences_path(user_id)
+    def _read_disabled(self, path: Path) -> set[str]:
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -289,6 +293,21 @@ class SkillManager:
         if not isinstance(disabled, list):
             return set()
         return {str(item) for item in disabled}
+
+    def _write_disabled(self, path: Path, disabled: set[str]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(
+            json.dumps({"disabled": sorted(disabled)}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        temporary.replace(path)
+
+    def _user_disabled_keys(self, user_id: str | None) -> set[str]:
+        return self._read_disabled(self._preferences_path(user_id))
+
+    def _shared_disabled_keys(self) -> set[str]:
+        return self._read_disabled(self._shared_preferences_path())
 
     def _set_disabled_key(
         self,
@@ -300,22 +319,17 @@ class SkillManager:
     ) -> None:
         key = self._skill_key(scope, skill_name)
         with self._lock:
-            disabled_keys = self._disabled_keys(user_id)
+            if scope == SKILL_SCOPE_SHARED:
+                path = self._shared_preferences_path()
+                disabled_keys = self._shared_disabled_keys()
+            else:
+                path = self._preferences_path(user_id)
+                disabled_keys = self._user_disabled_keys(user_id)
             if disabled:
                 disabled_keys.add(key)
             else:
                 disabled_keys.discard(key)
-            path = self._preferences_path(user_id)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = path.with_suffix(".json.tmp")
-            temporary.write_text(
-                json.dumps(
-                    {"disabled": sorted(disabled_keys)},
-                    ensure_ascii=False,
-                ),
-                encoding="utf-8",
-            )
-            temporary.replace(path)
+            self._write_disabled(path, disabled_keys)
 
     def _skill_fingerprint(self, skill_dir: Path) -> list[int]:
         files = [path for path in skill_dir.rglob("*") if path.is_file()]

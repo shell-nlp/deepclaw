@@ -2922,6 +2922,78 @@ textarea.interruptInput {
   width: 100%;
 }
 
+.managementPasswordPanel {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: #f8faff;
+}
+
+.managementPasswordTitle {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.managementPasswordCategories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.managementPasswordCategory {
+  padding: 2px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.managementPasswordCategoryMet {
+  border-color: rgba(16, 185, 129, 0.3);
+  background: rgba(16, 185, 129, 0.1);
+  color: #047857;
+}
+
+.managementPasswordRules {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.managementPasswordRule {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.managementPasswordRuleIcon {
+  flex: none;
+  width: 12px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.managementPasswordRuleStatus {
+  margin-left: auto;
+  flex: none;
+  font-weight: 600;
+}
+
+.managementPasswordRuleMet {
+  color: #047857;
+}
+
 .managementTopbarMeta {
   align-self: flex-start;
   padding-top: 8px;

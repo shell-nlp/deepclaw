@@ -122,7 +122,8 @@ export function useSkills(requestJson: RequestJson) {
         body: JSON.stringify({ skill_name: skillName, scope, enabled }),
       })
       await loadSkills()
-      setSkillNotice(`技能 "${skillName}" 已${enabled ? '启用' : '停用'}。`)
+      const scopeText = scope === 'shared' ? '（对所有用户生效）' : ''
+      setSkillNotice(`技能 "${skillName}" 已${enabled ? '启用' : '停用'}${scopeText}。`)
     } catch (error) {
       setSkillError(error instanceof Error ? error.message : '切换技能状态失败。')
     }

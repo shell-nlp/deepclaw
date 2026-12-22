@@ -6,6 +6,7 @@ import styles from '../../ChatInterface.module.css'
 import type { ActorState } from '../utils/auth'
 import type { AuthUserSummary, RoleCatalogRecord, RoleCatalogResponse } from '../utils/types'
 import { RBAC_ROLE_CATALOG_API_PATH } from '../utils/constants'
+import { evaluatePasswordPolicy } from '../utils/passwordPolicy'
 
 interface UserManagementViewProps {
   actor: ActorState
@@ -15,7 +16,7 @@ interface UserManagementViewProps {
   error: string
   onOpenAuth: () => void
   onLoadUsers: (search: string) => void | Promise<void>
-  onCreateUser: (input: { username: string; password: string; role: string; display_name?: string }) => Promise<boolean>
+  onCreateUser: (input: { username: string; password: string; role: string; display_name?: string }) => Promise<{ ok: boolean; error?: string }>
   onUpdateUserRole: (userId: string, role: string) => void | Promise<void>
   requestJson: <T>(path: string, init?: RequestInit) => Promise<T>
   canManageUsers?: boolean
@@ -65,6 +66,7 @@ export function UserManagementView({
   const [role, setRole] = useState('user')
   const [roleOptions, setRoleOptions] = useState<RoleCatalogRecord[]>([])
   const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [createError, setCreateError] = useState('')
   const [editingUser, setEditingUser] = useState<AuthUserSummary | null>(null)
   const [editUsername, setEditUsername] = useState('')
   const [editDisplayName, setEditDisplayName] = useState('')
@@ -121,10 +123,33 @@ export function UserManagementView({
     )
   }
 
+  const passwordPolicy = evaluatePasswordPolicy(password, username.trim())
+
+  const openCreateModal = () => {
+    setCreateError('')
+    setIsCreateOpen(true)
+  }
+
+  const closeCreateModal = () => {
+    setCreateError('')
+    setIsCreateOpen(false)
+  }
+
   const handleCreateUser = async () => {
-    const created = await onCreateUser({ username, password, role, display_name: displayName.trim() })
-    if (!created) return
-    setUsername(''); setDisplayName(''); setPassword(''); setRole('user'); setIsCreateOpen(false)
+    if (!username.trim()) {
+      setCreateError('请输入用户名。')
+      return
+    }
+    if (passwordPolicy.error) {
+      setCreateError(passwordPolicy.error)
+      return
+    }
+    const result = await onCreateUser({ username, password, role, display_name: displayName.trim() })
+    if (!result.ok) {
+      setCreateError(result.error || '创建用户失败。')
+      return
+    }
+    setUsername(''); setDisplayName(''); setPassword(''); setRole('user'); setCreateError(''); setIsCreateOpen(false)
   }
 
   return (
@@ -148,7 +173,7 @@ export function UserManagementView({
               <input className={styles.managementInput} value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void onLoadUsers(search.trim()) }} placeholder="按用户名或邮箱搜索" aria-label="搜索用户" />
               <button type="button" className={styles.managementMinorButton} onClick={() => void onLoadUsers(search.trim())}>搜索</button>
             </div>
-            <button type="button" className={styles.managementButton} onClick={() => setIsCreateOpen(true)}>创建用户</button>
+            <button type="button" className={styles.managementButton} onClick={openCreateModal}>创建用户</button>
           </div>
           <div className={styles.managementDataList}>
             {users.length === 0 ? <div className={styles.managementEmpty}>当前没有匹配的用户。</div> : users.map((user) => (
@@ -173,16 +198,36 @@ export function UserManagementView({
         </section>
       </div>
       {isCreateOpen ? (
-        <div className={styles.managementModalOverlay} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsCreateOpen(false) }}>
+        <div className={styles.managementModalOverlay} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeCreateModal() }}>
           <section className={styles.managementModal} role="dialog" aria-modal="true" aria-labelledby="create-user-title">
-            <div className={styles.managementHeader}><div><span className={styles.managementBreadcrumb}>账号设置</span><h3 id="create-user-title">创建用户</h3></div><button type="button" className={styles.managementModalClose} onClick={() => setIsCreateOpen(false)} aria-label="关闭创建用户窗口">关闭</button></div>
+            <div className={styles.managementHeader}><div><span className={styles.managementBreadcrumb}>账号设置</span><h3 id="create-user-title">创建用户</h3></div><button type="button" className={styles.managementModalClose} onClick={closeCreateModal} aria-label="关闭创建用户窗口">关闭</button></div>
             <p className={styles.managementHelperText}>为新成员设置登录信息和访问角色，创建后可在列表中继续调整。</p>
             <div className={styles.managementForm}>
-              <label className={styles.managementField}>用户名<input className={styles.managementInput} type="text" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="登录时使用的用户名" autoFocus /></label>
+              <label className={styles.managementField}>用户名<input className={styles.managementInput} type="text" value={username} onChange={(event) => { setUsername(event.target.value); if (createError) setCreateError('') }} placeholder="登录时使用的用户名" autoFocus /></label>
               <label className={styles.managementField}>显示名<input className={styles.managementInput} type="text" value={displayName} onChange={(event) => setDisplayName(event.target.value)} maxLength={64} placeholder="可选，留空时显示用户名" /></label>
-              <label className={styles.managementField}>初始密码<input className={styles.managementInput} type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="至少 12 位，包含三类字符" /></label>
+              <label className={styles.managementField}>初始密码<input className={styles.managementInput} type="password" value={password} onChange={(event) => { setPassword(event.target.value); if (createError) setCreateError('') }} placeholder="至少 12 位，包含三类字符" aria-describedby="create-user-password-rules" aria-invalid={passwordPolicy.error && password.length > 0 ? true : undefined} /></label>
+              <div className={styles.managementPasswordPanel} id="create-user-password-rules" aria-live="polite">
+                <span className={styles.managementPasswordTitle}>密码要求</span>
+                <div className={styles.managementPasswordCategories}>
+                  {passwordPolicy.categories.map((category) => (
+                    <span key={category.key} className={`${styles.managementPasswordCategory} ${category.passed ? styles.managementPasswordCategoryMet : ''}`}>
+                      {category.passed ? '✓ ' : ''}{category.label}
+                    </span>
+                  ))}
+                </div>
+                <ul className={styles.managementPasswordRules}>
+                  {passwordPolicy.rules.map((rule) => (
+                    <li key={rule.key} className={`${styles.managementPasswordRule} ${rule.passed ? styles.managementPasswordRuleMet : ''}`}>
+                      <span className={styles.managementPasswordRuleIcon} aria-hidden="true">{rule.passed ? '✓' : '○'}</span>
+                      <span>{rule.label}</span>
+                      <span className={styles.managementPasswordRuleStatus}>{rule.passed ? '已满足' : '未满足'}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
               <label className={styles.managementField}>角色<select className={styles.managementInput} value={role} onChange={(event) => setRole(event.target.value)}>{roleOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}{!roleOptions.length && <><option value="user">普通用户</option><option value="admin">管理员</option></>}</select></label>
-              <div className={styles.managementToolbar}><button type="button" className={styles.managementMinorButton} onClick={() => setIsCreateOpen(false)}>取消</button><button type="button" className={styles.managementButton} onClick={() => void handleCreateUser()}>创建用户</button></div>
+              {createError ? <div className={styles.managementError} role="alert">{createError}</div> : null}
+              <div className={styles.managementToolbar}><button type="button" className={styles.managementMinorButton} onClick={closeCreateModal}>取消</button><button type="button" className={styles.managementButton} onClick={() => void handleCreateUser()}>创建用户</button></div>
             </div>
           </section>
         </div>

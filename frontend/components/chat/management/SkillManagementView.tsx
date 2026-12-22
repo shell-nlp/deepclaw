@@ -54,7 +54,7 @@ export function SkillManagementView({
         <div>
           <span className={styles.extensionEyebrow}>EXTENSIONS / SKILLS</span>
           <h2>技能管理</h2>
-          <p>查看和管理个人技能与共用技能；共用技能仅管理员可维护。</p>
+          <p>个人技能开关只影响当前账号；共用技能由管理员维护，开关会影响所有用户。</p>
         </div>
         <div className={styles.extensionHeadingActions}>
           <span className={styles.extensionCount}>{total} 个技能</span>
@@ -97,7 +97,7 @@ export function SkillManagementView({
       <div className={styles.extensionSectionHeading}>
         <div>
           <div className={styles.extensionSectionLabel}>已安装的技能 <span>{total}</span></div>
-          <p>技能包为 ZIP 格式，根目录需包含 SKILL.md；开关只影响当前账号是否加载该技能。</p>
+          <p>技能包为 ZIP 格式，根目录需包含 SKILL.md。</p>
         </div>
         <label className={styles.extensionSearch}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
@@ -115,6 +115,7 @@ export function SkillManagementView({
           const skillKey = `${skill.scope}:${skill.skill_name}`
           const expanded = expandedSkill === skillKey
           const canDelete = canManageSkills && (skill.scope !== 'shared' || canManageSharedSkills)
+          const canToggle = canManageSkills && (skill.scope !== 'shared' || canManageSharedSkills)
           return (
             <div className={styles.extensionListEntry} key={skillKey}>
               <div className={styles.extensionListRow}>
@@ -140,9 +141,13 @@ export function SkillManagementView({
                   role="switch"
                   aria-checked={skill.enabled}
                   aria-label={`${skill.enabled ? '停用' : '启用'} ${skill.skill_name}`}
-                  title={skill.enabled ? '已启用，点击停用' : '已停用，点击启用'}
+                  title={skill.scope === 'shared' && !canManageSharedSkills
+                    ? '共用技能仅管理员可启停'
+                    : skill.scope === 'shared'
+                      ? `${skill.enabled ? '已启用，点击停用' : '已停用，点击启用'}（影响所有用户）`
+                      : skill.enabled ? '已启用，点击停用' : '已停用，点击启用'}
                   className={`${styles.extensionSwitch} ${skill.enabled ? styles.extensionSwitchOn : ''}`}
-                  disabled={!canManageSkills}
+                  disabled={!canToggle}
                   onClick={() => void onToggleSkill(skill.skill_name, skill.scope, !skill.enabled)}
                 ><span /></button>
                 <button

@@ -82,7 +82,8 @@ def toggle_skill(
     actor: CurrentActor = Depends(get_current_actor),
     _permission: CurrentActor = Depends(require_permission("/api/agent/*", "write", allow_guest=True)),
 ):
-    """切换当前用户的技能启用状态。"""
+    """切换技能的启用状态；共用技能仅管理员可操作且对所有用户生效。"""
+    _require_shared_management(actor, request.scope)
     return skill_manager.set_skill_enabled(
         skill_name=request.skill_name,
         scope=request.scope,

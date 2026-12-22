@@ -161,7 +161,7 @@ export function useAuthSession({
     password: string
     role: string
     display_name?: string
-  }) => {
+  }): Promise<{ ok: boolean; error?: string }> => {
     setUserAdminNotice('')
     setUserAdminError('')
     try {
@@ -172,10 +172,9 @@ export function useAuthSession({
       })
       await loadAdminUsers()
       setUserAdminNotice(`已创建账号 ${input.username}。`)
-      return true
+      return { ok: true }
     } catch (error) {
-      setUserAdminError(error instanceof Error ? error.message : '创建用户失败。')
-      return false
+      return { ok: false, error: error instanceof Error ? error.message : '创建用户失败。' }
     }
   }
 
