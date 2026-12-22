@@ -72,8 +72,14 @@ export function useChatPageController() {
   const currentModelId = selectedModelId || chatModels.default_id
   const currentModel = chatModels.items.find(model => model.id === currentModelId)
   const availableEfforts = currentModel?.reasoning_efforts
+  const [deepThinking, setDeepThinking] = useState(true)
   const reasoningEffort: ReasoningEffort | '' = effortSelection.modelId === currentModelId && effortSelection.effort &&
     availableEfforts?.includes(effortSelection.effort) ? effortSelection.effort : ''
+  const defaultEffort: ReasoningEffort | '' = availableEfforts?.length
+    ? (availableEfforts.includes('medium') ? 'medium' : availableEfforts[Math.floor(availableEfforts.length / 2)])
+    : ''
+  const effectiveReasoningEffort: ReasoningEffort | '' = reasoningEffort || (deepThinking ? defaultEffort : '')
+  const reasoningChoice: ReasoningChoice = effectiveReasoningEffort || (deepThinking ? 'on' : 'off')
   const [sessionId, setSessionId] = useState('')
   const draftImages = imageDraft?.threadId === sessionId ? imageDraft.images : []
   const [status, setStatus] = useState<'ready' | 'connecting' | 'error'>('ready')
@@ -82,8 +88,6 @@ export function useChatPageController() {
   const [isProcessing, setIsProcessing] = useState(false)
   const [runningThreadIds, setRunningThreadIds] = useState<string[]>([])
   const [internetSearch, setInternetSearch] = useState(false)
-  const [deepThinking, setDeepThinking] = useState(true)
-  const reasoningChoice: ReasoningChoice = reasoningEffort || (deepThinking ? 'on' : 'off')
   const [showInterrupt, setShowInterrupt] = useState(false)
   const [interruptData, setInterruptData] = useState<InterruptData | null>(null)
   const [toolCallDurations, setToolCallDurations] = useState<Record<string, number>>({})
@@ -703,7 +707,7 @@ export function useChatPageController() {
       setFileDraft(null)
     },
     selectedModelId,
-    reasoningEffort,
+    reasoningEffort: effectiveReasoningEffort,
     setInputValue,
     sessionId,
     setSessionId,

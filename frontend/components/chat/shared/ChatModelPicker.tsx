@@ -13,30 +13,38 @@ interface Props {
   onChoiceChange: (choice: ReasoningChoice) => void
 }
 
-/** 在输入框上方显示模型和推理等级。Args: props 为当前配置与选择回调。 */
+/** 在输入框上方显示模型和推理等级，支持滑动选择推理等级。Args: props 为当前配置与选择回调。 */
 export function ChatModelPicker({ models, modelId, choice, onModelChange, onChoiceChange }: Props) {
   const panelId = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null)
+  const [modelListOpen, setModelListOpen] = useState(false)
   const open = anchor !== null
   const selectedId = modelId || models.default_id
   const selected = models.items.find(model => model.id === selectedId)
   const levels = selected?.reasoning_efforts ?? []
-  const labels = { off: '关闭', on: '开启', ...REASONING_LABELS }
+  const labels: Record<ReasoningChoice, string> = { off: '关闭', on: '开启', ...REASONING_LABELS }
+  const stops: ReasoningChoice[] = levels.length > 0 ? ['off', ...levels] : ['off', 'on']
+  const activeChoice: ReasoningChoice = stops.includes(choice) ? choice : stops[0]
+  const activeIndex = Math.max(0, stops.indexOf(activeChoice))
+  const ratio = stops.length > 1 ? activeIndex / (stops.length - 1) : 0
+  const stopPosition = (value: number) => `calc(${(value * 100).toFixed(4)}% + ${(13 - 26 * value).toFixed(2)}px)`
 
   useEffect(() => {
     if (!open) return
-    panel.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus({ preventScroll: true })
+    panel.current?.querySelector<HTMLElement>('input[type="range"]')?.focus({ preventScroll: true })
     const dismissOutside = (event: PointerEvent) => {
       const target = event.target
       if (target instanceof Node && !panel.current?.contains(target) && !trigger.current?.contains(target)) {
         setAnchor(null)
+        setModelListOpen(false)
       }
     }
     const dismissOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setAnchor(null)
+      setModelListOpen(false)
       trigger.current?.focus()
     }
     const reposition = () => {
@@ -65,7 +73,12 @@ export function ChatModelPicker({ models, modelId, choice, onModelChange, onChoi
       aria-controls={open ? panelId : undefined}
       onClick={(event) => {
         const bounds = event.currentTarget.getBoundingClientRect()
-        setAnchor(open ? null : { top: bounds.top, right: document.documentElement.clientWidth - bounds.right })
+        if (open) {
+          setModelListOpen(false)
+          setAnchor(null)
+        } else {
+          setAnchor({ top: bounds.top, right: document.documentElement.clientWidth - bounds.right })
+        }
       }}
     >
       <span className={styles.modelName}>{selected?.name ?? '默认模型'}</span>
@@ -81,10 +94,27 @@ export function ChatModelPicker({ models, modelId, choice, onModelChange, onChoi
         ref={panel}
         style={{ top: anchor.top - 8, right: Math.max(8, anchor.right), maxHeight: Math.max(0, anchor.top - 16) }}
       >
-        <div className={styles.section}>
-          <h3>模型</h3>
-          <div className={styles.models}>
-            {models.items.length ? models.items.map(model => (
+        <div className={styles.levelLabel} aria-live="polite">{labels[activeChoice]}</div>
+        {models.items.length > 0 ? (
+          <button
+            type="button"
+            className={styles.modelRow}
+            title="切换模型"
+            aria-expanded={modelListOpen}
+            onClick={() => setModelListOpen(value => !value)}
+          >
+            <span className={styles.modelRowName}>{selected?.name ?? '默认模型'}</span>
+            <span
+              aria-hidden="true"
+              className={`${styles.modelChevron} ${modelListOpen ? styles.modelChevronOpen : ''}`}
+            />
+          </button>
+        ) : (
+          <div className={styles.modelRowStatic}>默认模型</div>
+        )}
+        {modelListOpen && (
+          <div className={styles.models} role="radiogroup" aria-label="模型">
+            {models.items.map(model => (
               <button
                 key={model.id}
                 type="button"
@@ -93,28 +123,42 @@ export function ChatModelPicker({ models, modelId, choice, onModelChange, onChoi
                 className={styles.model}
                 onClick={() => {
                   onModelChange(model.id === models.default_id ? '' : model.id)
+                  setModelListOpen(false)
                 }}
               >
                 <span className={styles.mark} aria-hidden="true">{model.id === selectedId ? '✓' : ''}</span>
                 <span className={styles.modelName}>{model.name}</span>
                 {model.id === models.default_id && <small>默认</small>}
               </button>
-            )) : <div className={styles.empty}>默认模型</div>}
-          </div>
-        </div>
-        <div className={styles.section}>
-          <h3>推理等级</h3>
-          <div className={styles.levels} aria-label="推理等级">
-            {(['off', 'on', ...levels] as const).map(level => (
-              <button key={level} type="button" className={styles.level} aria-pressed={level === choice}
-                onClick={() => {
-                  onChoiceChange(level)
-                  setAnchor(null)
-                  trigger.current?.focus()
-                }}
-              >{labels[level]}</button>
             ))}
           </div>
+        )}
+        <div className={styles.sliderWrap}>
+          <div className={styles.sliderTrack}>
+            <div className={styles.sliderFill} style={{ width: stopPosition(ratio) }} />
+            {stops.map((stop, index) => (
+              <span
+                key={stop}
+                aria-hidden="true"
+                className={`${styles.sliderDot} ${index <= activeIndex ? styles.sliderDotActive : ''}`}
+                style={{ left: stopPosition(stops.length > 1 ? index / (stops.length - 1) : 0) }}
+              />
+            ))}
+          </div>
+          <input
+            type="range"
+            className={styles.sliderInput}
+            min={0}
+            max={Math.max(0, stops.length - 1)}
+            step={1}
+            value={activeIndex}
+            aria-label="推理等级"
+            aria-valuetext={labels[activeChoice]}
+            onChange={(event) => {
+              const next = stops[Number(event.target.value)]
+              if (next) onChoiceChange(next)
+            }}
+          />
         </div>
       </div>,
       document.body,
