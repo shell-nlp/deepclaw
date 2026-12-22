@@ -74,7 +74,6 @@ interface ChatViewProps {
   selectedDeviceId?: string
   onDeviceChange?: (id: string) => void
   messages: Message[]
-  sessionId: string
   chatModeOptions: ChatModeOption[]
   activeChatModeId: string
   mcpStatusLabel: string
@@ -136,7 +135,6 @@ export function ChatView({
   selectedDeviceId = '',
   onDeviceChange,
   messages,
-  sessionId,
   chatModeOptions,
   activeChatModeId,
   mcpStatusLabel,
@@ -262,8 +260,6 @@ export function ChatView({
     <>
       <div className={styles.sessionBar}>
         <div className={styles.sessionInfo}>
-          <span className={styles.sessionLabel}>会话</span>
-          <code className={styles.sessionId}>{sessionId.slice(0, 8)}...</code>
           <span className={styles.sessionLabel}>模式</span>
           <AgentModeSwitcher
             options={chatModeOptions}

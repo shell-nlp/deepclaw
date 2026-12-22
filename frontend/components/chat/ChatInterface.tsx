@@ -286,7 +286,6 @@ export default function ChatInterface() {
               selectedDeviceId={deviceState.selectedDeviceId}
               onDeviceChange={deviceState.setSelectedDeviceId}
               messages={messages}
-              sessionId={sessionId}
               chatModeOptions={chatModeOptions}
               activeChatModeId={activeChatModeId}
               mcpStatusLabel={actorCapabilities.canUseMcp ? mcpStatusLabel : 'MCP 未授权'}
