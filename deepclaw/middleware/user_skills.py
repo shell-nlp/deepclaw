@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 from pathlib import Path
 from typing import Any
 
@@ -62,12 +63,25 @@ class UserSkillsMiddleware(SkillsMiddleware):
         return str(state_user_id or "default")
 
     @staticmethod
-    def _materialize(user_id: str) -> None:
+    async def _materialize(user_id: str) -> None:
         """确保当前用户的有效技能目录已生成。"""
 
         from deepclaw.web_backend.skills.service import skill_manager
 
-        skill_manager.materialize_skills(user_id)
+        await skill_manager.materialize_skills(user_id)
+
+    @staticmethod
+    def _materialize_sync(user_id: str) -> None:
+        """在同步回调中完成技能物化。"""
+
+        coro = UserSkillsMiddleware._materialize(user_id)
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            asyncio.run(coro)
+            return
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(asyncio.run, coro).result()
 
     def _format_locations(self, sources: list[str]) -> str:
         """格式化技能来源位置。"""
@@ -84,7 +98,7 @@ class UserSkillsMiddleware(SkillsMiddleware):
         if state.get("skills_metadata") is not None:
             return None
         user_id = self._resolve_user_id(state, runtime)
-        self._materialize(user_id)
+        self._materialize_sync(user_id)
         return self._load_skills_sync(user_id)
 
     async def abefore_agent(self, state, runtime, config=None):  # noqa: ANN001, ARG002
@@ -93,7 +107,7 @@ class UserSkillsMiddleware(SkillsMiddleware):
         if state.get("skills_metadata") is not None:
             return None
         user_id = self._resolve_user_id(state, runtime)
-        await asyncio.to_thread(self._materialize, user_id)
+        await self._materialize(user_id)
         return await self._load_skills_async(user_id)
 
     def _load_skills_sync(self, user_id: str) -> SkillsStateUpdate:

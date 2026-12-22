@@ -413,7 +413,7 @@ class AgentRunManager:
         """
         from deepclaw.web_backend.skills.service import skill_manager
 
-        effective_skills = skill_manager.materialize_skills(user_id)
+        effective_skills = await skill_manager.materialize_skills(user_id)
         if settings.BACKEND_TYPE != "store" or self.langgraph_store is None:
             return
 

@@ -19,6 +19,7 @@ from deepclaw.constant import (
     skill_user_key,
 )
 from deepclaw.web_backend.common.errors import BusinessRuleError
+from deepclaw.web_backend.skills.store import SkillPreferenceStore
 
 SKILL_SCOPE_SHARED = "shared"
 SKILL_SCOPE_USER = "user"
@@ -62,16 +63,38 @@ class SkillManager:
     def __init__(self) -> None:
         self.SKILLS_ROOT.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._preference_store: SkillPreferenceStore | None = None
 
-    def list_skills(
+    @property
+    def preference_store(self) -> SkillPreferenceStore:
+        """延迟创建数据库存储，避免导入阶段就解析数据库连接。
+
+        Returns:
+            技能启停偏好存储。
+        """
+        if self._preference_store is None:
+            self._preference_store = SkillPreferenceStore()
+        return self._preference_store
+
+    async def close(self) -> None:
+        """释放偏好数据库连接。
+
+        Args:
+            无。
+        """
+        if self._preference_store is not None:
+            await self._preference_store.close()
+            self._preference_store = None
+
+    async def list_skills(
         self,
         *,
         user_id: str | None = None,
         search: str = "",
     ) -> SkillListResponse:
         normalized_search = search.strip().lower()
-        user_disabled = self._user_disabled_keys(user_id)
-        shared_disabled = self._shared_disabled_keys()
+        user_disabled = await self._user_disabled_keys(user_id)
+        shared_disabled = await self._shared_disabled_keys()
         items: list[SkillRecord] = []
 
         for scope, root, disabled in (
@@ -94,7 +117,7 @@ class SkillManager:
         items.sort(key=lambda item: 0 if item.scope == SKILL_SCOPE_USER else 1)
         return SkillListResponse(items=items, total=len(items))
 
-    def upload_skill_zip(
+    async def upload_skill_zip(
         self,
         *,
         file_name: str,
@@ -128,11 +151,11 @@ class SkillManager:
             shutil.rmtree(target_dir, ignore_errors=True)
             raise
 
-        self._set_disabled_key(
+        await self._set_enabled(
             user_id,
             normalized_scope,
             skill_name,
-            disabled=False,
+            enabled=True,
         )
         logger.info("Skill uploaded: {} -> {}", file_name, target_dir)
         return SkillUploadResponse(
@@ -144,7 +167,7 @@ class SkillManager:
             extracted_files=extracted_files,
         )
 
-    def delete_skill(
+    async def delete_skill(
         self,
         *,
         skill_name: str,
@@ -161,11 +184,10 @@ class SkillManager:
             raise BusinessRuleError("Target directory is not a valid skill.")
 
         shutil.rmtree(target_dir)
-        self._set_disabled_key(
-            user_id,
-            normalized_scope,
-            normalized_name,
-            disabled=False,
+        await self.preference_store.remove(
+            user_key=self._preference_user_key(user_id, normalized_scope),
+            scope=normalized_scope,
+            skill_name=normalized_name,
         )
         logger.info("Skill deleted: {}", target_dir)
         return SkillDeleteResponse(
@@ -174,7 +196,7 @@ class SkillManager:
             deleted_path=str(target_dir),
         )
 
-    def set_skill_enabled(
+    async def set_skill_enabled(
         self,
         *,
         skill_name: str,
@@ -188,11 +210,11 @@ class SkillManager:
         if not target_dir.is_dir() or not (target_dir / "SKILL.md").exists():
             raise BusinessRuleError("Skill not found.")
 
-        self._set_disabled_key(
+        await self._set_enabled(
             user_id,
             normalized_scope,
             normalized_name,
-            disabled=not enabled,
+            enabled=enabled,
         )
         return self._build_skill_record(
             target_dir,
@@ -200,7 +222,7 @@ class SkillManager:
             enabled=enabled,
         )
 
-    def materialize_skills(self, user_id: str | None = None) -> Path:
+    async def materialize_skills(self, user_id: str | None = None) -> Path:
         """按用户生成只包含已启用技能的有效技能目录。
 
         Args:
@@ -210,8 +232,8 @@ class SkillManager:
             运行时有效技能目录，供各执行后端加载。
         """
 
-        shared_disabled = self._shared_disabled_keys()
-        user_disabled = self._user_disabled_keys(user_id)
+        shared_disabled = await self._shared_disabled_keys()
+        user_disabled = await self._user_disabled_keys(user_id)
         entries: dict[str, Path] = {}
         for skill_dir in self._iter_skill_dirs(self.SKILLS_ROOT):
             if self._skill_key(SKILL_SCOPE_SHARED, skill_dir.name) not in shared_disabled:
@@ -272,64 +294,45 @@ class SkillManager:
     def _skill_key(self, scope: str, skill_name: str) -> str:
         return f"{scope}:{skill_name}"
 
-    def _preferences_path(self, user_id: str | None) -> Path:
-        return self._user_root(user_id) / "preferences.json"
-
-    def _shared_preferences_path(self) -> Path:
-        return self.SKILLS_ROOT / ".preferences.json"
-
     def _read_signature(self, path: Path) -> str | None:
         try:
             return path.read_text(encoding="utf-8")
         except OSError:
             return None
 
-    def _read_disabled(self, path: Path) -> set[str]:
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return set()
-        disabled = payload.get("disabled") if isinstance(payload, dict) else None
-        if not isinstance(disabled, list):
-            return set()
-        return {str(item) for item in disabled}
+    def _preference_user_key(self, user_id: str | None, scope: str) -> str:
+        if scope == SKILL_SCOPE_SHARED:
+            return ""
+        return skill_user_key(user_id)
 
-    def _write_disabled(self, path: Path, disabled: set[str]) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(".json.tmp")
-        temporary.write_text(
-            json.dumps({"disabled": sorted(disabled)}, ensure_ascii=False),
-            encoding="utf-8",
+    async def _user_disabled_keys(self, user_id: str | None) -> set[str]:
+        names = await self.preference_store.disabled_skills(
+            user_key=skill_user_key(user_id),
+            scope=SKILL_SCOPE_USER,
         )
-        temporary.replace(path)
+        return {self._skill_key(SKILL_SCOPE_USER, name) for name in names}
 
-    def _user_disabled_keys(self, user_id: str | None) -> set[str]:
-        return self._read_disabled(self._preferences_path(user_id))
+    async def _shared_disabled_keys(self) -> set[str]:
+        names = await self.preference_store.disabled_skills(
+            user_key="",
+            scope=SKILL_SCOPE_SHARED,
+        )
+        return {self._skill_key(SKILL_SCOPE_SHARED, name) for name in names}
 
-    def _shared_disabled_keys(self) -> set[str]:
-        return self._read_disabled(self._shared_preferences_path())
-
-    def _set_disabled_key(
+    async def _set_enabled(
         self,
         user_id: str | None,
         scope: str,
         skill_name: str,
         *,
-        disabled: bool,
+        enabled: bool,
     ) -> None:
-        key = self._skill_key(scope, skill_name)
-        with self._lock:
-            if scope == SKILL_SCOPE_SHARED:
-                path = self._shared_preferences_path()
-                disabled_keys = self._shared_disabled_keys()
-            else:
-                path = self._preferences_path(user_id)
-                disabled_keys = self._user_disabled_keys(user_id)
-            if disabled:
-                disabled_keys.add(key)
-            else:
-                disabled_keys.discard(key)
-            self._write_disabled(path, disabled_keys)
+        await self.preference_store.set_enabled(
+            user_key=self._preference_user_key(user_id, scope),
+            scope=scope,
+            skill_name=skill_name,
+            enabled=enabled,
+        )
 
     def _skill_fingerprint(self, skill_dir: Path) -> list[int]:
         files = [path for path in skill_dir.rglob("*") if path.is_file()]

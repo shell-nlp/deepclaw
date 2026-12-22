@@ -83,7 +83,7 @@ class FakeKnowledgeBaseManager:
         )
 
 
-def _fake_list_skills(*, user_id: str | None = None, search: str = "") -> SkillListResponse:
+async def _fake_list_skills(*, user_id: str | None = None, search: str = "") -> SkillListResponse:
     """返回固定的技能列表，避免测试读取真实工作区。
 
     Args:

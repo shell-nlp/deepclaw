@@ -131,7 +131,7 @@ class AppScheduleAgentRunner:
 
         from deepclaw.web_backend.skills.service import skill_manager
 
-        effective_skills = skill_manager.materialize_skills(user_id)
+        effective_skills = await skill_manager.materialize_skills(user_id)
         langgraph_store = getattr(self.app.state, "store", None)
         if settings.BACKEND_TYPE != "store" or langgraph_store is None:
             return

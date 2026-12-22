@@ -408,6 +408,8 @@ async def _business_lifespan(app: FastAPI):
         get_model_catalog_store.cache_clear()
         await mcp_store.engine.dispose()
         get_mcp_config_store.cache_clear()
+        from deepclaw.web_backend.skills.service import skill_manager
+        await skill_manager.close()
         await schedule_store.engine.dispose()
         get_schedule_store.cache_clear()
         if rbac_watch is not None:

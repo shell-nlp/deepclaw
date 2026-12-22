@@ -33,13 +33,13 @@ def _require_shared_management(actor: CurrentActor, scope: str) -> None:
 
 
 @router.post("/skills/list", response_model=SkillListResponse, summary="查询技能列表", description="返回当前用户可见的个人技能与共用技能。")
-def list_skills(
+async def list_skills(
     request: SkillListRequest,
     actor: CurrentActor = Depends(get_current_actor),
     _permission: CurrentActor = Depends(require_permission("/api/agent/*", "read", allow_guest=True)),
 ):
     """查询技能包列表。"""
-    return skill_manager.list_skills(user_id=actor.user_id, search=request.search)
+    return await skill_manager.list_skills(user_id=actor.user_id, search=request.search)
 
 
 @router.post("/skills/upload", response_model=SkillUploadResponse, summary="上传技能", description="上传技能包文件并保存到当前用户目录；管理员可指定保存为共用技能。")
@@ -53,7 +53,7 @@ async def upload_skill(
     _require_shared_management(actor, scope)
     data = await file.read()
     await file.close()
-    return skill_manager.upload_skill_zip(
+    return await skill_manager.upload_skill_zip(
         file_name=file.filename or "skill.zip",
         data=data,
         user_id=actor.user_id,
@@ -62,29 +62,29 @@ async def upload_skill(
 
 
 @router.post("/skills/delete", response_model=SkillDeleteResponse, summary="删除技能", description="删除指定技能包及其关联文件；共用技能仅管理员可删除。")
-def delete_skill(
+async def delete_skill(
     request: SkillDeleteRequest,
     actor: CurrentActor = Depends(get_current_actor),
     _permission: CurrentActor = Depends(require_permission("/api/agent/*", "write", allow_guest=True)),
 ):
     """删除指定技能包。"""
     _require_shared_management(actor, request.scope)
-    return skill_manager.delete_skill(
+    return await skill_manager.delete_skill(
         skill_name=request.skill_name,
         user_id=actor.user_id,
         scope=request.scope,
     )
 
 
-@router.post("/skills/toggle", response_model=SkillRecord, summary="启用或停用技能", description="按当前用户启用或停用指定技能，不修改其他用户的设置。")
-def toggle_skill(
+@router.post("/skills/toggle", response_model=SkillRecord, summary="启用或停用技能", description="启用或停用指定技能；个人技能仅影响当前用户，共用技能仅管理员可操作且对所有用户生效。")
+async def toggle_skill(
     request: SkillToggleRequest,
     actor: CurrentActor = Depends(get_current_actor),
     _permission: CurrentActor = Depends(require_permission("/api/agent/*", "write", allow_guest=True)),
 ):
     """切换技能的启用状态；共用技能仅管理员可操作且对所有用户生效。"""
     _require_shared_management(actor, request.scope)
-    return skill_manager.set_skill_enabled(
+    return await skill_manager.set_skill_enabled(
         skill_name=request.skill_name,
         scope=request.scope,
         enabled=request.enabled,

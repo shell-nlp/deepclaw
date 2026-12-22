@@ -38,7 +38,7 @@ def test_guest_can_upload_skill_and_create_kb(monkeypatch):
     captured: dict[str, object] = {}
     created: dict[str, object] = {}
 
-    def fake_upload_skill_zip(
+    async def fake_upload_skill_zip(
         *,
         file_name: str,
         data: bytes,

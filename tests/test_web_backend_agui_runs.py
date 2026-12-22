@@ -306,13 +306,18 @@ def test_run_manager_injects_auth_user_and_syncs_skills(monkeypatch, tmp_path):
     )
 
     from deepclaw.web_backend.skills.service import skill_manager
+    from deepclaw.web_backend.skills.store import SkillPreferenceStore
 
     skills_dir = tmp_path / "shared_skills"
     (skills_dir / "demo").mkdir(parents=True)
     (skills_dir / "demo" / "SKILL.md").write_text("# demo", encoding="utf-8")
+    preference_store = SkillPreferenceStore(
+        f"sqlite:///{(tmp_path / 'skill_preferences.db').as_posix()}"
+    )
     monkeypatch.setattr(skill_manager, "SKILLS_ROOT", skills_dir)
     monkeypatch.setattr(skill_manager, "USER_SKILLS_ROOT", tmp_path / "user_skills")
     monkeypatch.setattr(skill_manager, "RUNTIME_ROOT", tmp_path / "skill_runtime")
+    monkeypatch.setattr(skill_manager, "_preference_store", preference_store)
     monkeypatch.setattr(settings, "BACKEND_TYPE", "store")
 
     langgraph_store = InMemoryStore()
@@ -330,6 +335,7 @@ def test_run_manager_injects_auth_user_and_syncs_skills(monkeypatch, tmp_path):
             return config
         finally:
             await manager.close()
+            await preference_store.close()
 
     config = asyncio.run(scenario())
 
