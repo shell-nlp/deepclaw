@@ -1,4 +1,6 @@
+#[cfg(windows)]
 use base64::engine::general_purpose::STANDARD as BASE64;
+#[cfg(windows)]
 use base64::Engine;
 
 pub fn available() -> bool {

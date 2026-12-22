@@ -11,7 +11,6 @@ use semver::Version;
 use serde_json::Value;
 use sha2::{Digest, Sha512};
 use tokio::io::AsyncWriteExt;
-use tokio::task::JoinHandle;
 
 use crate::executor::now_ms;
 use crate::permissions::server_url;
@@ -47,7 +46,7 @@ pub struct DesktopUpdates {
     changed: UpdateChanged,
     prepare_install: PrepareInstall,
     launch_installer: LaunchInstaller,
-    timer_task: Mutex<Option<JoinHandle<()>>>,
+    timer_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
 }
 
 fn is_busy(status: &str) -> bool {
@@ -84,7 +83,7 @@ impl DesktopUpdates {
             timer_task: Mutex::new(None),
         });
         let weak = Arc::downgrade(&updates);
-        let task = tokio::spawn(async move {
+        let task = tauri::async_runtime::handle().spawn(async move {
             let mut interval = tokio::time::interval(UPDATE_INTERVAL);
             interval.tick().await;
             loop {
@@ -142,7 +141,7 @@ impl DesktopUpdates {
         (self.changed)(snapshot);
         if should_check {
             let updates = self.clone();
-            tokio::spawn(async move {
+            tauri::async_runtime::spawn(async move {
                 updates.check().await;
             });
         }

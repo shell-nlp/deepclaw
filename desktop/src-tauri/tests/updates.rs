@@ -474,3 +474,9 @@ async fn dispose_during_download_skips_install() {
     let _ = std::fs::remove_file(target);
     server.abort();
 }
+
+#[test]
+fn new_outside_tokio_runtime_does_not_panic() {
+    let fixture = UpdatesFixture::new("0.1.4", true);
+    fixture.updates.dispose();
+}
