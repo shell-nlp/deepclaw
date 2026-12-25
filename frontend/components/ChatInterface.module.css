@@ -1368,11 +1368,11 @@ textarea.interruptInput {
 .processSummaryDetails {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin-top: 6px;
-  padding: 8px;
+  padding: 10px;
   border: 1px solid rgba(15, 23, 42, 0.07);
-  border-radius: 12px;
+  border-radius: 16px;
   background: rgba(255, 255, 255, 0.68);
 }
 
@@ -1407,8 +1407,15 @@ textarea.interruptInput {
   width: 100%;
   max-width: none;
   margin: 0;
-  border-radius: 8px;
   box-shadow: none;
+}
+
+.processSummaryDetails .reasoningContainer {
+  border-radius: 14px;
+}
+
+.processSummaryDetails .toolCard {
+  border-radius: 12px;
 }
 
 .errorCard {
@@ -1526,27 +1533,32 @@ textarea.interruptInput {
   width: min(100%, 880px);
   max-width: min(100%, 880px);
   margin: 0 0 8px;
-  background: rgba(255, 255, 255, 0.78);
+  padding: 5px;
+  background: #ffffff;
   border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 12px;
+  border-radius: 16px;
   overflow: hidden;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .reasoningHeader {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
-  padding: 11px 14px;
-  background: rgba(77, 107, 254, 0.05);
+  width: fit-content;
+  max-width: 100%;
+  padding: 9px 16px;
+  background: #f3f5fd;
   border: 0;
-  color: var(--accent-primary);
-  font-size: 12px;
+  border-radius: 10px;
+  color: #4b5563;
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1.35;
   text-align: left;
   cursor: pointer;
   list-style: none;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
 
 .reasoningHeader::-webkit-details-marker {
@@ -1554,31 +1566,37 @@ textarea.interruptInput {
 }
 
 .reasoningHeader:hover {
-  background: rgba(77, 107, 254, 0.09);
+  background: #e9edfc;
+  color: #374151;
+}
+
+.reasoningIcon {
+  flex-shrink: 0;
+  color: #5b6577;
+}
+
+.reasoningLabel {
+  white-space: nowrap;
 }
 
 .reasoningChevron {
-  width: 6px;
-  height: 6px;
-  margin-inline-start: auto;
-  border-right: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
-  transform: rotate(45deg);
+  flex-shrink: 0;
+  margin-left: 2px;
+  color: #6b7488;
+  transition: transform 0.18s ease;
 }
 
 .reasoningContainer[open] > .reasoningHeader .reasoningChevron {
-  transform: rotate(225deg);
+  transform: rotate(90deg);
 }
 
 .reasoningDuration {
-  margin-left: auto;
+  margin-left: 1px;
   font-size: 11px;
+  font-weight: 500;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.reasoningDuration + .reasoningChevron {
-  margin-inline-start: 0;
+  white-space: nowrap;
 }
 
 .reasoningHeader:focus-visible,
@@ -1588,11 +1606,12 @@ textarea.interruptInput {
 }
 
 .reasoningContent {
+  margin-top: 5px;
+  padding: 10px 12px 12px;
   border-top: 1px solid rgba(15, 23, 42, 0.06);
-  padding: 14px 16px 16px;
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--text-secondary);
-  line-height: 1.7;
+  line-height: 1.75;
   white-space: pre-wrap;
 }
 
