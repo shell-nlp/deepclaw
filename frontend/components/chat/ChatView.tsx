@@ -1,13 +1,16 @@
 'use client'
 
-import { useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 
 import styles from '../ChatInterface.module.css'
 import file_icon from './shared/FileFormatIcon.module.css'
 import { InterruptPanel } from './interrupt/InterruptPanel'
 import type { InterruptEditedAction } from './interrupt/utils'
 import { AssistantMessageBody } from './cards/AssistantMessageBody'
+import { MessageActions } from './cards/MessageActions'
 import { UserMessageBody } from './cards/UserMessageBody'
+import { useMessageFeedback } from './hooks/useMessageFeedback'
+import { splitChatAttachments } from './utils/chatFiles'
 import { ChatModelPicker } from './shared/ChatModelPicker'
 import type { ChatModelOptions, ReasoningChoice } from './utils/reasoning'
 import { DevicePicker } from './shared/DevicePicker'
@@ -74,6 +77,7 @@ interface ChatViewProps {
   messages: Message[]
   status: ChatStatus
   isProcessing: boolean
+  sessionId: string
   knowledgeEnabled: boolean
   knowledgeBaseOptions: KnowledgeBase[]
   selectedKnowledgeBaseIds: string[]
@@ -132,6 +136,7 @@ export function ChatView({
   messages,
   status,
   isProcessing,
+  sessionId,
   knowledgeEnabled,
   knowledgeBaseOptions,
   selectedKnowledgeBaseIds,
@@ -248,6 +253,64 @@ export function ChatView({
     null
   )
 
+  const { ratings, submit } = useMessageFeedback({
+    enabled: canUseChat,
+    threadId: sessionId,
+    requestJson,
+  })
+
+  // 记录每条回答在会话内的序号与对应用户问题，供反馈恢复和后台查看使用。
+  const assistantMeta = useMemo(() => {
+    const meta = new Map<string, { index: number; question: string }>()
+    let answerIndex = 0
+    let question = ''
+    for (const message of messages) {
+      if (message.role === 'user') {
+        question = splitChatAttachments(message.content).text.trim()
+        continue
+      }
+      meta.set(message.id, { index: answerIndex, question })
+      answerIndex += 1
+    }
+    return meta
+  }, [messages])
+
+  /** 渲染用户消息底部的发送时间与复制按钮。Args: message 为用户消息。 */
+  const renderUserActions = (message: Message) => {
+    const text = splitChatAttachments(message.content).text.trim()
+    return (
+      <div className={`${styles.messageActions} ${styles.messageActionsUser}`}>
+        <span className={styles.time}>{formatMessageTime(message)}</span>
+        {text ? <MessageActions text={text} /> : null}
+      </div>
+    )
+  }
+
+  /** 渲染回答底部的复制、点赞与点踩操作行。Args: message 为当前回答消息。 */
+  const renderAssistantActions = (message: Message) => {
+    const meta = assistantMeta.get(message.id)
+    if (!meta || !message.content.trim()) return null
+    if (isProcessing && message.id === currentAssistantMessageId) return null
+    return (
+      <div className={styles.messageActions}>
+        <MessageActions
+          text={message.content}
+          rating={ratings[meta.index] ?? null}
+          canRate={canUseChat}
+          onRate={(rating) =>
+            void submit({
+              answerIndex: meta.index,
+              rating,
+              question: meta.question,
+              answer: message.content,
+              messageId: message.id,
+            })
+          }
+        />
+      </div>
+    )
+  }
+
   return (
     <>
       <div className={styles.chatTopActions}>
@@ -302,6 +365,7 @@ export function ChatView({
                     </span>
                   </div>
                   <UserMessageBody message={msg} />
+                  {renderUserActions(msg)}
                 </>
               ) : (
                 <>
@@ -320,6 +384,7 @@ export function ChatView({
                     onRecommendedQuestion={onRecommendedQuestion}
                     onRetryMessage={onRetryMessage}
                   />
+                  {renderAssistantActions(msg)}
                 </>
               )}
             </div>

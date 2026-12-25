@@ -19,6 +19,19 @@ export interface Message {
   tokenUsage?: TokenUsage
 }
 
+/** 回答反馈类型：点赞或点踩。 */
+export type MessageRating = 'like' | 'dislike'
+
+export interface ThreadFeedbackItem {
+  answer_index: number
+  rating: MessageRating
+}
+
+export interface ThreadFeedbackResponse {
+  thread_id: string
+  items: ThreadFeedbackItem[]
+}
+
 export type ChatErrorKind = 'http' | 'run' | 'stream' | 'resume' | 'unknown'
 
 export interface ChatError {
@@ -242,7 +255,7 @@ export interface BulkDeleteDocumentResponse {
   knowledge_base?: KnowledgeBase | null
 }
 
-export type ViewMode = 'chat' | 'knowledge' | 'mcp' | 'skills' | 'channels' | 'devices' | 'models' | 'schedules' | 'usage-overview' | 'system-logs' | 'sso-settings'
+export type ViewMode = 'chat' | 'knowledge' | 'mcp' | 'skills' | 'channels' | 'devices' | 'models' | 'schedules' | 'usage-overview' | 'chat-feedback' | 'system-logs' | 'sso-settings'
 export type ChannelManagementPage = 'weixin' | 'feishu'
 export type KnowledgePage =
   | 'libraries'

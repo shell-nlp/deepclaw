@@ -48,6 +48,7 @@ interface AppSidebarProps {
   canManageRoles?: boolean
   canManageMcp?: boolean
   canViewUsageOverview?: boolean
+  canViewFeedback?: boolean
   canViewLogs?: boolean
   canManageSso?: boolean
   accountMenuOpen: boolean
@@ -110,6 +111,7 @@ export function AppSidebar({
   canManageRoles = actor.role === 'admin',
   canManageMcp = actor.role === 'admin',
   canViewUsageOverview = actor.role === 'admin',
+  canViewFeedback = actor.role === 'admin',
   canViewLogs = actor.role === 'admin',
   canManageSso = actor.role === 'admin',
   accountMenuOpen,
@@ -121,10 +123,11 @@ const systemActive =
   (viewMode === 'knowledge' &&
     (knowledgePage === 'users' || knowledgePage === 'roles')) ||
   viewMode === 'usage-overview' ||
+  viewMode === 'chat-feedback' ||
   viewMode === 'system-logs' ||
   viewMode === 'sso-settings'
 const hasSystemNavItems =
-  canManageUsers || canManageRoles || canViewUsageOverview || canViewLogs || canManageSso
+  canManageUsers || canManageRoles || canViewUsageOverview || canViewFeedback || canViewLogs || canManageSso
 
   return (
     <aside
@@ -404,6 +407,7 @@ const hasSystemNavItems =
                 onClick={() => {
                   if (
                     viewMode !== 'usage-overview' &&
+                    viewMode !== 'chat-feedback' &&
                     viewMode !== 'system-logs' &&
                     (viewMode !== 'knowledge' ||
                       (knowledgePage !== 'users' && knowledgePage !== 'roles'))
@@ -449,6 +453,22 @@ const hasSystemNavItems =
                     >
                       <span className={styles.channelSubnavLabel}>使用概览</span>
                       <span className={styles.channelSubnavMeta}>活跃账号与问答量</span>
+                    </button>
+                  ) : null}
+                  {canViewFeedback ? (
+                    <button
+                      className={`${styles.channelSubnavItem} ${
+                        viewMode === 'chat-feedback'
+                          ? styles.channelSubnavItemActive
+                          : ''
+                      }`}
+                      onClick={() => onNavigate('chat-feedback')}
+                      aria-current={
+                        viewMode === 'chat-feedback' ? 'page' : undefined
+                      }
+                    >
+                      <span className={styles.channelSubnavLabel}>反馈管理</span>
+                      <span className={styles.channelSubnavMeta}>点赞与点踩记录</span>
                     </button>
                   ) : null}
                   {canViewLogs ? (

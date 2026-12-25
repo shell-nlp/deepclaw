@@ -56,6 +56,8 @@ export interface ActorCapabilities {
   canManageChannelBindingsGlobally: boolean
   canViewUsageOverview: boolean
   canViewAccountUsage: boolean
+  canViewFeedback: boolean
+  canManageFeedback: boolean
   canViewLogs: boolean
   canManageSso: boolean
   requiresLoginMessage: string
@@ -142,6 +144,8 @@ export function getActorCapabilities(actor: ActorState): ActorCapabilities {
     canManageChannelBindingsGlobally: allowed('/api/auth/users/list', 'write'),
     canViewUsageOverview: allowed('/api/system/usage/overview', 'read'),
     canViewAccountUsage: allowed('/api/system/usage/accounts', 'read'),
+    canViewFeedback: allowed('/api/system/chat-feedback', 'read'),
+    canManageFeedback: allowed('/api/system/chat-feedback/delete', 'write'),
     canViewLogs: allowed('/api/system/logs', 'read'),
     canManageSso: allowed('/api/auth/sso/config', 'write'),
     requiresLoginMessage: '登录后可使用此功能。',

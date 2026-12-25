@@ -15,6 +15,7 @@ from deepclaw.web_backend.auth.rbac.router import router as rbac_router
 from deepclaw.web_backend.auth.router import router as auth_router
 from deepclaw.web_backend.auth.sso.router import router as sso_router
 from deepclaw.web_backend.channels.router import router as channels_router
+from deepclaw.web_backend.chat_feedback.router import router as chat_feedback_router
 from deepclaw.web_backend.common.agui_runs import runtime_router
 from deepclaw.web_backend.common.errors import BusinessRuleError
 from deepclaw.web_backend.knowledge_bases.router import (
@@ -221,6 +222,7 @@ def create_app() -> FastAPI:
     app.include_router(files_router)
     app.include_router(system_logs_router)
     app.include_router(system_analytics_router)
+    app.include_router(chat_feedback_router)
     app.include_router(sso_router)
 
     register_charts_static(app)

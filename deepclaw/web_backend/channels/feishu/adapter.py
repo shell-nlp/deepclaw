@@ -3,11 +3,12 @@ import uuid
 from typing import Any
 
 from deepclaw.web_backend.channels.feishu.client import FeishuClientGateway
-from deepclaw.web_backend.channels.models import ChannelBinding, ChannelMessage
+from deepclaw.web_backend.channels.models import ChannelBinding, ChannelMessage, ReplyState
 
 
 class FeishuAdapter:
     channel = "feishu"
+    supports_reply_state = True
 
     def __init__(
         self,
@@ -62,6 +63,40 @@ class FeishuAdapter:
             binding=self.binding,
             message_id=reply_message_id,
             text=text,
+        )
+
+    async def start_state(self, message: ChannelMessage, state: ReplyState) -> str:
+        """发送携带思考过程与工具状态的飞书卡片。
+
+        Args:
+            message: 入站消息。
+            state: 首次渲染的回复状态。
+        """
+        if self.binding is None:
+            return f"feishu_reply_{uuid.uuid4().hex}"
+        return await self.gateway.reply_markdown_card(
+            binding=self.binding,
+            message_id=message.message_id,
+            text=state.text,
+            reasoning=state.reasoning,
+            tool_calls=state.tool_calls,
+        )
+
+    async def update_state(self, reply_message_id: str, state: ReplyState) -> None:
+        """更新已发送飞书卡片的正文、思考过程与工具状态。
+
+        Args:
+            reply_message_id: 飞书回复消息 ID。
+            state: 最新的回复状态。
+        """
+        if self.binding is None:
+            return None
+        await self.gateway.update_markdown_card(
+            binding=self.binding,
+            message_id=reply_message_id,
+            text=state.text,
+            reasoning=state.reasoning,
+            tool_calls=state.tool_calls,
         )
 
     async def send_message_once(self, message: ChannelMessage, text: str, delivery_id: str) -> str:

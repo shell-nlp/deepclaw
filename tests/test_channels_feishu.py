@@ -7,22 +7,26 @@ class FakeFeishuGateway:
         self.replies: list[dict] = []
         self.updates: list[dict] = []
 
-    async def reply_markdown_card(self, *, binding, message_id: str, text: str) -> str:
+    async def reply_markdown_card(self, *, binding, message_id: str, text: str, reasoning: str = "", tool_calls=None) -> str:
         self.replies.append(
             {
                 "binding_id": binding.id,
                 "message_id": message_id,
                 "text": text,
+                "reasoning": reasoning,
+                "tool_calls": tool_calls or [],
             }
         )
         return f"feishu_reply_{message_id}"
 
-    async def update_markdown_card(self, *, binding, message_id: str, text: str) -> None:
+    async def update_markdown_card(self, *, binding, message_id: str, text: str, reasoning: str = "", tool_calls=None) -> None:
         self.updates.append(
             {
                 "binding_id": binding.id,
                 "message_id": message_id,
                 "text": text,
+                "reasoning": reasoning,
+                "tool_calls": tool_calls or [],
             }
         )
 
@@ -53,7 +57,13 @@ def test_feishu_adapter_sends_markdown_card_with_binding_credentials():
 
     assert reply_id == "feishu_reply_om_1"
     assert gateway.replies == [
-        {"binding_id": 7, "message_id": "om_1", "text": "world"}
+        {
+            "binding_id": 7,
+            "message_id": "om_1",
+            "text": "world",
+            "reasoning": "",
+            "tool_calls": [],
+        }
     ]
 
 
@@ -75,7 +85,87 @@ def test_feishu_adapter_updates_markdown_card_during_streaming():
     asyncio.run(adapter.edit_message("om_reply", "# 更新中"))
 
     assert gateway.updates == [
-        {"binding_id": 7, "message_id": "om_reply", "text": "# 更新中"}
+        {
+            "binding_id": 7,
+            "message_id": "om_reply",
+            "text": "# 更新中",
+            "reasoning": "",
+            "tool_calls": [],
+        }
+    ]
+
+
+def test_feishu_adapter_streams_reasoning_and_tool_calls_into_one_card():
+    """飞书流式回复把思考与工具状态写入同一张卡片。"""
+    from deepclaw.web_backend.channels.feishu.adapter import FeishuAdapter
+    from deepclaw.web_backend.channels.models import (
+        ChannelBinding,
+        ChannelMessage,
+        ReplyState,
+        ToolCallState,
+    )
+
+    gateway = FakeFeishuGateway()
+    binding = ChannelBinding(
+        id=7,
+        channel="feishu",
+        owner_user_id="user_1",
+        manager_user_id="user_1",
+        credentials={"app_id": "cli_x", "app_secret": "sec_x"},
+        config={"streaming": True},
+    )
+    adapter = FeishuAdapter(binding=binding, gateway=gateway)
+    message = ChannelMessage(
+        channel="feishu",
+        message_id="om_1",
+        channel_user_id="ou_1",
+        channel_conversation_id="oc_1",
+        binding_id=7,
+        text="hello",
+    )
+
+    async def run():
+        reply_id = await adapter.start_state(message, ReplyState(text="正在处理..."))
+        await adapter.update_state(
+            reply_id,
+            ReplyState(
+                text="答案",
+                reasoning="先想一想",
+                tool_calls=[ToolCallState(name="search", status="completed")],
+            ),
+        )
+
+    asyncio.run(run())
+
+    assert gateway.replies[0]["text"] == "正在处理..."
+    assert gateway.replies[0]["reasoning"] == ""
+    assert gateway.updates[0]["text"] == "答案"
+    assert gateway.updates[0]["reasoning"] == "先想一想"
+    assert gateway.updates[0]["tool_calls"] == [ToolCallState(name="search", status="completed")]
+
+
+def test_feishu_card_renders_reasoning_and_tool_sections():
+    """飞书卡片按思考、工具、正文顺序渲染并声明可更新。"""
+    import json
+
+    from deepclaw.web_backend.channels.feishu.client import FeishuClientGateway
+    from deepclaw.web_backend.channels.models import ToolCallState
+
+    content = json.loads(
+        FeishuClientGateway._markdown_card_content(
+            "答案",
+            "先想一想",
+            [ToolCallState(name="search", status="completed")],
+        )
+    )
+
+    assert content["config"] == {"wide_screen_mode": True, "update_multi": True}
+    assert content["elements"] == [
+        {"tag": "markdown", "content": "**思考过程**\n\n先想一想"},
+        {"tag": "hr"},
+        {"tag": "markdown", "content": "**工具调用**\n- `search` · 已完成"},
+        {"tag": "hr"},
+        {"tag": "markdown", "content": "答案"},
     ]
 
 

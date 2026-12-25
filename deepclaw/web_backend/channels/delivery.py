@@ -15,6 +15,41 @@ class DurableChannelAdapter:
         self.adapter, self.job, self.jobs = adapter, job, jobs
         self.failed = False
         self.supports_message_stream = getattr(adapter, "supports_message_stream", True)
+        self.supports_reply_state = getattr(adapter, "supports_reply_state", False)
+
+    async def start_state(self, message, state):
+        """发送可携带思考与工具状态的回复并持久化投递意图。
+
+        Args:
+            message: 入站消息。
+            state: 首次渲染的回复状态。
+        """
+        if self.failed:
+            return self.job.reply_id or self.job.id
+        self.job.delivery_status = "sending"
+        await self.jobs.save(self.job)
+        try:
+            self.job.reply_id = await self.adapter.start_state(message, state)
+        except Exception:
+            await self._fail("渠道回复发送失败")
+            return self.job.reply_id or self.job.id
+        self.job.delivery_status = "pending"
+        await self.jobs.save(self.job)
+        return self.job.reply_id
+
+    async def update_state(self, reply_message_id, state):
+        """更新已发送回复的完整状态，渠道故障不中断 Agent。
+
+        Args:
+            reply_message_id: 渠道回复标识。
+            state: 最新的回复状态。
+        """
+        if self.failed:
+            return
+        try:
+            await self.adapter.update_state(reply_message_id, state)
+        except Exception:
+            await self._fail("渠道回复更新失败")
 
     async def send_message(self, message, text):
         """发送或更新回复，发送前持久化投递意图。

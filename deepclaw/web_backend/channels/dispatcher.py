@@ -6,6 +6,8 @@ from deepclaw.web_backend.channels.models import (
     AgentEvent,
     ChannelMessage,
     ReplyMode,
+    ReplyState,
+    ToolCallState,
 )
 
 
@@ -13,6 +15,7 @@ INTERRUPT_FALLBACK = "该操作需要人工确认，当前渠道暂不支持处�
 STREAMING_PLACEHOLDER = "正在处理..."
 EMPTY_REPLY = "没有可发送的回复。"
 TOOL_OUTPUT_STATUS = "工具已完成，正在整理结果..."
+REASONING_CHAR_LIMIT = 4000
 
 
 class ResponseDispatcher:
@@ -65,6 +68,9 @@ class ResponseDispatcher:
         if getattr(adapter, "supports_message_stream", True) is False:
             await self._dispatch_streaming_with_typing(adapter, message, events)
             return
+        if getattr(adapter, "supports_reply_state", False):
+            await self._dispatch_reply_state(adapter, message, events)
+            return
 
         start_message = getattr(adapter, "start_message", None)
         if start_message is not None:
@@ -109,6 +115,135 @@ class ResponseDispatcher:
         finish_message = getattr(adapter, "finish_message", None)
         if finish_message is not None:
             await finish_message(reply_message_id, final_text)
+
+    async def _dispatch_reply_state(
+        self,
+        adapter: ChannelAdapter,
+        message: ChannelMessage,
+        events: AsyncIterator[AgentEvent],
+    ) -> None:
+        """按正文、思考过程与工具状态渲染单条可编辑回复。
+
+        Args:
+            adapter: 声明了 supports_reply_state 的渠道适配器。
+            message: 入站消息。
+            events: Agent 事件流。
+        """
+        state = ReplyState(text=STREAMING_PLACEHOLDER)
+        reply_id = await adapter.start_state(message, state)
+        state = ReplyState()
+        last_text = ""
+        last_render_at = time.monotonic()
+        pending_change = False
+        snapshot_text = ""
+
+        async for event in events:
+            if event.event == "__interrupt__":
+                await adapter.update_state(reply_id, ReplyState(text=INTERRUPT_FALLBACK))
+                return
+            if event.event == "messages_snapshot":
+                snapshot_text = self._snapshot_text(event) or snapshot_text
+                continue
+            if event.event == "reasoning":
+                token = self._event_token(event)
+                if not token:
+                    continue
+                state.reasoning = (state.reasoning + token)[-REASONING_CHAR_LIMIT:]
+                pending_change = True
+            elif event.event == "token":
+                token = self._event_token(event)
+                if not token:
+                    continue
+                state.text += token
+            elif event.event == "tool_calls":
+                if not self._record_tool_calls(state, event):
+                    continue
+                pending_change = True
+            elif event.event == "tool_output":
+                if not self._complete_tool_call(state):
+                    continue
+                pending_change = True
+            else:
+                continue
+
+            if not self._should_render_state(state, last_text, last_render_at, pending_change):
+                continue
+            await adapter.update_state(reply_id, state.model_copy(deep=True))
+            last_text = state.text
+            last_render_at = time.monotonic()
+            pending_change = False
+
+        final_state = state.model_copy(deep=True)
+        final_state.text = self.resolve_text(state.text, snapshot_text)
+        await adapter.update_state(reply_id, final_state)
+        finish_message = getattr(adapter, "finish_message", None)
+        if finish_message is not None:
+            await finish_message(reply_id, final_state.text)
+
+    def _should_render_state(
+        self,
+        state: ReplyState,
+        last_text: str,
+        last_render_at: float,
+        pending_change: bool,
+    ) -> bool:
+        """判断是否需要把当前回复状态推送到渠道。
+
+        Args:
+            state: 当前回复状态。
+            last_text: 上次渲染的正文。
+            last_render_at: 上次渲染时间。
+            pending_change: 思考过程或工具状态是否有未推送的变化。
+        """
+        if self._should_edit(state.text, last_text, last_render_at):
+            return True
+        return pending_change and time.monotonic() - last_render_at >= self.min_interval_seconds
+
+    @staticmethod
+    def _event_token(event: AgentEvent) -> str:
+        """读取事件中的文本增量。
+
+        Args:
+            event: 渠道 Agent 事件。
+        """
+        if not isinstance(event.data, dict):
+            return ""
+        token = event.data.get("token")
+        return str(token) if token else ""
+
+    def _record_tool_calls(self, state: ReplyState, event: AgentEvent) -> bool:
+        """记录工具调用名称，忽略参数分片与未知载荷。
+
+        Args:
+            state: 当前回复状态。
+            event: 工具调用事件。
+        """
+        tool_calls = event.data.get("tool_calls") if isinstance(event.data, dict) else None
+        if not isinstance(tool_calls, list):
+            return False
+        changed = False
+        for tool_call in tool_calls:
+            name = self._tool_name(tool_call)
+            if not name:
+                continue
+            if any(item.name == name and item.status == "running" for item in state.tool_calls):
+                continue
+            state.tool_calls.append(ToolCallState(name=name))
+            changed = True
+        return changed
+
+    @staticmethod
+    def _complete_tool_call(state: ReplyState) -> bool:
+        """把最近一次进行中的工具调用标记为完成。
+
+        Args:
+            state: 当前回复状态。
+        """
+        for item in reversed(state.tool_calls):
+            if item.status == "running":
+                item.status = "completed"
+                return True
+        return False
 
     async def _dispatch_streaming_with_typing(
         self,

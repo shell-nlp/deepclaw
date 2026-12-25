@@ -104,7 +104,7 @@
 
 - `deepclaw/web_backend/app.py`
   当前 FastAPI 官方装配入口。负责：
-  - 创建 `FastAPI` 应用并挂载模块级 `auth`、`auth/sso`、`rbac`、`agui`、`channels`、`skills`、`knowledge_bases`、`devices`、`models`、`mcp`、`schedules`、`files`、`system_logs`、`system_analytics` 与 runtime-config 路由
+  - 创建 `FastAPI` 应用并挂载模块级 `auth`、`auth/sso`、`rbac`、`agui`、`channels`、`skills`、`knowledge_bases`、`devices`、`models`、`mcp`、`schedules`、`files`、`system_logs`、`system_analytics`、`chat_feedback` 与 runtime-config 路由
   - 按 `CORS_ALLOW_ORIGINS` 注册 CORS（默认 `*`，通配模式关闭浏览器凭据）、`ApiLogMiddleware`（日志采集）与 `SessionMiddleware`（SSO state/PKCE 会话）
   - 注册业务异常处理器
   - 注册图表静态读取路由 `/api/charts/{file_name}`（图表工具返回 `/api/charts/<文件名>` 相对地址，只转发 `/api/` 的外层反代也能取图；不再挂载 `/charts`，外部反代无需额外转发该前缀）
@@ -165,6 +165,9 @@
 
 - `deepclaw/web_backend/system_analytics/`
   系统管理使用概览。`chat_usage_records` 在 `SqlRunStore.create_run()` 创建 AG-UI Run 的同一事务内写入，`run_id` 主键保证重试不重复计数；统计表为空时 `initialize()` 会从 `agui_runs` 回填一次，覆盖未启用 Alembic 迁移的部署。浏览器页面可见时每 45 秒调用 `/api/system/usage/heartbeat` 续期，隐藏或关闭时主动下线，后端按 120 秒窗口统计 `user_presence_sessions` 中去重且启用中的账号。`GET /api/system/usage/overview` 返回在线人数与 Asia/Shanghai 时区的今日/本月/累计问答量；`GET /api/system/usage/accounts` 分页返回账号使用量、在线状态与最近使用时间，默认按累计降序。两个接口由 `system.usage.view` 控制，前端账号表使用独立能力 `canViewAccountUsage`（对应 `/api/system/usage/accounts`）。迁移为 `0004_chat_usage_records`、`0005_user_presence_sessions`、`0006_usage_user_created_index`。
+
+- `deepclaw/web_backend/chat_feedback/`
+  聊天回答反馈（点赞/点踩）。`chat_message_feedback` 按 `(user_id, thread_id, answer_index)` 唯一，记录评价结果与截断后的提问、回答摘要；`POST /api/chat/feedback` 写入、更新或取消当前用户对某条回答的评价，`GET /api/chat/feedback?thread_id=` 返回自己在该会话内的评价用于刷新后恢复按钮选中态，两者由 `chat.feedback` 控制；`GET /api/system/chat-feedback` 与 `POST /api/system/chat-feedback/delete` 供管理员分页查看和批量删除全量反馈，由 `system.feedback.view` 控制。迁移为 `0010_chat_message_feedback`。
 
 - `deepclaw/web_backend/auth/rbac/`
   基于 Casbin 的 RBAC + ABAC 授权层。`rbac_model.conf` 定义「角色继承 + 资源归属」匹配规则，`rbac_policy.csv` 是基础策略（内置 user、admin，admin 继承 user）；`enforcer.py` 提供进程级单例、主体/资源属性对象与 `is_allowed()`，`dependencies.py` 提供 `require_permission(path, action, owner=...)` 依赖，`store.py` + `models.py` 把策略落到 `rbac_policy_rules` / `rbac_role_rules`（另有 `rbac_catalog_roles` 角色目录与 `rbac_policy_revision` 版本表），默认复用统一业务元数据数据库（`PG_DATABASE_URL`，否则 `DEEPCLAW_HOME/deepclaw.db`，可由 `SQLITE_DB_PATH` 覆盖）；`adapter.py` 的 `bootstrap_policy_store()` 负责建表、空库播种并补齐新增基础策略，`bootstrap.py` 在启动时调用它，`router.py` 提供 `/api/auth/rbac/*` 策略管理接口。角色目录与权限目录分两层：`store.py` 维护 `rbac_catalog_roles` 角色实体（内置 `user` / `admin` 只读，其余可增删改并统计在用账号数），`permissions.py` 定义可在界面勾选的功能权限及其真实 Casbin 路径动作映射，`router.py` 提供 `/api/auth/rbac/catalog/roles`（角色目录 CRUD 与 `PUT .../permissions` 原子替换）与 `/api/auth/rbac/catalog/permissions`（界面权限目录）。前端「角色管理」独立成页，`management/RbacManagementView.tsx` 负责左侧角色清单与右侧按模块分组的权限矩阵，`hooks/useRoleCatalog.ts` 同时加载角色目录与权限目录；用户管理页的角色下拉复用同一目录。权限目录只收录后端真实挂了 `require_permission` 的功能，避免界面可勾选而服务端不鉴权；`tests/test_rbac_permission_consistency.py` 双向校验「代码里的守卫都在目录里」与「目录里的规则都有真实守卫」。知识库、技能、渠道、设备路由使用 `require_permission(..., allow_guest=True)`：游客直接放行保持原有归属隔离，登录用户按角色策略判定。多进程部署下策略写入会递增 `rbac_policy_revision`，`lifespan.watch_rbac_revision()` 每 `REVISION_POLL_SECONDS`（默认 2 秒）比对版本号并重建授权引擎，避免只有收到写请求的进程生效。`RBAC_STORE_ENABLED=True` 时从数据库装载策略，失败回退策略文件；`RBAC_MODEL_PATH` / `RBAC_POLICY_PATH` 可外部覆盖模型与基础策略（需同时配置）。启动时在 `validate_runtime_settings()` 中加载，策略损坏直接启动失败。管理员专属接口、渠道 `scope=all` 与 RBAC 管理接口均走策略判定；资源归属仍由各模块的 owner 判断保留。注意 Casbin 的 `Enforcer(model)` 不会重建 g 规则链接，必须用 adapter 构造，否则角色继承静默失效。

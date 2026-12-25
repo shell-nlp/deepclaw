@@ -29,5 +29,9 @@ p, admin, /api/system/usage/accounts, read
 p, admin, /api/system/logs, read
 p, admin, /api/auth/sso/config, read
 p, admin, /api/auth/sso/config, write
+p, user, /api/chat/feedback, read
+p, user, /api/chat/feedback, write
+p, admin, /api/system/chat-feedback, read
+p, admin, /api/system/chat-feedback/delete, write
 
 g, admin, user

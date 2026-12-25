@@ -50,6 +50,7 @@ export function getRouteHash(
   if (viewMode === 'models') return '#/models'
   if (viewMode === 'channels') return `#/channels/${channelPage}`
   if (viewMode === 'usage-overview') return '#/usage-overview'
+  if (viewMode === 'chat-feedback') return '#/chat-feedback'
   if (viewMode === 'system-logs') return '#/system-logs'
   if (viewMode === 'sso-settings') return '#/sso-settings'
   return `#/knowledge/${knowledgePage}`
@@ -101,6 +102,14 @@ export function parseRouteHash(hash: string): {
   if (parts[0] === 'usage-overview') {
     return {
       viewMode: 'usage-overview',
+      knowledgePage: DEFAULT_KNOWLEDGE_PAGE,
+      channelPage: DEFAULT_CHANNEL_PAGE,
+    }
+  }
+
+  if (parts[0] === 'chat-feedback') {
+    return {
+      viewMode: 'chat-feedback',
       knowledgePage: DEFAULT_KNOWLEDGE_PAGE,
       channelPage: DEFAULT_CHANNEL_PAGE,
     }

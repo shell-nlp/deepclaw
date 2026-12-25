@@ -122,6 +122,9 @@ class AgentClient:
             return None
         payload = json.loads(raw)
         event_type = str(payload.get("type", ""))
+        if event_type in {"REASONING_MESSAGE_CONTENT", "REASONING_MESSAGE_CHUNK"}:
+            delta = payload.get("delta") or payload.get("content") or ""
+            return AgentEvent(event="reasoning", data={"token": delta})
         if event_type in {"TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_CHUNK"}:
             delta = payload.get("delta") or payload.get("content") or ""
             return AgentEvent(event="token", data={"token": delta})

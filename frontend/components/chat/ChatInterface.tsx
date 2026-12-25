@@ -21,6 +21,7 @@ import { useRoleCatalog } from './hooks/useRoleCatalog'
 import { DeviceManagementView } from './management/DeviceManagementView'
 import { ModelManagementView } from './management/ModelManagementView'
 import { UsageOverviewView } from './management/UsageOverviewView'
+import { ChatFeedbackView } from './management/ChatFeedbackView'
 import { SystemLogView } from './management/SystemLogView'
 import { SsoSettingsView } from './management/SsoSettingsView'
 import { useOnlinePresence } from './hooks/useOnlinePresence'
@@ -201,6 +202,7 @@ export default function ChatInterface() {
     (viewMode === 'mcp' && !actorCapabilities.canManageMcp) ||
     (viewMode === 'models' && !actorCapabilities.canViewModels) ||
     (viewMode === 'usage-overview' && !actorCapabilities.canViewUsageOverview) ||
+    (viewMode === 'chat-feedback' && !actorCapabilities.canViewFeedback) ||
     (viewMode === 'system-logs' && !actorCapabilities.canViewLogs) ||
     (viewMode === 'sso-settings' && !actorCapabilities.canManageSso) ||
     (viewMode === 'knowledge' && knowledgePage === 'users' && !actorCapabilities.canManageUsers) ||
@@ -257,6 +259,7 @@ export default function ChatInterface() {
           canManageRoles={actorCapabilities.canManageRoles}
           canManageMcp={actorCapabilities.canManageMcp}
           canViewUsageOverview={actorCapabilities.canViewUsageOverview}
+          canViewFeedback={actorCapabilities.canViewFeedback}
           canViewLogs={actorCapabilities.canViewLogs}
           canManageSso={actorCapabilities.canManageSso}
           accountMenuOpen={accountMenuOpen}
@@ -285,6 +288,7 @@ export default function ChatInterface() {
               messages={messages}
               status={status}
               isProcessing={isProcessing}
+              sessionId={sessionId}
               knowledgeEnabled={knowledgeEnabled}
               knowledgeBaseOptions={knowledgeBaseOptions}
               selectedKnowledgeBaseIds={selectedKnowledgeBaseIds}
@@ -403,6 +407,13 @@ export default function ChatInterface() {
               <UsageOverviewView
                 request_json={requestJson}
                 can_view_accounts={actorCapabilities.canViewAccountUsage}
+              />
+            </div>
+          ) : viewMode === 'chat-feedback' ? (
+            <div className={styles.managementViewport}>
+              <ChatFeedbackView
+                request_json={requestJson}
+                can_manage={actorCapabilities.canManageFeedback}
               />
             </div>
           ) : viewMode === 'system-logs' ? (

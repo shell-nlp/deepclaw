@@ -20,6 +20,18 @@ PERMISSION_DEFINITIONS = (
             RbacPermissionRuleResponse(path="/api/system/usage/accounts", action="read"),
         ],
     ),
+    RbacPermissionDefinitionResponse(
+        code="system.feedback.view",
+        group="系统管理",
+        name="查看回答反馈",
+        description="查看用户对回答的点赞与点踩记录。",
+        rules=[
+            RbacPermissionRuleResponse(path="/api/system/chat-feedback", action="read"),
+            RbacPermissionRuleResponse(
+                path="/api/system/chat-feedback/delete", action="write"
+            ),
+        ],
+    ),
 
     RbacPermissionDefinitionResponse(
         code="logs.view",
@@ -51,6 +63,16 @@ PERMISSION_DEFINITIONS = (
         name="使用聊天",
         description="发送消息、继续或取消运行，并删除自己的会话。",
         rules=[RbacPermissionRuleResponse(path="/api/agui/*", action="write")],
+    ),
+    RbacPermissionDefinitionResponse(
+        code="chat.feedback",
+        group="聊天",
+        name="评价回答",
+        description="对回答点赞或点踩，并记录反馈给管理员。",
+        rules=[
+            RbacPermissionRuleResponse(path="/api/chat/feedback", action="read"),
+            RbacPermissionRuleResponse(path="/api/chat/feedback", action="write"),
+        ],
     ),
     RbacPermissionDefinitionResponse(
         code="files.view",

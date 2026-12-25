@@ -2,7 +2,7 @@ import json
 import re
 from typing import Any
 
-from deepclaw.web_backend.channels.models import ChannelBinding
+from deepclaw.web_backend.channels.models import ChannelBinding, ToolCallState
 
 
 class FeishuClientGateway:
@@ -50,6 +50,8 @@ class FeishuClientGateway:
         message_id: str,
         text: str,
         delivery_id: str | None = None,
+        reasoning: str = "",
+        tool_calls: list[ToolCallState] | None = None,
     ) -> str:
         """回复一张支持 Markdown 渲染的飞书卡片。
 
@@ -58,6 +60,8 @@ class FeishuClientGateway:
             message_id: 要回复的飞书消息 ID。
             text: 卡片中的 Markdown 内容。
             delivery_id: 固定幂等标识，补发时沿用。
+            reasoning: 思考过程文本，为空时不渲染该区块。
+            tool_calls: 需要展示的工具调用状态。
         """
         from lark_oapi.api.im.v1 import ReplyMessageRequest, ReplyMessageRequestBody
 
@@ -67,7 +71,7 @@ class FeishuClientGateway:
             .message_id(message_id)
             .request_body(
                 ReplyMessageRequestBody.builder()
-                .content(self._markdown_card_content(text))
+                .content(self._markdown_card_content(text, reasoning, tool_calls))
                 .msg_type("interactive")
                 .uuid(delivery_id)
                 .build()
@@ -87,6 +91,8 @@ class FeishuClientGateway:
         binding: ChannelBinding,
         message_id: str,
         text: str,
+        reasoning: str = "",
+        tool_calls: list[ToolCallState] | None = None,
     ) -> None:
         """更新已发送飞书 Markdown 卡片的内容。
 
@@ -94,6 +100,8 @@ class FeishuClientGateway:
             binding: 飞书渠道绑定。
             message_id: 要更新的飞书消息 ID。
             text: 卡片中的最新 Markdown 内容。
+            reasoning: 最新思考过程文本。
+            tool_calls: 最新工具调用状态。
         """
         from lark_oapi.api.im.v1 import PatchMessageRequest, PatchMessageRequestBody
 
@@ -103,7 +111,7 @@ class FeishuClientGateway:
             .message_id(message_id)
             .request_body(
                 PatchMessageRequestBody.builder()
-                .content(self._markdown_card_content(text))
+                .content(self._markdown_card_content(text, reasoning, tool_calls))
                 .build()
             )
             .build()
@@ -113,19 +121,64 @@ class FeishuClientGateway:
             raise RuntimeError(f"Feishu card update failed: code={response.code}, msg={response.msg}")
 
     @staticmethod
-    def _markdown_card_content(text: str) -> str:
+    def _markdown_card_content(
+        text: str,
+        reasoning: str = "",
+        tool_calls: list[ToolCallState] | None = None,
+    ) -> str:
         """构造飞书 interactive 卡片的 Markdown 内容。
 
         Args:
             text: 要渲染的 Markdown 文本。
+            reasoning: 思考过程文本。
+            tool_calls: 需要展示的工具调用状态。
         """
+        elements: list[dict[str, Any]] = []
+        elements.extend(FeishuClientGateway._reasoning_elements(reasoning))
+        elements.extend(FeishuClientGateway._tool_call_elements(tool_calls or []))
+        elements.extend(FeishuClientGateway._markdown_card_elements(text))
+        if not elements:
+            elements = [{"tag": "markdown", "content": "正在处理..."}]
         return json.dumps(
             {
-                "config": {"wide_screen_mode": True},
-                "elements": FeishuClientGateway._markdown_card_elements(text),
+                "config": {"wide_screen_mode": True, "update_multi": True},
+                "elements": elements,
             },
             ensure_ascii=False,
         )
+
+    @staticmethod
+    def _reasoning_elements(reasoning: str) -> list[dict[str, Any]]:
+        """把思考过程转换为卡片顶部的独立区块。
+
+        Args:
+            reasoning: 思考过程文本。
+        """
+        content = reasoning.strip()
+        if not content:
+            return []
+        return [
+            {"tag": "markdown", "content": f"**思考过程**\n\n{content}"},
+            {"tag": "hr"},
+        ]
+
+    @staticmethod
+    def _tool_call_elements(tool_calls: list[ToolCallState]) -> list[dict[str, Any]]:
+        """把工具调用状态转换为卡片中的列表区块。
+
+        Args:
+            tool_calls: 工具调用状态列表。
+        """
+        if not tool_calls:
+            return []
+        lines = ["**工具调用**"]
+        for item in tool_calls:
+            status = "已完成" if item.status == "completed" else "进行中"
+            lines.append(f"- `{item.name}` · {status}")
+        return [
+            {"tag": "markdown", "content": "\n".join(lines)},
+            {"tag": "hr"},
+        ]
 
     @staticmethod
     def _markdown_card_elements(text: str) -> list[dict[str, Any]]:
@@ -145,7 +198,9 @@ class FeishuClientGateway:
             elements.append(FeishuClientGateway._markdown_table_element(match.group(1)))
             last_end = match.end()
         elements.extend(FeishuClientGateway._markdown_text_elements(text[last_end:]))
-        return elements or [{"tag": "markdown", "content": text}]
+        if not elements and text.strip():
+            elements = [{"tag": "markdown", "content": text}]
+        return elements
 
     @staticmethod
     def _markdown_text_elements(text: str) -> list[dict[str, Any]]:

@@ -112,6 +112,47 @@ def test_stream_keeps_text_after_unknown_custom_event():
     assert result[0].data["token"] == "answer"
 
 
+def test_stream_maps_reasoning_content_to_reasoning_event():
+    """验证思考内容被转换为渠道 reasoning 事件。"""
+    auth_service = FakeAuthService()
+
+    async def sender(payload, headers):
+        """模拟先输出思考再输出正文的事件流。
+
+        Args:
+            payload: AG-UI RunAgentInput。
+            headers: 请求头。
+        """
+        yield 'data: {"type": "REASONING_MESSAGE_CONTENT", "delta": "先想一想"}\n\n'
+        yield 'data: {"type": "TEXT_MESSAGE_CONTENT", "delta": "answer"}\n\n'
+        yield 'data: {"type": "RUN_FINISHED"}\n\n'
+
+    client = AgentClient(sender=sender, auth_service=auth_service)
+
+    async def collect():
+        """收集渠道事件。
+
+        Args:
+            无。
+
+        Returns:
+            渠道事件列表。
+        """
+        return [
+            event
+            async for event in client.stream(
+                query="hello",
+                user_id="user_1",
+                session_id="session_1",
+            )
+        ]
+
+    result = asyncio.run(collect())
+
+    assert [item.event for item in result] == ["reasoning", "token", "run_finished"]
+    assert result[0].data["token"] == "先想一想"
+
+
 def test_stream_maps_messages_snapshot_to_channel_event():
     """验证消息快照事件被转换为渠道可消费的事件。"""
     auth_service = FakeAuthService()

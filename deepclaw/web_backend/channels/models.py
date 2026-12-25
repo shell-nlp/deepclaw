@@ -9,6 +9,7 @@ from sqlmodel import Field, SQLModel
 ReplyMode = Literal["final", "streaming"]
 AgentEventType = Literal[
     "token",
+    "reasoning",
     "tool_calls",
     "tool_output",
     "__interrupt__",
@@ -127,6 +128,21 @@ class AgentEvent(BaseModel):
     event: AgentEventType = "token"
     data: Any | None = None
     event_id: str | None = None
+
+
+class ToolCallState(BaseModel):
+    """渠道回复中展示的单次工具调用状态。"""
+
+    name: str
+    status: Literal["running", "completed"] = "running"
+
+
+class ReplyState(BaseModel):
+    """渠道流式回复的完整状态：正文、思考过程与工具调用。"""
+
+    text: str = ""
+    reasoning: str = ""
+    tool_calls: list[ToolCallState] = PydanticField(default_factory=list)
 
 
 class ChannelSessionUpdate(BaseModel):

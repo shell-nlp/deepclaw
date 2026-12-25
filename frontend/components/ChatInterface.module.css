@@ -1153,6 +1153,59 @@ textarea.interruptInput {
   color: #1f2937;
 }
 
+.messageActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 24px;
+  margin-top: 2px;
+  color: #8a94a6;
+}
+
+.message.user .messageActions {
+  justify-content: flex-end;
+  align-self: flex-end;
+  padding-right: 2px;
+}
+
+.messageActionsUser .time {
+  margin-right: 2px;
+}
+
+.messageActionButton {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #8a94a6;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.messageActionButton:hover {
+  background: rgba(15, 23, 42, 0.06);
+  color: #475569;
+}
+
+.messageActionButton[data-active='true'] {
+  background: rgba(63, 91, 232, 0.12);
+  color: var(--accent-primary);
+}
+
+.messageActionButton:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+
+.messageActionIcon {
+  width: 16px;
+  height: 16px;
+}
+
 .recommendedQuestions {
   display: flex;
   flex-direction: column;

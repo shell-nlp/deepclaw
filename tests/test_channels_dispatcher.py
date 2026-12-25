@@ -32,6 +32,22 @@ class FakeTypingAdapter(FakeAdapter):
         self.typing_events.append((message, False))
 
 
+class FakeRichAdapter(FakeAdapter):
+    supports_reply_state = True
+
+    def __init__(self):
+        super().__init__()
+        self.states: list[dict] = []
+
+    async def start_state(self, message: ChannelMessage, state) -> str:
+        self.sent.append((message, state.text))
+        self.states.append(state.model_dump())
+        return f"reply_{len(self.sent)}"
+
+    async def update_state(self, reply_message_id: str, state) -> None:
+        self.states.append(state.model_dump())
+
+
 async def events(*items: AgentEvent):
     for item in items:
         yield item
@@ -124,6 +140,36 @@ def test_streaming_mode_edits_a_single_channel_message(message):
     assert len(adapter.sent) == 1
     assert adapter.sent[0] == (message, "正在处理...")
     assert adapter.edits[-1] == ("reply_1", "hi there")
+
+
+def test_streaming_mode_renders_reasoning_and_tool_calls_in_one_message(message):
+    """支持回复状态的渠道在同一条消息内展示思考、工具与正文。"""
+    from deepclaw.web_backend.channels.dispatcher import ResponseDispatcher
+
+    adapter = FakeRichAdapter()
+    dispatcher = ResponseDispatcher(min_interval_seconds=0, min_chars=1)
+
+    async def run():
+        await dispatcher.dispatch(
+            adapter=adapter,
+            message=message,
+            reply_mode="streaming",
+            events=events(
+                AgentEvent(event="reasoning", data={"token": "先想一想"}),
+                AgentEvent(event="tool_calls", data={"tool_calls": [{"id": "1", "name": "search"}]}),
+                AgentEvent(event="tool_output", data={"tool_output": [{"content": "secret"}]}),
+                AgentEvent(event="token", data={"token": "答案"}),
+            ),
+        )
+
+    asyncio.run(run())
+
+    assert len(adapter.sent) == 1
+    assert adapter.sent[0] == (message, "正在处理...")
+    final = adapter.states[-1]
+    assert final["text"] == "答案"
+    assert final["reasoning"] == "先想一想"
+    assert final["tool_calls"] == [{"name": "search", "status": "completed"}]
 
 
 def test_streaming_mode_displays_tool_progress_without_tool_output(message):
