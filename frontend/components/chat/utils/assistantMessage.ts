@@ -50,3 +50,28 @@ export function getAssistantMessageItems(msg: Message): AssistantMessageItem[] {
   }
   return items
 }
+
+/**
+ * 返回应作为最终结果展示的正文分段标识。
+ *
+ * 工具调用之前的正文属于中间过程：尚未出现下一步时先展示，
+ * 一旦出现工具调用就立即隐藏，只保留最后一次工具调用之后的正文。
+ *
+ * Args:
+ *   msg: 待转换的 assistant 消息。
+ *
+ * Returns:
+ *   可见正文分段的标识集合。
+ */
+export function getAnswerContentBlockIds(msg: Message): Set<string> {
+  const items = getAssistantMessageItems(msg)
+  let lastToolIndex = -1
+  items.forEach((item, index) => {
+    if (item.type === 'tool') lastToolIndex = index
+  })
+  return new Set(
+    (lastToolIndex >= 0 ? items.slice(lastToolIndex + 1) : items)
+      .filter((item) => item.type === 'content')
+      .map((item) => item.contentBlockId)
+  )
+}

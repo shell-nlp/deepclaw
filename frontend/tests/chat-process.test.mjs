@@ -36,7 +36,7 @@ registerHooks({
 const { toHistoryMessages, mergeAssistantProcessSnapshot, recordToolDecisions, resumeAssistantMessage, createThreadRuntime } = await import('../components/chat/utils/chatRuntime.ts')
 const { normalizeChatFileLink } = await import('../components/chat/utils/chatFiles.ts')
 const { useChatRuntime } = await import('../components/chat/hooks/useChatRuntime.ts')
-const { getAssistantMessageItems } = await import('../components/chat/utils/assistantMessage.ts')
+const { getAssistantMessageItems, getAnswerContentBlockIds } = await import('../components/chat/utils/assistantMessage.ts')
 const { ProcessSummary } = await import('../components/chat/cards/ProcessSummary.tsx')
 const { ToolCard } = await import('../components/chat/cards/ToolCard.tsx')
 const { InterruptPanel } = await import('../components/chat/interrupt/InterruptPanel.tsx')
@@ -601,6 +601,39 @@ test('历史结构化思考能恢复，且不混入回答正文', () => {
   ])
   assert.equal(messages[1].reasoningContent, '思考一思考二思考三')
   assert.equal(messages[1].content, '你好！')
+})
+
+test('工具之间的中间正文在下一步开始时隐藏，只保留最终结果', () => {
+  const message = {
+    id: 'a1',
+    content: '',
+    contentBlocks: [
+      { id: 'c1', content: '先读取文件' },
+      { id: 'c2', content: '再生成图表' },
+      { id: 'c3', content: '最终结果' },
+    ],
+    messageItems: [
+      { id: 'content_item_c1', type: 'content', contentBlockId: 'c1' },
+      { id: 'tool_item_t1', type: 'tool', toolCallId: 't1' },
+      { id: 'content_item_c2', type: 'content', contentBlockId: 'c2' },
+      { id: 'tool_item_t2', type: 'tool', toolCallId: 't2' },
+      { id: 'content_item_c3', type: 'content', contentBlockId: 'c3' },
+    ],
+    toolData: [
+      { toolCall: { id: 't1', name: 'read_chat_file', args: {} }, toolOutput: [] },
+      { toolCall: { id: 't2', name: 'generate_chart', args: {} }, toolOutput: [] },
+    ],
+  }
+
+  assert.deepEqual([...getAnswerContentBlockIds(message)], ['c3'])
+
+  const beforeAnyTool = {
+    ...message,
+    contentBlocks: [{ id: 'c1', content: '先读取文件' }],
+    messageItems: [{ id: 'content_item_c1', type: 'content', contentBlockId: 'c1' }],
+    toolData: [],
+  }
+  assert.deepEqual([...getAnswerContentBlockIds(beforeAnyTool)], ['c1'])
 })
 
 test('已有正文展示项时仍补齐缺失的过程展示项', () => {

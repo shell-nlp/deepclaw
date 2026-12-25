@@ -4,7 +4,7 @@ import file_icon from '../shared/FileFormatIcon.module.css'
 import styles from '../../ChatInterface.module.css'
 import type { Message, ToolData } from '../utils/types'
 import { normalizeChartMarkdown, parseMarkdown } from '../utils'
-import { getAssistantMessageItems } from '../utils/assistantMessage'
+import { getAssistantMessageItems, getAnswerContentBlockIds } from '../utils/assistantMessage'
 import { ErrorCard } from './ErrorCard'
 import { ProcessSummary } from './ProcessSummary'
 import { buildAuthorizationHeaders, getStoredAuthToken } from '../utils/auth'
@@ -122,17 +122,7 @@ export function AssistantMessageBody({
       ? [{ id: `${msg.id}_content_legacy`, content: msg.content }]
       : []
   const assistantItems = getAssistantMessageItems(msg)
-  const firstToolIndex = assistantItems.findIndex(
-    (item) => item.type === 'tool'
-  )
-  const visibleContentIds = new Set(
-    (firstToolIndex >= 0
-      ? assistantItems.slice(firstToolIndex + 1)
-      : assistantItems
-    )
-      .filter((item) => item.type === 'content')
-      .map((item) => item.contentBlockId)
-  )
+  const visibleContentIds = getAnswerContentBlockIds(msg)
   const visibleContentBlocks = contentBlocks.filter((block) =>
     visibleContentIds.has(block.id)
   )
