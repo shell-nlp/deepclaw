@@ -73,6 +73,7 @@ export function ToolCard({ toolData, duration }: ToolCardProps) {
           strokeLinejoin="round"
           style={{
             flexShrink: 0,
+            marginLeft: 'auto',
             color: 'var(--text-muted)',
             transform: expanded ? 'rotate(180deg)' : 'none',
             transition: 'transform 0.15s',

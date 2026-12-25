@@ -1595,13 +1595,12 @@ textarea.interruptInput {
 }
 
 .reasoningHeader {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 10px;
-  width: fit-content;
-  max-width: 100%;
-  padding: 9px 16px;
-  background: #f3f5fd;
+  width: 100%;
+  padding: 0;
+  background: transparent;
   border: 0;
   border-radius: 10px;
   color: #4b5563;
@@ -1611,7 +1610,16 @@ textarea.interruptInput {
   text-align: left;
   cursor: pointer;
   list-style: none;
-  transition: background-color 0.16s ease, color 0.16s ease;
+  transition: background-color 0.16s ease;
+}
+
+.reasoningPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 9px 16px;
 }
 
 .reasoningHeader::-webkit-details-marker {
@@ -1619,8 +1627,7 @@ textarea.interruptInput {
 }
 
 .reasoningHeader:hover {
-  background: #e9edfc;
-  color: #374151;
+  background: rgba(77, 107, 254, 0.04);
 }
 
 .reasoningIcon {
@@ -1634,7 +1641,8 @@ textarea.interruptInput {
 
 .reasoningChevron {
   flex-shrink: 0;
-  margin-left: 2px;
+  margin-left: auto;
+  margin-right: 9px;
   color: #6b7488;
   transition: transform 0.18s ease;
 }
