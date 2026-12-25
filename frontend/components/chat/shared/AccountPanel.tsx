@@ -15,12 +15,12 @@ interface AccountPanelProps {
 }
 
 function getAccountLabel(actor: ActorState): string {
-  if (actor.isGuest) return '游客'
+  if (actor.isGuest) return '未登录'
   return actor.displayName || actor.username || actor.email || actor.userId
 }
 
 function getAccountSubLabel(actor: ActorState): string {
-  if (actor.isGuest) return '游客模式，可直接体验'
+  if (actor.isGuest) return '请先登录'
   return actor.role === 'admin' ? '管理员账号' : '普通用户'
 }
 

@@ -24,7 +24,7 @@ async def list_bindings(
     owner_user_id: str | None = None,
     actor: CurrentActor = Depends(get_current_actor),
     store: ChannelStore = Depends(get_channel_store),
-    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "read", allow_guest=True)),
+    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "read")),
 ):
     """查询当前可见的渠道绑定。"""
     if scope == "all" and not is_admin(actor):

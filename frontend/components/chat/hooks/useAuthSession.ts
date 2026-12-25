@@ -5,7 +5,6 @@ import { useCallback, useRef, useState } from 'react'
 import {
   buildAuthorizationHeaders,
   clearStoredAuthToken,
-  fetchAuthRuntimeConfig,
   getActorCapabilities,
   getStoredAuthToken,
   GUEST_USER_ID,
@@ -65,7 +64,7 @@ export function useAuthSession({
   }, [])
 
   const clearAuthState = useCallback(
-    (notice = '已切换为游客模式。') => {
+    (notice = '已退出登录，请重新登录。') => {
       clearStoredAuthToken()
       setAuthToken('')
       applyActorState(normalizeActorPayload(null))
@@ -99,13 +98,8 @@ export function useAuthSession({
         })
       } catch (error) {
         if (isUnauthorizedError(error)) {
-          const { allowGuest } = await fetchAuthRuntimeConfig()
-          if (allowGuest) {
-            clearAuthState('登录状态已失效，已切换为游客模式。')
-          } else {
-            clearAuthState('登录状态已失效，请重新登录。')
-            redirectToLogin()
-          }
+          clearAuthState('登录状态已失效，请重新登录。')
+          redirectToLogin()
         }
         throw error
       }
@@ -145,8 +139,9 @@ export function useAuthSession({
     } catch {
       // ignore logout failure
     } finally {
-      clearAuthState('已退出登录，当前为游客模式。')
+      clearAuthState()
       setAccountMenuOpen(false)
+      redirectToLogin()
     }
   }
 

@@ -61,7 +61,6 @@ class AuthService:
         admin_username: 首次启动自举管理员用户名。
         admin_password: 首次启动自举管理员密码。
         token_expire_days: 访问令牌有效期天数。
-        admin_email: 自举管理员可选邮箱。
         allow_registration: 是否开放公开注册。
         max_login_attempts: 触发账号锁定的连续失败次数。
         login_lock_minutes: 账号锁定分钟数。
@@ -74,7 +73,6 @@ class AuthService:
         admin_username: str | None,
         admin_password: str | None,
         token_expire_days: int,
-        admin_email: str | None = None,
         allow_registration: bool = True,
         max_login_attempts: int = 5,
         login_lock_minutes: int = 15,
@@ -82,7 +80,6 @@ class AuthService:
         self.store = store
         self.admin_username = admin_username
         self.admin_password = admin_password
-        self.admin_email = admin_email
         self.token_expire_days = token_expire_days
         self.allow_registration = allow_registration
         self.max_login_attempts = max_login_attempts
@@ -389,13 +386,19 @@ class AuthService:
                 raise BusinessRuleError("至少保留一个启用中的管理员账号。")
         return await self.store.update_user_role(user_id=user_id, role=normalized_role)
 
-    async def update_user_status(self, *, user_id: str, is_active: bool):
+    async def update_user_status(self, *, user_id: str, is_active: bool, operator_user_id: str | None = None):
         """启用或禁用用户，禁用时撤销全部令牌。
 
         Args:
             user_id: 目标用户 ID。
             is_active: 是否启用。
+            operator_user_id: 执行操作的管理员 ID。
+
+        Raises:
+            BusinessRuleError: 停用自己、停用最后一个管理员或账号不存在时抛出。
         """
+        if not is_active and operator_user_id and operator_user_id == user_id:
+            raise BusinessRuleError("不能停用当前登录的账号。")
         target = await self.store.get_user_by_user_id(user_id)
         if target is None:
             raise BusinessRuleError("用户不存在。")
@@ -521,7 +524,6 @@ class AuthService:
             username=normalized_username,
             password_hash=hash_password(self.admin_password),
             role="admin",
-            email=normalize_optional_email(self.admin_email),
         )
 
 _auth_service: AuthService | None = None
@@ -545,7 +547,6 @@ def get_auth_service() -> AuthService:
             admin_username=settings.AUTH_ADMIN_USERNAME,
             admin_password=settings.AUTH_ADMIN_PASSWORD,
             token_expire_days=settings.AUTH_TOKEN_EXPIRE_DAYS,
-            admin_email=settings.AUTH_ADMIN_EMAIL,
             allow_registration=settings.AUTH_ALLOW_REGISTRATION,
             max_login_attempts=settings.AUTH_LOGIN_MAX_ATTEMPTS,
             login_lock_minutes=settings.AUTH_LOGIN_LOCK_MINUTES,

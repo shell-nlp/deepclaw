@@ -3042,26 +3042,26 @@ textarea.interruptInput {
 .managementDataList {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  border-top: 1px solid var(--border-subtle);
+  gap: 8px;
+  padding: 12px 16px 16px;
+  overflow: visible;
 }
 
 .managementDataRow {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(220px, 0.9fr) auto;
+  grid-template-columns: minmax(0, 1.6fr) 120px 110px minmax(0, 300px);
   align-items: center;
   gap: 18px;
   padding: 14px 16px;
-  border-bottom: 1px solid var(--border-subtle);
-  transition: background 0.16s ease;
-}
-
-.managementDataRow:last-child {
-  border-bottom: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-card);
+  transition: border-color 0.16s ease, background 0.16s ease;
 }
 
 .managementDataRow:hover {
-  background: rgba(77, 107, 254, 0.035);
+  border-color: var(--border-strong);
+  background: var(--bg-secondary);
 }
 
 .managementDataPrimary {
@@ -3108,6 +3108,7 @@ textarea.interruptInput {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .managementKnowledgeToolbar {
@@ -5420,3 +5421,215 @@ button.extensionListRow { cursor: pointer; }
 
 .mcpEditorModes { padding: 0 24px; }
 .mcpEditorModes button[aria-pressed='true'] { color: var(--extension-ink); font-weight: 700; text-decoration: underline; text-underline-offset: 5px; }
+
+.userManagementWorkspace {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.userManagementToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+}
+
+.userTableHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) 120px 110px minmax(0, 300px);
+  gap: 18px;
+  padding: 0 16px 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.userRoleCell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+/* 默认管理员标识：中性描边胶囊，弱于角色色块，只作身份注记。 */
+.userDefaultBadge {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+/* 角色胶囊按钮：展示与修改合一，下拉浮层自绘，避开原生 option 的方角样式。 */
+.userRoleTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 5px 11px;
+  border: 1px solid rgba(77, 107, 254, 0.22);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.userRoleTrigger > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.userRoleTrigger:hover:not(:disabled) {
+  border-color: rgba(77, 107, 254, 0.42);
+}
+
+.userRoleTrigger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.userRoleTrigger:focus-visible {
+  outline: 2px solid rgba(77, 107, 254, 0.42);
+  outline-offset: 2px;
+}
+
+.userRoleCaret {
+  width: 0;
+  height: 0;
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  border-top: 4px solid currentColor;
+  opacity: 0.7;
+  transition: transform 0.16s ease;
+}
+
+.userRoleTrigger[aria-expanded='true'] .userRoleCaret {
+  transform: rotate(180deg);
+}
+
+.userRoleMenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 132px;
+  padding: 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-card);
+  box-shadow: 0 12px 28px rgba(32, 33, 36, 0.12);
+}
+
+.userRoleOption {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.userRoleOption:hover {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.userRoleOptionActive {
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+.userStatusActive,
+.userStatusInactive {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.userStatusActive {
+  color: var(--success);
+}
+
+.userStatusInactive {
+  color: var(--text-muted);
+}
+
+.userStatusDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.managementDataActions .managementMinorButton,
+.managementDataActions .managementDangerMinorButton {
+  min-height: 32px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+
+.managementFormSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.managementFormSectionTitle {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.managementInlineActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 1100px) {
+  .managementDataRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 10px;
+  }
+
+  .userTableHead {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .userManagementToolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

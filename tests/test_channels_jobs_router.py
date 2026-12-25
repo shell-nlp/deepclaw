@@ -84,7 +84,7 @@ def test_manual_resolution_does_not_create_run_or_replay_tools(tmp_path):
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[get_channel_store] = lambda: store
-    app.dependency_overrides[get_current_actor] = lambda: CurrentActor(is_guest=True, user_id=None, email=None, role="guest")
+    app.dependency_overrides[get_current_actor] = lambda: CurrentActor(is_guest=False, user_id="guest", email="test@example.com", role="user")
     try:
         with TestClient(app) as client:
             path = f"/api/channels/jobs/{job.id}/actions"

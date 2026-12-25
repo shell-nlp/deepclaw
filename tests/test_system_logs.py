@@ -56,7 +56,7 @@ def test_logs_persist_safe_json_and_only_stream_metadata(tmp_path):
         )
         stream = client.get("/api/events")
         assert stream.text == "data: part-1\n\ndata: part-2\n\n"
-        assert client.get("/api/system/logs").status_code == 403
+        assert client.get("/api/system/logs").status_code == 401
         await store.write_batch()
 
         reopened = FileSystemLogStore(tmp_path)

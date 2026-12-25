@@ -176,7 +176,6 @@ export interface SsoProviderOption {
 }
 
 export interface AuthRuntimeConfig {
-  allowGuest: boolean
   allowRegistration: boolean
   ssoEnabled: boolean
   ssoProviders: SsoProviderOption[]
@@ -185,24 +184,22 @@ export interface AuthRuntimeConfig {
 let authRuntimeConfigPromise: Promise<AuthRuntimeConfig> | null = null
 
 /**
- * 获取后端公开的认证策略开关与 SSO 登录方式，拉取失败时按允许游客处理，避免锁死页面。
+ * 获取后端公开的认证策略开关与 SSO 登录方式。
  *
  * Args:
  *   无。
  *
  * Returns:
- *   Promise<AuthRuntimeConfig>: 游客、注册开关与 SSO 提供方。
+ *   Promise<AuthRuntimeConfig>: 注册开关与 SSO 提供方。
  */
 export function fetchAuthRuntimeConfig(): Promise<AuthRuntimeConfig> {
   if (!authRuntimeConfigPromise) {
     authRuntimeConfigPromise = fetchJson<{
-      allow_guest?: boolean
       allow_registration?: boolean
       sso_enabled?: boolean
       sso_providers?: Array<{ code?: string; display_name?: string }>
     }>(getApiUrl(AUTH_CONFIG_API_PATH))
       .then((payload) => ({
-        allowGuest: payload.allow_guest !== false,
         allowRegistration: payload.allow_registration !== false,
         ssoEnabled: payload.sso_enabled === true,
         ssoProviders: (payload.sso_providers || [])
@@ -213,7 +210,6 @@ export function fetchAuthRuntimeConfig(): Promise<AuthRuntimeConfig> {
           })),
       }))
       .catch(() => ({
-        allowGuest: true,
         allowRegistration: true,
         ssoEnabled: false,
         ssoProviders: [],

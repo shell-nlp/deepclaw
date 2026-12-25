@@ -22,8 +22,6 @@ p, admin, /api/auth/users/*, read
 p, admin, /api/auth/users/*, write
 p, admin, /api/models, read
 p, admin, /api/models, write
-p, admin, /api/models/*, read
-p, admin, /api/models/*, write
 p, admin, /agent/tools/mcp, manage
 p, admin, /api/system/usage/overview, read
 p, admin, /api/system/usage/accounts, read

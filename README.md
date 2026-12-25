@@ -60,7 +60,7 @@ checkpoint 统一持久化，前后端分离部署（前端通过 pnpm 独立启
 | 渠道接入 | 内置飞书、钉钉、微信 ClawBot 接入，统一以「绑定（binding）」为多用户边界 |
 | 图表工具 | 内置 9 种 matplotlib 图表渲染，可配置公网前缀，生成结果由服务直接对外提供 |
 | 定时任务（可选） | `CronMiddleware` 提供 Agent 可调用的定时任务增删查能力，默认 Agent 未启用，需要时显式接入 |
-| 认证与游客模式 | 不透明访问令牌（`sha256` 入库、可即时撤销）与管理员/普通用户角色；支持本地账号与 OIDC 单点登录；未登录自动降级为游客身份 |
+| 认证与账号 | 不透明访问令牌（`sha256` 入库、可即时撤销）与管理员/普通用户角色；支持本地账号与 OIDC 单点登录；所有接口都要求账号密码登录 |
 | 使用概览与日志管理 | 管理员可查看在线人数、今日/本月/累计问答量与账号使用明细，并检索结构化日志或原始进程日志 |
 | 单点登录（SSO） | OIDC 授权码 + PKCE，Issuer 自动发现端点；提供方在管理界面维护，支持 claim 映射与角色映射，保存即生效 |
 | 多执行后端 | 支持 `local_shell`、`store`、`opensandbox`、`cube_sandbox` 四种执行模式 |
@@ -89,7 +89,7 @@ checkpoint 统一持久化，前后端分离部署（前端通过 pnpm 独立启
 
 ![登录页](assets/img/login.png)
 
-用户名唯一登录；显示名可选，未配置时界面回退显示用户名。邮箱仅作资料展示、不参与登录。公开注册默认关闭，账号由管理员创建；配置 `ALLOW_GUEST_ACCESS=false` 后未登录访问会跳转到该页面。
+用户名唯一登录；显示名可选，未配置时界面回退显示用户名。邮箱仅作资料展示、不参与登录。公开注册默认关闭，账号由管理员创建；未登录访问会跳转到该页面。
 
 ### 聊天主界面
 
@@ -142,7 +142,7 @@ checkpoint 统一持久化，前后端分离部署（前端通过 pnpm 独立启
 
 - 内置角色 `admin` / `user` 只读，自定义角色可新建、改名、删除
 - 权限项由后端目录统一定义，界面勾选的每一项都对应真实的服务端鉴权规则
-- 知识库、技能、渠道、设备接口都按角色校验；游客仍按原行为直接可用
+- 知识库、技能、渠道、设备接口都按登录账号的角色校验，未登录请求统一返回 `401`
 - 还有账号在用的角色不能删除
 - 多实例部署时策略变更通过版本号在数秒内同步到所有进程
 
@@ -245,7 +245,7 @@ deepclaw/
 │ FastAPI 应用层（deepclaw/web_backend）                             │
 │                                                                   │
 │   /api/auth/*       认证：登录、退出、用户与角色管理（注册默认关闭）    │
-│   /api/auth/config  游客与注册开关（公开）                          │
+│   /api/auth/config  注册与 SSO 开关（公开）                        │
 │   /health           容器内部存活探针；网关公开 /healthz               │
 │   /api/agui/*       AG-UI：Run、Thread、SSE 事件流与重放            │
 │   /api/agent/*      技能管理                                       │
@@ -339,7 +339,7 @@ flowchart TB
 1. **配对与凭据**：网页生成 5 分钟有效的一次性配对码（服务端只存哈希），桌面端调用 `POST /api/devices/pairings/claim` 换取 `dd_` 设备令牌；Windows 使用 DPAPI 加密保存，Linux 使用系统 Secret Service 保存。
 2. **连接与在线**：桌面端主动建立 `WSS /api/devices/connect`，数据库原子租约保证同一设备只有一个活动连接；每 10 秒心跳，30 秒无续租视为离线；连接断开后本机自动关闭访问。登录后网页每 10 秒刷新设备状态。
 3. **本机授权**：总开关默认关闭、重启后仍关闭；授权目录、能力（`files.read` / `files.write` / `command.run`）和审批模式只由本机设置，并以单调递增的 `revision` 上报。目录、能力或开关变化会取消旧版本未完成任务。
-4. **工具注入**：`DeviceToolsMiddleware` 在每次模型调用前按可信用户、在线开启状态和本轮 `device_id` 动态注入工具；游客、设备关闭或本轮显式传空 `device_id` 时不注入，模型不能回退到服务端执行同名路径。
+4. **工具注入**：`DeviceToolsMiddleware` 在每次模型调用前按可信用户、在线开启状态和本轮 `device_id` 动态注入工具；未登录、设备关闭或本轮显式传空 `device_id` 时不注入，模型不能回退到服务端执行同名路径。
 5. **任务与事件**：工具调用按「用户 + 设备 + 会话 + 工具调用 ID」生成稳定任务 ID；桌面端先写本机 SQLite 再审批或执行，输出和终态带单调序号确认重传；服务端拒绝状态回退，断线重连不重放已执行命令。取消先持久化意图，运行中的进程等实际退出后才报告取消；客户端重启时把未结束任务标为 `cancelled` 或 `uncertain`，禁止自动重跑。
 6. **存储与分发**：`devices`、`device_pairings`、`device_tasks` 三张独立表随元数据库走 PostgreSQL 或 `.deepclaw/devices.db`；Windows 安装包、Linux AppImage 与 `latest.yml` 由只读路由分发；Windows 桌面端每小时检查、用户点击后才下载安装，Linux 版本通过重新下载安装包或包管理器更新。
 
@@ -471,8 +471,8 @@ uv run python -m deepclaw.main
 前端页面需要另行启动，见下方「启动前端」。
 
 首次启动时，如果配置了 `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` 且系统中还没有管理员，
-会自动创建这个管理员账号。未登录访问默认降级为游客身份，技能管理与知识库管理对游客开放；
-把 `ALLOW_GUEST_ACCESS` 设为 `false` 后（公网部署建议），匿名请求一律返回 `401`，前端跳转 `/login`。
+会自动创建这个管理员账号。系统不提供游客访问，所有业务接口都要求携带有效登录令牌，
+匿名请求一律返回 `401`，前端跳转 `/login` 使用账号密码登录。
 公开注册默认关闭（`AUTH_ALLOW_REGISTRATION=false`），账号由管理员在「用户管理」中创建。代码中的 `AUTH_ADMIN_PASSWORD` 默认为空；部署配置必须设置强口令。创建账号、注册和重置密码统一要求至少 12 位、至少三类字符，并拒绝常见弱口令、连续字符、字符重复度过高和包含账号名的口令。
 
 网关默认带 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy` 和 `Content-Security-Policy-Report-Only`，隐藏 OpenResty/Next.js 具体版本。CSP 先观察报告，确认聊天 SSE、文件预览、WebSocket 和 RustFS 无违规后再改为强制策略。录音功能使用 `microphone=(self)`。
@@ -545,15 +545,15 @@ pnpm dev
 
 ## API 接口
 
-业务接口支持游客访问；未携带 `Authorization: Bearer <token>` 时按游客身份处理。配置
-`ALLOW_GUEST_ACCESS=false` 后匿名请求统一返回 `401`，前端会跳转到登录页。
-用户管理接口以及渠道全量范围等管理能力需要管理员角色，不能以游客身份调用。
+所有业务接口都要求登录；未携带 `Authorization: Bearer <token>` 或令牌失效时统一返回 `401`，
+前端会跳转到登录页。
+用户管理接口以及渠道全量范围等管理能力需要管理员角色。
 
 ### 认证
 
 | 方法 | 路径 | 用途 |
 |------|------|------|
-| `GET` | `/api/auth/config` | 返回游客与注册开关（公开） |
+| `GET` | `/api/auth/config` | 返回注册与 SSO 开关（公开） |
 | `POST` | `/api/auth/register` | 注册普通用户并返回访问令牌（`AUTH_ALLOW_REGISTRATION=false` 时关闭，默认关闭） |
 | `POST` | `/api/auth/login` | 用户名密码登录，连续失败会临时锁定 |
 | `POST` | `/api/auth/logout` | 撤销当前访问令牌 |
@@ -591,13 +591,13 @@ SSO 使用 OIDC 授权码 + PKCE，state、nonce 与 id_token 验签由 authlib 
 
 | 方法 | 路径 | 用途 |
 |------|------|------|
-| `GET` | `/api/runtime-config` | 返回前端使用的 AG-UI Runs 与 Agents 路径；遵循游客访问开关 |
+| `GET` | `/api/runtime-config` | 返回前端使用的 AG-UI Runs 与 Agents 路径；需要登录 |
 
 ### AG-UI（统一 Agent/RAG）
 
 | 方法 | 路径 | 协议 | 用途 |
 |------|------|------|------|
-| `GET` | `/api/agui/agents` | REST | 查询可用智能体；遵循游客访问开关 |
+| `GET` | `/api/agui/agents` | REST | 查询可用智能体；需要登录 |
 | `POST` | `/api/agui/runs` | AG-UI | 创建 Run，顶层 `agentId` 选择智能体 |
 | `GET` | `/api/agui/runs/{run_id}/events` | AG-UI SSE | 续流或重放 Run 事件 |
 | `GET` | `/api/agui/runs/{run_id}` | REST | Run Snapshot |
@@ -658,8 +658,8 @@ SSO 使用 OIDC 授权码 + PKCE，state、nonce 与 id_token 验签由 authlib 
 
 ## 使用示例
 
-以下示例假设服务运行在 `http://localhost:7869`。除需要管理员权限的接口外，业务请求都可以省略
-`Authorization` 头（此时按游客身份处理）。
+以下示例假设服务运行在 `http://localhost:7869`。所有业务请求都必须携带
+`Authorization: Bearer <token>` 头，未登录会返回 `401`。
 
 ### 获取访问令牌
 
@@ -762,7 +762,7 @@ curl -X POST http://localhost:7869/api/agui/runs \
 ### 创建知识库并上传文档
 
 ```bash
-# 创建知识库（归属用户由服务端从令牌推导，游客固定为 guest）
+# 创建知识库（归属用户由服务端从令牌推导）
 curl -X POST http://localhost:7869/api/rag/knowledge-bases/create \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
@@ -866,7 +866,6 @@ BACKEND_TYPE=local_shell
 | `CORS_ALLOW_ORIGINS` | 跨域允许来源，逗号分隔；默认 `*`，通配模式关闭浏览器凭据 |
 | `AUTH_TOKEN_EXPIRE_DAYS` | 访问令牌有效期天数，默认 `1` |
 | `AUTH_ALLOW_REGISTRATION` | 是否开放公开注册，默认 `false`，账号由管理员创建 |
-| `ALLOW_GUEST_ACCESS` | 是否允许未登录游客访问，默认 `true`；公网部署建议 `false`，此时匿名请求返回 `401` 并跳转登录页 |
 | `AUTH_LOGIN_MAX_ATTEMPTS` | 连续登录失败触发账号锁定的次数，默认 `5` |
 | `AUTH_LOGIN_LOCK_MINUTES` | 登录失败后的锁定时长（分钟），默认 `15` |
 | `SSO_ENABLED` | 是否启用 OIDC 单点登录，默认 `false` |
@@ -977,7 +976,7 @@ CUBE_SANDBOX_USE_VOLUMES=true
 - 默认工作区位于 `.deepclaw/workspace`，技能包、图表与上传的原始文件都在这里。
 - 未配置 `PG_DATABASE_URL` 时，认证、渠道、知识库元数据各自回退到 `.deepclaw/` 下的 SQLite，
   检查点使用内存实现，**重启后会话丢失，也无法多实例共享**。
-- 未携带令牌访问会按游客身份处理，游客同样可以管理技能与知识库；只有用户管理需要管理员角色。
+- 未携带令牌访问统一返回 `401`，所有业务接口都要求登录；只有用户管理等管理能力进一步要求管理员角色。
 - 所有数据库操作都基于 SQLModel 异步会话，不要在 Web 层引入同步数据库调用。
 - 沙箱模式（`BACKEND_TYPE=opensandbox`）需要先启动 OpenSandbox Server 并正确配置 `.sandbox.toml`，详见上方的「沙箱模式」章节。
 - 新增智能体不需要改动 Web 路由：在 `deepclaw/agents/<name>/agent.py` 定义 `Agent` 子类即可被自动发现，

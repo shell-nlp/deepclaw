@@ -54,7 +54,7 @@ export function DeviceManagementView({ actor, state, requestJson, onLogin }: { a
     finally { setBusy('') }
   }
   const remaining = pairing ? Math.max(0, Math.ceil((pairing.expires_at * 1000 - now) / 1000)) : 0
-  return <div className={styles.page}><header className={styles.header}><div><h1>我的设备</h1><p>把工作交给智能体，把本机控制权留在自己手里。</p></div><div className={styles.headerActions}>{(actor.isGuest || state.devices.length > 0) && <DeviceDownload installer={installer} onRetry={retry}/>}<div>{!actor.isGuest && <button className={styles.primary} disabled={!!busy} onClick={() => void act('pair', async () => { setPairing(await requestJson('/api/devices/pairings', { method: 'POST' })); setNow(Date.now()) })}>连接新设备</button>}</div></div></header>
+  return <div className={styles.page}><header className={styles.header}><div><h1>我的设备</h1><p>把工作交给智能体，把本机控制权留在自己手里。</p></div><div className={styles.headerActions}>{state.devices.length > 0 && <DeviceDownload compact installer={installer} onRetry={retry}/>}<div>{!actor.isGuest && <button className={styles.primary} disabled={!!busy} onClick={() => void act('pair', async () => { setPairing(await requestJson('/api/devices/pairings', { method: 'POST' })); setNow(Date.now()) })}>连接新设备</button>}</div></div></header>
     {(error || state.error) && <div className={styles.error} role="alert">{error || state.error}<button onClick={state.refresh}>刷新</button></div>}
     {actor.isGuest ? <div className={styles.empty}><DeviceOutline/><h2>登录后，连接你的电脑</h2><p>设备只归属于你的账户。每台电脑独立授权，随时关闭。</p><button className={styles.primary} onClick={onLogin}>前往登录</button></div> : <>
       <DeviceConnectionPanel code={pairing?.code} remaining={remaining} onCollapse={() => setPairing(null)}/>

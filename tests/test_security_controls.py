@@ -69,13 +69,11 @@ def test_remembered_login_does_not_store_plaintext_password():
     assert "记住账号（密码由浏览器安全保存）" in login_source
 
 
-def test_agent_metadata_endpoints_follow_guest_policy(monkeypatch):
-    """验证智能体元数据接口遵守游客访问开关。"""
-    from deepclaw.settings import settings
+def test_agent_metadata_endpoints_require_login():
+    """验证智能体元数据接口在未登录时统一返回 401。"""
     from deepclaw.web_backend.agui.router import router as agui_router
     from deepclaw.web_backend.common.agui_runs import runtime_router
 
-    monkeypatch.setattr(settings, "ALLOW_GUEST_ACCESS", False)
     app = FastAPI()
     app.include_router(agui_router)
     app.include_router(runtime_router)

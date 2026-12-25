@@ -22,7 +22,7 @@ import {
   KNOWLEDGE_AGENT_ID,
 } from '../utils/constants'
 import { generateMessageId, getApiUrl, stringifyToolContent } from '../utils'
-import { fetchAuthRuntimeConfig, redirectToLogin } from '../utils/auth'
+import { redirectToLogin } from '../utils/auth'
 import { CHAT_ATTACHMENTS_HEADING } from '../utils/chatFiles'
 import {
   ChatRequestError,
@@ -825,9 +825,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
 
   const handleUnauthorizedResponse = useCallback((response: Response) => {
     if (response.status !== 401) return
-    void fetchAuthRuntimeConfig().then((config) => {
-      if (!config.allowGuest) redirectToLogin()
-    })
+    redirectToLogin()
   }, [])
 
   const subscribeAgUiEvents = useCallback(

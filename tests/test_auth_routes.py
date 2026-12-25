@@ -24,10 +24,10 @@ def build_client() -> TestClient:
     return TestClient(app)
 
 
-def test_guest_me_and_register_login_flow():
+def test_anonymous_me_denied_and_register_login_flow():
     client = build_client()
 
-    guest = client.get("/api/auth/me")
+    anonymous = client.get("/api/auth/me")
     register = client.post(
         "/api/auth/register",
         json={"username": "user", "password": "secret-pass-123"},
@@ -37,8 +37,7 @@ def test_guest_me_and_register_login_flow():
         json={"username": "user", "password": "secret-pass-123"},
     )
 
-    assert guest.status_code == 200
-    assert guest.json()["is_guest"] is True
+    assert anonymous.status_code == 401
     assert register.status_code == 200
     assert login.status_code == 200
     assert login.json()["user"]["role"] == "user"

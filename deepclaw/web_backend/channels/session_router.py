@@ -23,7 +23,7 @@ router = APIRouter(tags=["channels"])
 async def list_sessions(
     actor: CurrentActor = Depends(get_current_actor),
     store: ChannelStore = Depends(get_channel_store),
-    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "read", allow_guest=True)),
+    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "read")),
 ):
     """查询当前可见的渠道会话。"""
     sessions = [
@@ -42,7 +42,7 @@ async def update_session(
     update: ChannelSessionUpdate,
     actor: CurrentActor = Depends(get_current_actor),
     store: ChannelStore = Depends(get_channel_store),
-    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write", allow_guest=True)),
+    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write")),
 ):
     """更新渠道会话回复模式。"""
     channel_session = await store.get_session_by_session_id(session_id)

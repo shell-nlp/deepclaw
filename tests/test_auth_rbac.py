@@ -266,3 +266,47 @@ def test_database_policy_change_takes_effect_on_reload(tmp_path):
         enforcer_module.settings.RBAC_STORE_ENABLED = monkeypatch_enabled
         store_module._store = None
         enforcer_module.reload_enforcer()
+
+
+def test_bootstrap_prunes_legacy_builtin_policies(tmp_path):
+    """验证启动同步会清理内置角色中不在策略文件里的历史规则。
+
+    内置角色的权限以 rbac_policy.csv 为唯一来源；升级后遗留的旧规则如果不清掉，
+    会以「未归类规则」的形式出现在角色权限矩阵之外，误导管理员。
+
+    Args:
+        tmp_path: Pytest 提供的临时目录。
+    """
+    import asyncio
+
+    from deepclaw.web_backend.auth.rbac import enforcer as enforcer_module
+    from deepclaw.web_backend.auth.rbac import store as store_module
+    from deepclaw.web_backend.auth.rbac.adapter import (
+        bootstrap_policy_store,
+        read_default_policy_file,
+    )
+
+    db_url = f"sqlite:///{(tmp_path / 'rbac.db').as_posix()}"
+    store = store_module.RbacPolicyStore(db_url)
+    store_module._store = store
+    policies, roles = read_default_policy_file(enforcer_module.resolve_rbac_paths()[1])
+
+    async def run() -> None:
+        """写入历史规则后再执行一次启动同步。
+
+        Args:
+            无。
+        """
+        await bootstrap_policy_store(store, policies, roles)
+        await store.add_policy("admin", "/api/models/*", "read")
+        await store.add_policy("reviewer", "/api/custom/*", "read")
+        await bootstrap_policy_store(store, policies, roles)
+        stored = {(rule.subject, rule.path, rule.action) for rule in await store.list_policies()}
+        assert ("admin", "/api/models/*", "read") not in stored
+        assert ("reviewer", "/api/custom/*", "read") in stored
+
+    try:
+        asyncio.run(run())
+    finally:
+        store_module._store = None
+        enforcer_module.reload_enforcer()

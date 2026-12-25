@@ -263,7 +263,7 @@ async def list_agents(
 async def create_run(
     payload: AgUiRunRequest,
     request: Request,
-    actor: CurrentActor = Depends(require_permission("/api/agui/runs", "write", allow_guest=True)),
+    actor: CurrentActor = Depends(require_permission("/api/agui/runs", "write")),
     runtime_registry: AgentRuntimeCache = Depends(get_agent_runtime_cache),
     checkpointer: Any | None = Depends(get_checkpointer),
     store: Any | None = Depends(get_langgraph_store),
@@ -309,7 +309,7 @@ async def create_run(
 )
 async def get_run(
     run_id: str,
-    actor: CurrentActor = Depends(require_permission("/api/agui/runs/{run_id}", "read", allow_guest=True)),
+    actor: CurrentActor = Depends(require_permission("/api/agui/runs/{run_id}", "read")),
     run_store: RunStore = Depends(get_agui_run_store),
 ):
     """读取统一 AG-UI Run Snapshot。"""
@@ -326,7 +326,7 @@ async def run_events(
     run_id: str,
     request: Request,
     after: str | None = None,
-    actor: CurrentActor = Depends(require_permission("/api/agui/runs/{run_id}/events", "read", allow_guest=True)),
+    actor: CurrentActor = Depends(require_permission("/api/agui/runs/{run_id}/events", "read")),
     run_store: RunStore = Depends(get_agui_run_store),
 ):
     """订阅统一 AG-UI Run 事件。"""
@@ -351,7 +351,7 @@ async def resume_run(
     run_id: str,
     payload: AgUiRunRequest,
     request: Request,
-    actor: CurrentActor = Depends(require_permission("/api/agui/runs/{run_id}/resume", "write", allow_guest=True)),
+    actor: CurrentActor = Depends(require_permission("/api/agui/runs/{run_id}/resume", "write")),
     runtime_registry: AgentRuntimeCache = Depends(get_agent_runtime_cache),
     checkpointer: Any | None = Depends(get_checkpointer),
     store: Any | None = Depends(get_langgraph_store),
@@ -394,7 +394,7 @@ async def resume_run(
 )
 async def cancel_run(
     run_id: str,
-    actor: CurrentActor = Depends(require_permission("/api/agui/runs/{run_id}/cancel", "write", allow_guest=True)),
+    actor: CurrentActor = Depends(require_permission("/api/agui/runs/{run_id}/cancel", "write")),
     run_store: RunStore = Depends(get_agui_run_store),
 ):
     """取消统一 AG-UI Run。"""
@@ -411,7 +411,7 @@ async def cancel_run(
 async def list_threads(
     agent_id: str | None = Query(default=None, alias="agentId"),
     limit: int = Query(default=100, ge=1, le=200),
-    actor: CurrentActor = Depends(require_permission("/api/agui/threads", "read", allow_guest=True)),
+    actor: CurrentActor = Depends(require_permission("/api/agui/threads", "read")),
     run_store: RunStore = Depends(get_agui_run_store),
 ):
     """查询当前用户的 Thread 列表。"""
@@ -433,7 +433,7 @@ async def list_threads(
 async def list_thread_runs(
     thread_id: str,
     limit: int = Query(default=100, ge=1, le=200),
-    actor: CurrentActor = Depends(require_permission("/api/agui/threads/{thread_id}/runs", "read", allow_guest=True)),
+    actor: CurrentActor = Depends(require_permission("/api/agui/threads/{thread_id}/runs", "read")),
     run_store: RunStore = Depends(get_agui_run_store),
 ):
     """查询指定 Thread 下的 Run。"""
@@ -454,7 +454,7 @@ async def list_thread_runs(
 async def get_thread_state(
     thread_id: str,
     request: Request,
-    actor: CurrentActor = Depends(require_permission("/api/agui/threads/{thread_id}/state", "read", allow_guest=True)),
+    actor: CurrentActor = Depends(require_permission("/api/agui/threads/{thread_id}/state", "read")),
     runtime_registry: AgentRuntimeCache = Depends(get_agent_runtime_cache),
     checkpointer: Any | None = Depends(get_checkpointer),
     store: Any | None = Depends(get_langgraph_store),
@@ -496,7 +496,7 @@ async def get_thread_state(
 )
 async def delete_thread(
     thread_id: str,
-    actor: CurrentActor = Depends(require_permission("/api/agui/threads/{thread_id}", "write", allow_guest=True)),
+    actor: CurrentActor = Depends(require_permission("/api/agui/threads/{thread_id}", "write")),
     run_store: RunStore = Depends(get_agui_run_store),
     checkpointer: Any | None = Depends(get_checkpointer),
 ):

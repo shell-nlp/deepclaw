@@ -1,59 +1,51 @@
-/* 登录页沿用主应用的设计令牌，视觉语言与侧栏 + 内容区保持一致。 */
+/* 登录页沿用主应用的设计令牌：浅灰底、蓝色主色、细边框卡片。 */
 
 .page {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(240px, 280px) minmax(0, 1fr);
-  height: 100vh;
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 40px 20px;
   background: var(--bg-primary);
   font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-/* 左侧品牌栏：与主应用侧栏同底色、同分隔线，不做渐变装饰。 */
-.brandPanel {
+.shell {
   display: flex;
   flex-direction: column;
-  gap: 28px;
-  padding: 32px 28px;
-  overflow-y: auto;
-  border-right: 1px solid var(--sidebar-line);
-  background: var(--sidebar-bg);
+  gap: 30px;
+  width: min(100%, 400px);
+}
+
+/* 品牌区只保留标识、名称与一句定位，居中收拢在卡片上方。 */
+.brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  text-align: center;
 }
 
 .brandBadge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: var(--radius-md);
+  width: 42px;
+  height: 42px;
+  margin-bottom: 3px;
+  border-radius: 12px;
   background: var(--accent-primary);
   color: #ffffff;
   font-family: 'Bricolage Grotesque', 'Manrope', sans-serif;
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 700;
   letter-spacing: -0.03em;
 }
 
-.brandCopy {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.kicker {
-  margin: 0;
-  color: var(--sidebar-muted);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.brandCopy h1 {
+.brand h1 {
   margin: 0;
   font-family: 'Bricolage Grotesque', 'Manrope', sans-serif;
-  font-size: 30px;
+  font-size: 24px;
   font-weight: 600;
   letter-spacing: -0.03em;
   line-height: 1.1;
@@ -62,63 +54,21 @@
 
 .description {
   margin: 0;
-  max-width: 34ch;
-  color: var(--text-secondary);
+  max-width: 100%;
+  color: var(--text-muted);
   font-size: 13px;
   line-height: 1.7;
-}
-
-/* 能力清单用列表分隔线表达层级，而不是卡片堆叠。 */
-.featureList {
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--sidebar-line);
-}
-
-.featureCard {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--sidebar-line);
-}
-
-.featureCard strong {
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.featureCard span {
-  color: var(--sidebar-muted);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.brandFooter {
-  margin-top: auto;
-  padding-top: 18px;
-}
-
-/* 右侧内容区：表单居中但不做营销页排版。 */
-.content {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 40px 32px;
-  overflow-y: auto;
+  text-wrap: pretty;
 }
 
 .card {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  width: min(100%, 420px);
+  gap: 24px;
   padding: 32px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--bg-card);
-  box-shadow: var(--shadow-md);
 }
 
 .cardHeader {
@@ -127,20 +77,13 @@
   gap: 6px;
 }
 
-.cardEyebrow {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-
 .cardHeader h2 {
   margin: 0;
   font-family: 'Bricolage Grotesque', 'Manrope', sans-serif;
   font-size: 24px;
   font-weight: 600;
   letter-spacing: -0.035em;
-  line-height: 1.2;
+  line-height: 1.15;
   color: var(--text-primary);
 }
 
@@ -179,13 +122,13 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .field span {
@@ -196,7 +139,7 @@
 
 .field input {
   width: 100%;
-  padding: 10px 12px;
+  padding: 11px 13px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--bg-card);
@@ -204,6 +147,10 @@
   font-family: inherit;
   font-size: 14px;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.field input:hover {
+  border-color: var(--border-strong);
 }
 
 .field input::placeholder {
@@ -234,7 +181,7 @@
 
 .primaryButton {
   width: 100%;
-  padding: 11px 16px;
+  padding: 12px 16px;
   border: 0;
   border-radius: var(--radius-md);
   background: var(--accent-primary);
@@ -256,7 +203,6 @@
 }
 
 .secondaryButton,
-.ghostButton,
 .dangerButton {
   padding: 9px 14px;
   border-radius: var(--radius-md);
@@ -276,17 +222,6 @@
 .secondaryButton:hover {
   border-color: var(--border-strong);
   background: var(--bg-secondary);
-}
-
-.ghostButton {
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  padding: 6px 0;
-}
-
-.ghostButton:hover {
-  color: var(--accent-primary);
 }
 
 .ssoSection {
@@ -435,35 +370,18 @@
   flex: 1;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 520px) {
   .page {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .brandPanel {
-    flex-direction: row;
-    align-items: center;
-    gap: 16px;
-    padding: 16px 20px;
-    border-right: 0;
-    border-bottom: 1px solid var(--sidebar-line);
-    overflow: visible;
-  }
-
-  .brandCopy h1 {
-    font-size: 20px;
-  }
-
-  .description,
-  .featureList,
-  .brandFooter {
-    display: none;
-  }
-
-  .content {
-    padding: 24px 20px;
+    padding: 28px 16px;
     align-items: flex-start;
+  }
+
+  .shell {
+    gap: 20px;
+  }
+
+  .card {
+    padding: 24px 20px;
   }
 }
 
@@ -472,7 +390,6 @@
   .field input,
   .primaryButton,
   .secondaryButton,
-  .ghostButton,
   .dangerButton {
     transition: none;
   }

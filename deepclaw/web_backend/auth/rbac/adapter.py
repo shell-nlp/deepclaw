@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from deepclaw.web_backend.auth.rbac.store import RbacPolicyStore
+from deepclaw.web_backend.auth.rbac.store import BUILTIN_ROLES, RbacPolicyStore
 
 
 async def bootstrap_policy_store(
@@ -24,6 +24,12 @@ async def bootstrap_policy_store(
         await store.add_policy(subject, path, action)
     for child, parent in roles:
         await store.add_role(child, parent)
+    # 内置角色的权限以策略文件为唯一来源：清掉升级后遗留的旧规则，
+    # 否则它们会以「未归类规则」的形式出现在角色权限矩阵之外。
+    allowed = set(policies)
+    for rule in await store.list_policies():
+        if rule.subject in BUILTIN_ROLES and (rule.subject, rule.path, rule.action) not in allowed:
+            await store.delete_policy(rule.subject, rule.path, rule.action)
 
 
 def read_default_policy_file(policy_path: Path) -> tuple[list[tuple[str, str, str]], list[tuple[str, str]]]:

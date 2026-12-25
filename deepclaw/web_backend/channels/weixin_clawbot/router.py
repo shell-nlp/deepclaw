@@ -52,7 +52,7 @@ async def create_weixin_binding(
     request: WeixinClawBotBindingCreateRequest,
     actor: CurrentActor = Depends(get_current_actor),
     weixin_service: WeixinClawBotService = Depends(get_weixin_clawbot_service),
-    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write", allow_guest=True)),
+    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write")),
 ):
     """创建微信 ClawBot 绑定。"""
     payload = await weixin_service.create_binding(
@@ -73,7 +73,7 @@ async def refresh_weixin_binding_qrcode(
     binding_id: int,
     actor: CurrentActor = Depends(get_current_actor),
     weixin_service: WeixinClawBotService = Depends(get_weixin_clawbot_service),
-    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write", allow_guest=True)),
+    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write")),
 ):
     """刷新指定微信 ClawBot 绑定的二维码。"""
     payload = await weixin_service.refresh_binding_qrcode(
@@ -94,7 +94,7 @@ async def get_weixin_binding_qrcode_status(
     verify_code: str | None = None,
     actor: CurrentActor = Depends(get_current_actor),
     weixin_service: WeixinClawBotService = Depends(get_weixin_clawbot_service),
-    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "read", allow_guest=True)),
+    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "read")),
 ):
     """查询指定微信 ClawBot 绑定的二维码状态。"""
     return WeixinClawBotQRCodeStatus.model_validate(
@@ -116,7 +116,7 @@ async def delete_weixin_binding(
     binding_id: int,
     actor: CurrentActor = Depends(get_current_actor),
     weixin_service: WeixinClawBotService = Depends(get_weixin_clawbot_service),
-    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write", allow_guest=True)),
+    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write")),
 ):
     """删除指定微信 ClawBot 绑定。"""
     deleted = await weixin_service.delete_binding(actor=actor, binding_id=binding_id)
@@ -133,9 +133,12 @@ async def weixin_clawbot_poll(
     request: WeixinClawBotPollRequest,
     background_tasks: BackgroundTasks,
     weixin_service: WeixinClawBotService = Depends(get_weixin_clawbot_service),
-    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write", allow_guest=True)),
 ):
-    """轮询并处理微信 ClawBot 消息。"""
+    """轮询并处理微信 ClawBot 消息。
+
+    该端点是 ClawBot 客户端的凭据式轮询入口（请求自带 bot_token），
+    不携带用户登录令牌，因此不参与用户身份与 RBAC 校验。
+    """
     adapter, messages, next_buf = await weixin_service.fetch_pending_messages(
         bot_token=request.bot_token,
         get_updates_buf=request.get_updates_buf,

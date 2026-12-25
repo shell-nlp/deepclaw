@@ -143,15 +143,15 @@ def guarded_client(tmp_path, monkeypatch):
     enforcer._enforcer = None
 
 
-def test_guest_and_read_only_role_knowledge_base_routes(guarded_client):
-    """验证只读角色可读不可写、游客读写放行。
+def test_read_only_role_knowledge_base_routes(guarded_client):
+    """验证只读角色可读不可写、匿名请求被拒绝。
 
     Args:
         guarded_client: 隔离的 ASGI 应用与存储。
     """
 
     async def verify() -> None:
-        """执行真实令牌与游客请求的异步回归。
+        """执行真实令牌与匿名请求的异步回归。
 
         Args:
             无。
@@ -191,19 +191,18 @@ def test_guest_and_read_only_role_knowledge_base_routes(guarded_client):
             )
             assert denied_skills.status_code == 403, denied_skills.text
 
-            guest_list = await client.post(
+            anonymous_list = await client.post(
                 "/api/rag/knowledge-bases/list",
-                json={"user_id": "guest"},
+                json={},
             )
-            assert guest_list.status_code == 200, guest_list.text
-            guest_create = await client.post(
+            assert anonymous_list.status_code == 401, anonymous_list.text
+            anonymous_create = await client.post(
                 "/api/rag/knowledge-bases/create",
                 json={"user_id": "guest", "name": "guest-kb", "description": ""},
             )
-            assert guest_create.status_code == 200, guest_create.text
-            assert guest_create.json()["user_id"] == "guest"
-            guest_skills = await client.post("/api/agent/skills/list", json={})
-            assert guest_skills.status_code == 200, guest_skills.text
+            assert anonymous_create.status_code == 401, anonymous_create.text
+            anonymous_skills = await client.post("/api/agent/skills/list", json={})
+            assert anonymous_skills.status_code == 401, anonymous_skills.text
 
         await rbac_store.engine.dispose()
         await auth_store.engine.dispose()

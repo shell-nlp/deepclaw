@@ -151,13 +151,6 @@ def test_session_config_rejects_invalid_reply_mode():
 
 def test_session_routes_respect_actor_scope():
     store = ChannelStore('sqlite:///:memory:')
-    guest_session = asyncio.run(store.get_or_create_session(
-        channel='weixin_clawbot',
-        channel_conversation_id='guest:chat_a',
-        channel_user_id='guest:wx_1',
-        user_id='guest',
-        manager_user_id='guest',
-    ))
     user_session = asyncio.run(store.get_or_create_session(
         channel='feishu',
         channel_conversation_id='chat_b',
@@ -177,15 +170,8 @@ def test_session_routes_respect_actor_scope():
         store=store,
         actor=CurrentActor(is_guest=True, user_id=None, email=None, role='guest'),
     )
-    guest_list = guest_client.get('/api/channels/sessions')
-    guest_update_other = guest_client.patch(
-        f'/api/channels/sessions/{user_session.session_id}',
-        json={'reply_mode': 'streaming'},
-    )
-
-    assert 200 == guest_list.status_code
-    assert [guest_session.session_id] == [item['session_id'] for item in guest_list.json()['items']]
-    assert 404 == guest_update_other.status_code
+    # 游客模式已取消：游客主体不具备渠道接口的 RBAC 权限，直接拒绝。
+    assert 403 == guest_client.get('/api/channels/sessions').status_code
 
     user_client = build_channels_client(
         store=store,

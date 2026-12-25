@@ -71,6 +71,29 @@ export function UserManagementView({
   const [editUsername, setEditUsername] = useState('')
   const [editDisplayName, setEditDisplayName] = useState('')
   const [editEmail, setEditEmail] = useState('')
+  const [editRole, setEditRole] = useState('user')
+  const [resetPassword, setResetPassword] = useState('')
+  const [resetPasswordError, setResetPasswordError] = useState('')
+  const [resetPasswordNotice, setResetPasswordNotice] = useState('')
+  const [openRoleUserId, setOpenRoleUserId] = useState('')
+
+  useEffect(() => {
+    if (!openRoleUserId) return
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target?.closest('[data-role-menu]')) return
+      setOpenRoleUserId('')
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenRoleUserId('')
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [openRoleUserId])
 
   useEffect(() => {
     if (!actor.isGuest && canManageUsers) void onLoadUsers('')
@@ -94,13 +117,13 @@ export function UserManagementView({
         <div className={styles.managementTopbar}>
           <div className={styles.managementRouteInfo}>
             <span className={styles.managementBreadcrumb}>系统 / 用户管理</span><h2>用户管理</h2>
-            <p>游客模式下可先浏览系统，登录后可进入账号中心；只有管理员可以管理用户。</p>
+            <p>登录后可进入账号中心；只有管理员可以管理用户。</p>
           </div>
         </div>
         <div className={styles.managementPageGrid}>
           <section className={styles.managementCard}>
-            <div className={styles.managementHeader}><h3>当前身份</h3><span className={styles.accountRoleBadge}>游客</span></div>
-            <p className={styles.managementDescription}>你现在使用的是默认游客账户。技能管理与知识库管理均已对游客开放，只有用户管理需要登录管理员账号。</p>
+            <div className={styles.managementHeader}><h3>当前身份</h3><span className={styles.accountRoleBadge}>未登录</span></div>
+            <p className={styles.managementDescription}>请先登录后使用用户管理；只有管理员账号可以查看和维护用户。</p>
             <div className={styles.managementToolbar}><button type="button" className={styles.managementButton} onClick={onOpenAuth}>前往登录页</button></div>
           </section>
         </div>
@@ -133,6 +156,52 @@ export function UserManagementView({
   const closeCreateModal = () => {
     setCreateError('')
     setIsCreateOpen(false)
+  }
+
+  const openEditUser = (user: AuthUserSummary) => {
+    setEditingUser(user)
+    setEditUsername(user.username || '')
+    setEditDisplayName(user.display_name || '')
+    setEditEmail(user.email || '')
+    setEditRole(user.role)
+    setResetPassword('')
+    setResetPasswordError('')
+    setResetPasswordNotice('')
+  }
+
+  const closeEditUser = () => {
+    setEditingUser(null)
+    setResetPassword('')
+    setResetPasswordError('')
+    setResetPasswordNotice('')
+  }
+
+  const handleSaveEditingUser = async () => {
+    if (!editingUser) return
+    const saved = await onUpdateUserProfile(editingUser.user_id, {
+      username: editUsername.trim(),
+      email: editEmail.trim(),
+      display_name: editDisplayName.trim(),
+    })
+    if (!saved) return
+    if (editingUser.user_id !== currentUserId && editingUser.role !== editRole) {
+      await onUpdateUserRole(editingUser.user_id, editRole)
+    }
+    closeEditUser()
+  }
+
+  const handleResetEditingUserPassword = async () => {
+    if (!editingUser) return
+    const policy = evaluatePasswordPolicy(resetPassword, editingUser.username || '')
+    if (policy.error) {
+      setResetPasswordNotice('')
+      setResetPasswordError(policy.error)
+      return
+    }
+    setResetPasswordError('')
+    await onResetUserPassword(editingUser.user_id, resetPassword)
+    setResetPassword('')
+    setResetPasswordNotice('密码已重置，新密码立即可用。')
   }
 
   const handleCreateUser = async () => {
@@ -176,24 +245,59 @@ export function UserManagementView({
             <button type="button" className={styles.managementButton} onClick={openCreateModal}>创建用户</button>
           </div>
           <div className={styles.managementDataList}>
-            {users.length === 0 ? <div className={styles.managementEmpty}>当前没有匹配的用户。</div> : users.map((user) => (
-              <div key={user.user_id} className={styles.managementDataRow}>
-                <div className={styles.managementDataPrimary}><div className={styles.managementDataTitle}><strong>{user.display_name || user.username}</strong>{user.display_name ? <span className={styles.managementMeta}>账号 {user.username}</span> : null}{user.email ? <span className={styles.managementMeta}>{user.email}</span> : null}<span className={styles.accountRoleBadge}>{roleOptions.find((item) => item.id === user.role)?.name || user.role}</span></div><span className={styles.managementDataDescription}>用户 ID: {user.user_id}</span><span className={styles.managementDataDescription}>创建：{formatAccountTime(user.created_at)} · 更新：{formatAccountTime(user.updated_at)}</span></div>
-                <div className={styles.managementDataMetrics}><span className={user.is_active ? styles.userStatusActive : styles.userStatusInactive}><span aria-hidden="true" className={styles.userStatusDot} />{user.is_active ? '启用中' : '已停用'}</span></div>
-                <div className={styles.managementDataActions}>
-                  <button type="button" className={styles.managementMinorButton} onClick={() => { setEditingUser(user); setEditUsername(user.username || ''); setEditDisplayName(user.display_name || ''); setEditEmail(user.email || '') }} aria-label={`编辑 ${user.username} 的资料`}>编辑</button>
-                  <label className={styles.managementField}>角色
-                    <select className={styles.managementInput} aria-label={'设置 ' + user.username + ' 的角色'} value={user.role} onChange={(event) => void onUpdateUserRole(user.user_id, event.target.value)} disabled={user.user_id === currentUserId}>
-                      {roleOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                      {!roleOptions.some((item) => item.id === user.role) && <option value={user.role}>{user.role}</option>}
-                    </select>
-                  </label>
-                  <button type="button" className={styles.managementMinorButton} onClick={() => void onUpdateUserStatus(user.user_id, !user.is_active)}>{user.is_active ? '停用账号' : '启用账号'}</button>
-                  <button type="button" className={styles.managementDangerMinorButton} onClick={() => { const nextPassword = window.prompt('为 ' + user.username + ' 设置新密码（至少 12 位，包含三类字符）'); if (nextPassword) void onResetUserPassword(user.user_id, nextPassword) }}>重置密码</button>
-                  <button type="button" className={styles.managementDangerMinorButton} disabled={user.user_id === currentUserId} title={user.user_id === currentUserId ? '不能删除当前登录账号' : undefined} onClick={() => { if (window.confirm('确定删除账号 ' + user.username + ' 吗？该操作不可恢复。')) void onDeleteUser(user.user_id) }} aria-label={`删除用户 ${user.username}`}>删除</button>
+            {users.length === 0 ? <div className={styles.managementEmpty}>当前没有匹配的用户。</div> : <>
+              <div className={styles.userTableHead} aria-hidden="true"><span>账号</span><span>角色</span><span>状态</span><span>操作</span></div>
+              {users.map((user) => (
+                <div key={user.user_id} className={styles.managementDataRow}>
+                  <div className={styles.managementDataPrimary}>
+                    <div className={styles.managementDataTitle}>
+                      <strong>{user.display_name || user.username}</strong>
+                      {user.is_default_admin ? <span className={styles.userDefaultBadge}>默认</span> : null}
+                    </div>
+                    <span className={styles.managementDataDescription}>{user.username ? `账号 ${user.username}` : ''} · 创建 {formatAccountTime(user.created_at)}</span>
+                  </div>
+                  <div className={styles.userRoleCell} data-role-menu>
+                    <button
+                      type="button"
+                      className={styles.userRoleTrigger}
+                      aria-haspopup="listbox"
+                      aria-expanded={openRoleUserId === user.user_id}
+                      disabled={user.user_id === currentUserId}
+                      title={user.user_id === currentUserId ? '不能修改当前登录账号的角色' : undefined}
+                      onClick={() => setOpenRoleUserId(openRoleUserId === user.user_id ? '' : user.user_id)}
+                    >
+                      <span>{roleOptions.find((item) => item.id === user.role)?.name || user.role}</span>
+                      <span className={styles.userRoleCaret} aria-hidden="true" />
+                    </button>
+                    {openRoleUserId === user.user_id ? (
+                      <div className={styles.userRoleMenu} role="listbox" aria-label={`设置 ${user.username} 的角色`}>
+                        {roleOptions.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="option"
+                            aria-selected={item.id === user.role}
+                            className={`${styles.userRoleOption} ${item.id === user.role ? styles.userRoleOptionActive : ''}`}
+                            onClick={() => { setOpenRoleUserId(''); void onUpdateUserRole(user.user_id, item.id) }}
+                          >
+                            {item.name}
+                          </button>
+                        ))}
+                        {!roleOptions.some((item) => item.id === user.role) ? (
+                          <button type="button" role="option" aria-selected className={`${styles.userRoleOption} ${styles.userRoleOptionActive}`} onClick={() => setOpenRoleUserId('')}>{user.role}</button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className={styles.managementDataMetrics}><span className={user.is_active ? styles.userStatusActive : styles.userStatusInactive}><span aria-hidden="true" className={styles.userStatusDot} />{user.is_active ? '启用中' : '已停用'}</span></div>
+                  <div className={styles.managementDataActions}>
+                    <button type="button" className={styles.managementMinorButton} onClick={() => openEditUser(user)} aria-label={`编辑 ${user.username} 的资料`}>编辑</button>
+                    <button type="button" className={styles.managementMinorButton} disabled={user.user_id === currentUserId} title={user.user_id === currentUserId ? '不能停用当前登录账号' : undefined} onClick={() => void onUpdateUserStatus(user.user_id, !user.is_active)}>{user.is_active ? '停用' : '启用'}</button>
+                    <button type="button" className={styles.managementDangerMinorButton} disabled={user.user_id === currentUserId} title={user.user_id === currentUserId ? '不能删除当前登录账号' : undefined} onClick={() => { if (window.confirm('确定删除账号 ' + user.username + ' 吗？该操作不可恢复。')) void onDeleteUser(user.user_id) }} aria-label={`删除用户 ${user.username}`}>删除</button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </>}
           </div>
         </section>
       </div>
@@ -233,15 +337,29 @@ export function UserManagementView({
         </div>
       ) : null}
       {editingUser ? (
-        <div className={styles.managementModalOverlay} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingUser(null) }}>
+        <div className={styles.managementModalOverlay} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeEditUser() }}>
           <section className={styles.managementModal} role="dialog" aria-modal="true" aria-labelledby="edit-user-title">
-            <div className={styles.managementHeader}><div><span className={styles.managementBreadcrumb}>账号设置</span><h3 id="edit-user-title">编辑用户</h3></div><button type="button" className={styles.managementModalClose} onClick={() => setEditingUser(null)} aria-label="关闭编辑用户窗口">关闭</button></div>
-            <p className={styles.managementHelperText}>可修改登录用户名、显示名和联系邮箱；密码请使用列表中的重置密码操作。</p>
+            <div className={styles.managementHeader}><div><span className={styles.managementBreadcrumb}>账号设置</span><h3 id="edit-user-title">编辑用户</h3></div><button type="button" className={styles.managementModalClose} onClick={closeEditUser} aria-label="关闭编辑用户窗口">关闭</button></div>
+            <p className={styles.managementHelperText}>修改账号资料与访问角色，或为该账号重置登录密码。</p>
             <div className={styles.managementForm}>
               <label className={styles.managementField}>用户名<input className={styles.managementInput} type="text" value={editUsername} onChange={(event) => setEditUsername(event.target.value)} autoFocus /></label>
               <label className={styles.managementField}>显示名<input className={styles.managementInput} type="text" value={editDisplayName} onChange={(event) => setEditDisplayName(event.target.value)} maxLength={64} placeholder="可选，留空时显示用户名" /></label>
               <label className={styles.managementField}>邮箱<input className={styles.managementInput} type="email" value={editEmail} onChange={(event) => setEditEmail(event.target.value)} placeholder="留空表示不填写" /></label>
-              <div className={styles.managementToolbar}><button type="button" className={styles.managementMinorButton} onClick={() => setEditingUser(null)}>取消</button><button type="button" className={styles.managementButton} onClick={async () => { const saved = await onUpdateUserProfile(editingUser.user_id, { username: editUsername.trim(), email: editEmail.trim(), display_name: editDisplayName.trim() }); if (saved) setEditingUser(null) }}>保存修改</button></div>
+              <label className={styles.managementField}>角色<select className={styles.managementInput} value={editRole} onChange={(event) => setEditRole(event.target.value)} disabled={editingUser.user_id === currentUserId}>
+                {roleOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                {!roleOptions.some((item) => item.id === editRole) && <option value={editRole}>{editRole}</option>}
+              </select></label>
+              {editingUser.user_id === currentUserId ? <p className={styles.managementHelperText}>不能修改当前登录账号的角色。</p> : null}
+              <div className={styles.managementFormSection}>
+                <span className={styles.managementFormSectionTitle}>重置密码</span>
+                <div className={styles.managementInlineActions}>
+                  <input className={styles.managementInput} type="password" value={resetPassword} onChange={(event) => { setResetPassword(event.target.value); if (resetPasswordError) setResetPasswordError(''); if (resetPasswordNotice) setResetPasswordNotice('') }} placeholder="新密码，至少 12 位且包含三类字符" aria-label="新密码" />
+                  <button type="button" className={styles.managementMinorButton} disabled={!resetPassword.trim()} onClick={() => void handleResetEditingUserPassword()}>重置密码</button>
+                </div>
+                {resetPasswordError ? <div className={styles.managementError} role="alert">{resetPasswordError}</div> : null}
+                {resetPasswordNotice ? <div className={styles.managementNotice} role="status">{resetPasswordNotice}</div> : null}
+              </div>
+              <div className={styles.managementToolbar}><button type="button" className={styles.managementMinorButton} onClick={closeEditUser}>取消</button><button type="button" className={styles.managementButton} onClick={() => void handleSaveEditingUser()}>保存修改</button></div>
             </div>
           </section>
         </div>

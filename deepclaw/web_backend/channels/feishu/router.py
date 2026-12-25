@@ -41,9 +41,12 @@ async def feishu_events(
     payload: dict,
     background_tasks: BackgroundTasks,
     service: ChannelService = Depends(get_channel_service),
-    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write", allow_guest=True)),
 ):
-    """接收并异步处理飞书事件。"""
+    """接收并异步处理飞书事件。
+
+    该端点是飞书平台的回调入口，由平台服务器直接调用，不携带用户登录令牌，
+    因此不参与用户身份与 RBAC 校验。
+    """
     adapter = FeishuAdapter()
     message = await adapter.parse_event(payload)
     await service.accept_message(message)
@@ -61,7 +64,7 @@ async def create_feishu_binding(
     request: FeishuBindingRequest,
     actor: CurrentActor = Depends(get_current_actor),
     binding_service: FeishuBindingService = Depends(get_feishu_binding_service),
-    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write", allow_guest=True)),
+    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write")),
 ):
     """为当前用户创建飞书绑定。"""
     binding = await binding_service.create_binding(actor=actor, request=request)
@@ -78,7 +81,7 @@ async def delete_feishu_binding_by_id(
     binding_id: int,
     actor: CurrentActor = Depends(get_current_actor),
     binding_service: FeishuBindingService = Depends(get_feishu_binding_service),
-    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write", allow_guest=True)),
+    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write")),
 ):
     """按绑定 ID 删除飞书绑定。"""
     deleted = await binding_service.delete_binding(actor=actor, binding_id=binding_id)

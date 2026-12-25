@@ -115,10 +115,10 @@ def build_client(*, manager=None, store=None):
     app.dependency_overrides[get_checkpointer] = lambda: None
     app.dependency_overrides[get_langgraph_store] = lambda: None
     app.dependency_overrides[get_current_actor] = lambda: CurrentActor(
-        is_guest=True,
-        user_id=None,
-        email=None,
-        role="guest",
+        is_guest=False,
+        user_id="test-user",
+        email="test@example.com",
+        role="user",
     )
     return TestClient(app), fake_manager, run_store
 
@@ -154,7 +154,7 @@ def create_run_state(*, agent_id="rag", status="finished"):
         run_id=request.run_id,
         thread_id=request.thread_id,
         input=request,
-        owner_user_id="guest",
+        owner_user_id="test-user",
         agent_id=agent_id,
         status=status,
     )
@@ -183,7 +183,7 @@ def test_create_run_uses_top_level_agent_id_and_trusted_actor():
     assert response.status_code == 202
     assert response.json()["agentId"] == "rag"
     assert manager.created.agent_id == "rag"
-    assert manager.created.state["user_id"] == "guest"
+    assert manager.created.state["user_id"] == "test-user"
     assert manager.created.state["deep_thinking"] is True
 
 

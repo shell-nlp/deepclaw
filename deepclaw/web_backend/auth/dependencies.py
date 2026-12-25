@@ -1,7 +1,6 @@
 ﻿from fastapi import Depends, Header, HTTPException
 from pydantic import BaseModel
 
-from deepclaw.settings import settings
 from deepclaw.web_backend.auth.service import AuthService, get_auth_service
 
 
@@ -19,9 +18,7 @@ async def get_current_actor(
     service: AuthService = Depends(get_auth_service),
 ) -> CurrentActor:
     if not authorization:
-        if not settings.ALLOW_GUEST_ACCESS:
-            raise HTTPException(status_code=401, detail="请先登录后再使用该功能。")
-        return CurrentActor(is_guest=True, user_id=None, email=None, role="guest")
+        raise HTTPException(status_code=401, detail="请先登录后再使用该功能。")
 
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not token:
@@ -45,8 +42,6 @@ async def get_current_actor(
 def require_authenticated_actor(
     actor: CurrentActor = Depends(get_current_actor),
 ) -> CurrentActor:
-    if actor.is_guest:
-        raise HTTPException(status_code=403, detail="请先登录后再使用该功能。")
     return actor
 
 

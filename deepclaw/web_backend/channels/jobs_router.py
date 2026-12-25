@@ -56,7 +56,7 @@ router = APIRouter(tags=["channels"])
 @router.get("/jobs", response_model=ChannelJobListResponse)
 async def list_jobs(scope: Literal["my", "all"] = "my", actor: CurrentActor = Depends(get_current_actor),
                     store: ChannelStore = Depends(get_channel_store),
-                    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "read", allow_guest=True))):
+                    _permission: CurrentActor = Depends(require_permission("/api/channels/*", "read"))):
     """查询未完成任务，管理员可查看全部。
 
     Args:
@@ -79,7 +79,7 @@ async def list_jobs(scope: Literal["my", "all"] = "my", actor: CurrentActor = De
 @router.post("/jobs/{job_id}/actions", response_model=ChannelJobResponse)
 async def job_action(job_id: str, request: ChannelJobActionRequest,
                      actor: CurrentActor = Depends(get_current_actor), store: ChannelStore = Depends(get_channel_store),
-                     _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write", allow_guest=True))):
+                     _permission: CurrentActor = Depends(require_permission("/api/channels/*", "write"))):
     """补发已有结果或在人工核对后结束异常任务，不创建 Run。
 
     Args:

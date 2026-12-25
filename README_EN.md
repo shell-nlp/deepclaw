@@ -61,7 +61,7 @@ It fits these situations:
 | Channels | Feishu, DingTalk and WeChat ClawBot built in, with "binding" as the multi-user boundary |
 | Chart tool | Nine matplotlib chart renderers with an optional public URL prefix, served directly by the service |
 | Scheduled tasks (optional) | `CronMiddleware` exposes add / list / remove cron jobs as agent tools, but it is not enabled by default |
-| Auth and guest mode | Opaque access tokens (SHA-256 at rest, revocable immediately) with admin/user roles; local accounts and OIDC single sign-on; unauthenticated requests fall back to a guest identity |
+| Auth and accounts | Opaque access tokens (SHA-256 at rest, revocable immediately) with admin/user roles; local accounts and OIDC single sign-on; every endpoint requires account/password login |
 | Usage overview and logs | Admins can inspect online users, daily/monthly/total question counts and per-account usage, then search structured logs or raw process logs |
 | Single sign-on (SSO) | OIDC authorization code + PKCE with issuer discovery; providers are managed in the admin UI with claim and role mapping, and take effect immediately |
 | Execution backends | `local_shell`, `store`, `opensandbox` and `cube_sandbox` |
@@ -88,7 +88,7 @@ November 2, 2026, using isolated demo data. Images live in `assets/img/`.
 ![Login](assets/img/login.png)
 
 Username is the only login identifier. The display name is optional and falls back to the username when blank. Email is profile-only and not used for login. Public registration is
-disabled by default and accounts are created by admins. With `ALLOW_GUEST_ACCESS=false`, unauthenticated
+disabled by default and accounts are created by admins. Unauthenticated
 visits are redirected to this page.
 
 ### Chat
@@ -145,7 +145,7 @@ on the right. Saving applies immediately.
 
 - Built-in roles `admin` / `user` are read-only; custom roles can be created, renamed and deleted
 - The permission catalog is defined by the backend, so every checkbox maps to a real server-side rule
-- Knowledge base, skills, channels and devices all enforce the role policy; guests keep their existing access
+- Knowledge base, skills, channels and devices enforce the role policy of the signed-in account; unauthenticated requests get `401`
 - A role still assigned to accounts cannot be deleted
 - With multiple workers, a policy change reaches every process within seconds via a revision counter
 
@@ -259,7 +259,7 @@ Browser  ·  Feishu  ·  DingTalk  ·  WeChat ClawBot
 │                                                                   │
 │   /api/auth/*       Auth: login, logout, users & roles             │
 │                     (public registration disabled by default)     │
-│   /api/auth/config  Guest and registration switches (public)      │
+│   /api/auth/config  Registration and SSO switches (public)          │
 │   /health           Internal liveness; public gateway probe /healthz│
 │   /api/agui/*       AG-UI: runs, threads, SSE stream and replay    │
 │   /api/agent/*      Skill management                               │
@@ -353,7 +353,7 @@ flowchart TB
 1. **Pairing and credentials**: the web page issues a one-time code valid for five minutes (only its hash is stored). The desktop calls `POST /api/devices/pairings/claim` to exchange it for a `dd_` device token, then stores it with Windows DPAPI or the Linux Secret Service.
 2. **Connection and presence**: the desktop opens `WSS /api/devices/connect`. An atomic database lease keeps one active connection per device; a heartbeat runs every 10 seconds, a device with no lease renewal for 30 seconds is offline, and a lost connection switches local access off. The web page refreshes device state every 10 seconds.
 3. **Local policy**: the master switch is off by default and stays off after a restart. Authorized roots, capabilities (`files.read` / `files.write` / `command.run`) and the approval mode are controlled only on the local machine and reported with a monotonically increasing `revision`. Changing roots, capabilities or the switch cancels unfinished tasks from the previous revision.
-4. **Tool injection**: `DeviceToolsMiddleware` injects `device_*` tools before each model call based on the trusted user, online/enabled state and the run's `device_id`. Guests, disabled devices, or a run with an explicitly empty `device_id` get no device tools; the model cannot fall back to executing the same path on the server.
+4. **Tool injection**: `DeviceToolsMiddleware` injects `device_*` tools before each model call based on the trusted user, online/enabled state and the run's `device_id`. Unauthenticated requests, disabled devices, or a run with an explicitly empty `device_id` get no device tools; the model cannot fall back to executing the same path on the server.
 5. **Tasks and events**: a stable task ID is derived from user, device, thread and tool-call ID. The desktop persists the task in local SQLite before approval or execution, and output plus terminal state are acknowledged by sequence. The server never moves a terminal task backwards, and reconnects do not replay already executed commands. Cancellation is persisted as intent first; a running process reports `cancelled` only after it actually exits. On client restart, unfinished tasks become `cancelled` or `uncertain` and are never retried automatically.
 6. **Storage and distribution**: `devices`, `device_pairings` and `device_tasks` are three standalone tables stored with the metadata database in PostgreSQL or `.deepclaw/devices.db`. The Windows installer, Linux AppImage and `latest.yml` are served by read-only routes; the Windows desktop checks hourly and downloads only after the user clicks, while Linux updates via a re-downloaded package or the package manager.
 
@@ -486,9 +486,8 @@ Once running:
 Start the frontend separately; see "Start the frontend" below.
 
 On first start, if `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` are set and no admin exists yet, that admin
-account is created automatically. Unauthenticated requests fall back to a guest identity by default, and guests
-may manage skills and knowledge bases. Setting `ALLOW_GUEST_ACCESS=false` (recommended for public deployments)
-makes anonymous requests return `401` and the frontend redirect to `/login`. Public registration is disabled by
+account is created automatically. Every business endpoint requires a valid login token;
+anonymous requests get `401` and the frontend redirects to `/login`. Public registration is disabled by
 default (`AUTH_ALLOW_REGISTRATION=false`); admins create accounts from user management. The code default for
 `AUTH_ADMIN_PASSWORD` is empty, so deployments must set a strong value. Account creation, registration, and
 password reset require at least 12 characters and three character classes, and reject common passwords,
@@ -568,16 +567,15 @@ so `pnpm build` is not required.
 
 ## API Endpoints
 
-Business endpoints accept guest access; without `Authorization: Bearer <token>` the request is handled as a
-guest. With `ALLOW_GUEST_ACCESS=false`, anonymous requests get `401` and the frontend redirects to the login
-page. User-management endpoints and admin-only scopes such as the full channel binding list require an admin
-role and cannot be called as a guest.
+All business endpoints require login; without `Authorization: Bearer <token>` or with an invalid token,
+requests get `401` and the frontend redirects to the login page. User-management endpoints and admin-only
+scopes such as the full channel binding list require an admin role.
 
 ### Auth
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `GET` | `/api/auth/config` | Return guest and registration switches (public) |
+| `GET` | `/api/auth/config` | Return registration and SSO switches (public) |
 | `POST` | `/api/auth/register` | Register a regular user and return an access token (disabled when `AUTH_ALLOW_REGISTRATION=false`, which is the default) |
 | `POST` | `/api/auth/login` | Username and password login; repeated failures temporarily lock the account |
 | `POST` | `/api/auth/logout` | Revoke the current access token |
@@ -618,13 +616,13 @@ can sign in.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `GET` | `/api/runtime-config` | AG-UI runs and agents paths used by the frontend; follows the guest access policy |
+| `GET` | `/api/runtime-config` | AG-UI runs and agents paths used by the frontend; requires login |
 
 ### AG-UI (unified Agent/RAG)
 
 | Method | Path | Protocol | Purpose |
 |--------|------|----------|---------|
-| `GET` | `/api/agui/agents` | REST | List available agents; follows the guest access policy |
+| `GET` | `/api/agui/agents` | REST | List available agents; requires login |
 | `POST` | `/api/agui/runs` | AG-UI | Create a run; select the agent with top-level `agentId` |
 | `GET` | `/api/agui/runs/{run_id}/events` | AG-UI SSE | Replay or continue run events |
 | `GET` | `/api/agui/runs/{run_id}` | REST | Run snapshot |
@@ -685,8 +683,8 @@ can sign in.
 
 ## Usage Examples
 
-Examples assume the service runs at `http://localhost:7869`. Except for admin-only endpoints, business
-requests may omit the `Authorization` header (treated as a guest).
+Examples assume the service runs at `http://localhost:7869`. Every business request must send the
+`Authorization: Bearer <token>` header; unauthenticated requests get `401`.
 
 ### Obtain an access token
 
@@ -790,7 +788,7 @@ curl -X POST http://localhost:7869/api/agui/runs \
 ### Create a knowledge base and upload documents
 
 ```bash
-# Create a knowledge base (the owner is derived server-side from the token; guests map to `guest`)
+# Create a knowledge base (the owner is derived server-side from the token)
 curl -X POST http://localhost:7869/api/rag/knowledge-bases/create \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
@@ -887,7 +885,6 @@ After signing in as an administrator, open Model management from the sidebar to 
 | `CORS_ALLOW_ORIGINS` | Comma-separated allowed origins; defaults to `*` with browser credentials disabled |
 | `AUTH_TOKEN_EXPIRE_DAYS` | Access token lifetime in days, default `1` |
 | `AUTH_ALLOW_REGISTRATION` | Enable public registration; default `false`, accounts are created by admins |
-| `ALLOW_GUEST_ACCESS` | Allow anonymous guest access; default `true`. Set to `false` for public deployments so anonymous requests get `401` and redirect to the login page |
 | `AUTH_LOGIN_MAX_ATTEMPTS` | Consecutive login failures before the account is locked, default `5` |
 | `AUTH_LOGIN_LOCK_MINUTES` | Lock duration in minutes after too many failures, default `15` |
 | `SSO_ENABLED` | Enable OIDC single sign-on; default `false` |
@@ -998,8 +995,8 @@ For self-signed HTTPS, set `SSL_CERT_FILE` to the mkcert CA as described by Cube
 - Without `PG_DATABASE_URL`, auth, channels and knowledge base metadata each fall back to SQLite under
   `.deepclaw/` and checkpoints live in memory — **state is lost on restart and cannot be shared across
   instances**.
-- Requests without a token are handled as a guest; guests may manage skills and knowledge bases, while only
-  user management requires an admin role.
+- Requests without a token get `401`; all business endpoints require login, while user management
+  additionally requires an admin role.
 - All database access goes through SQLModel async sessions; do not introduce synchronous database calls in
   the web layer.
 - Sandbox mode (`BACKEND_TYPE=opensandbox`) requires OpenSandbox Server and a valid `.sandbox.toml`; see the Sandbox Mode section above.

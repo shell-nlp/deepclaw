@@ -47,7 +47,6 @@ export default function LoginPage() {
   const [runtimeConfig, setRuntimeConfig] = useState<AuthRuntimeConfig | null>(null)
   const fromSsoRef = useRef(false)
 
-  const allowGuest = runtimeConfig?.allowGuest !== false
   const allowRegistration = runtimeConfig?.allowRegistration !== false
 
   useEffect(() => {
@@ -187,7 +186,7 @@ export default function LoginPage() {
       setToken('')
       setActor(normalizeActorPayload(null))
       setPassword('')
-      setNotice(allowGuest ? '已退出登录，你仍可作为游客继续使用。' : '已退出登录。')
+      setNotice('已退出登录。')
       setError('')
       setLoading(false)
     }
@@ -195,51 +194,17 @@ export default function LoginPage() {
 
   return (
     <main className={styles.page}>
-      <aside className={styles.brandPanel}>
-        <span className={styles.brandBadge} aria-hidden="true">D</span>
-
-        <div className={styles.brandCopy}>
-          <p className={styles.kicker}>DeepClaw Access</p>
+      <div className={styles.shell}>
+        <header className={styles.brand}>
+          <span className={styles.brandBadge} aria-hidden="true">D</span>
           <h1>DeepClaw</h1>
           <p className={styles.description}>
             统一的智能体工作台：聊天问答、MCP 工具、知识库与 RAG 检索都在同一个界面里。
           </p>
-        </div>
+        </header>
 
-        <div className={styles.featureList}>
-          {allowGuest ? (
-            <article className={styles.featureCard}>
-              <strong>游客模式</strong>
-              <span>无需注册即可聊天和浏览。</span>
-            </article>
-          ) : null}
-          <article className={styles.featureCard}>
-            <strong>用户账号</strong>
-            <span>登录后隔离个人数据，可上传知识库与技能。</span>
-          </article>
-          <article className={styles.featureCard}>
-            <strong>管理员账号</strong>
-            <span>额外拥有用户管理、角色与权限策略配置能力。</span>
-          </article>
-        </div>
-
-        <div className={styles.brandFooter}>
-          <button
-            type="button"
-            className={styles.ghostButton}
-            onClick={returnToApp}
-          >
-            返回系统
-          </button>
-        </div>
-      </aside>
-
-      <section className={styles.content}>
         <div className={styles.card}>
           <div className={styles.cardHeader}>
-            <p className={styles.cardEyebrow}>
-              {actor.isGuest ? '账号入口' : '当前账号'}
-            </p>
             <h2>
               {actor.isGuest
                 ? allowRegistration
@@ -357,10 +322,6 @@ export default function LoginPage() {
                   {loading ? '处理中...' : mode === 'login' ? '登录' : '注册并登录'}
                 </button>
               </form>
-
-              <p className={styles.helperText}>
-                使用用户名登录，用户名需唯一；邮箱为可选资料，不参与登录。
-              </p>
             </>
           ) : null}
 
@@ -398,7 +359,7 @@ export default function LoginPage() {
             </div>
           ) : null}
         </div>
-      </section>
+      </div>
     </main>
   )
 }

@@ -96,8 +96,8 @@ def test_channel_read_role_cannot_access_devices(route_client):
                 assert denied_action.status_code == 403, denied_action.text
                 devices = await client.get("/api/devices", headers=headers)
                 assert devices.status_code == 403, devices.text
-                assert (await client.get("/api/devices")).status_code == 403
-                assert (await client.get("/api/channels/bindings")).status_code == 200
+                assert (await client.get("/api/devices")).status_code == 401
+                assert (await client.get("/api/channels/bindings")).status_code == 401
         finally:
             await channel_store.engine.dispose()
             await device_store.engine.dispose()

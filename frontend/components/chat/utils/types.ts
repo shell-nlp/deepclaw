@@ -337,6 +337,8 @@ export interface AuthUserSummary {
   user_id: string
   created_at?: string | null
   updated_at?: string | null
+  /** 是否为配置中指定的默认管理员账号（bootstrap 管理员）。 */
+  is_default_admin?: boolean
 }
 
 export interface AuthLoginResponse {

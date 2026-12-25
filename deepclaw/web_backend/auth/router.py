@@ -24,14 +24,13 @@ from deepclaw.web_backend.auth.service import AuthService, get_auth_service
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
-@router.get("/config", summary="获取认证配置", description="返回公开的登录策略开关，供前端决定游客入口、注册入口与 SSO 按钮是否展示。")
+@router.get("/config", summary="获取认证配置", description="返回公开的登录策略开关，供前端决定注册入口与 SSO 按钮是否展示。")
 async def auth_config():
     """返回登录策略开关与可用的 SSO 登录方式。"""
     from deepclaw.web_backend.auth.sso.service import get_sso_service
 
     providers = await get_sso_service().enabled_providers()
     return {
-        "allow_guest": settings.ALLOW_GUEST_ACCESS,
         "allow_registration": settings.AUTH_ALLOW_REGISTRATION,
         "sso_enabled": settings.SSO_ENABLED,
         "sso_providers": [
@@ -161,6 +160,7 @@ async def list_users(
 ):
     """由管理员查询用户列表。"""
     users = await service.list_users(search=request.search)
+    default_admin_username = settings.AUTH_ADMIN_USERNAME.strip().lower()
     return {
         "items": [
             {
@@ -172,6 +172,7 @@ async def list_users(
                 "user_id": user.user_id,
             "created_at": user.created_at.isoformat() if user.created_at else None,
             "updated_at": user.updated_at.isoformat() if user.updated_at else None,
+                "is_default_admin": bool(default_admin_username) and (user.username or "").strip().lower() == default_admin_username,
             }
             for user in users
         ],
@@ -214,6 +215,7 @@ async def update_user_status(
     user = await service.update_user_status(
         user_id=request.user_id,
         is_active=request.is_active,
+        operator_user_id=actor.user_id,
     )
     return {
         "user": {

@@ -108,7 +108,7 @@ class FakeThreadStore:
             agent_id: 可选智能体 ID。
             limit: 最大返回数量。
         """
-        if thread_id != "thread-1" or user_id != "guest":
+        if thread_id != "thread-1" or user_id != "test-user":
             return None
         if agent_id is not None and agent_id != "agent":
             return []
@@ -133,14 +133,14 @@ class FakeThreadStore:
             agent_id: 可选智能体 ID。
             limit: 最大返回数量。
         """
-        if user_id != "guest":
+        if user_id != "test-user":
             return []
         if agent_id is not None and agent_id != "agent":
             return []
         return [
             ThreadState(
                 thread_id="thread-1",
-                owner_user_id="guest",
+                owner_user_id="test-user",
                 agent_id="agent",
                 title="测试标题",
             )
@@ -153,11 +153,11 @@ class FakeThreadStore:
             thread_id: Thread ID。
             user_id: 当前用户 ID。
         """
-        if thread_id != "thread-1" or user_id != "guest":
+        if thread_id != "thread-1" or user_id != "test-user":
             return None
         return ThreadState(
             thread_id=thread_id,
-            owner_user_id="guest",
+            owner_user_id="test-user",
             agent_id="agent",
         )
 
@@ -176,7 +176,7 @@ class FakeThreadStore:
             thread_id: Thread ID。
             user_id: 当前用户 ID。
         """
-        return thread_id == "thread-1" and user_id == "guest"
+        return thread_id == "thread-1" and user_id == "test-user"
 
 
 class FakeGraph:
@@ -271,10 +271,10 @@ def build_client(*, actor=None, store=None, graph=None, checkpointer=None):
     )
     app.dependency_overrides[get_checkpointer] = lambda: checkpointer or FakeCheckpointer()
     app.dependency_overrides[get_current_actor] = lambda: actor or CurrentActor(
-        is_guest=True,
-        user_id=None,
-        email=None,
-        role="guest",
+        is_guest=False,
+        user_id="test-user",
+        email="test@example.com",
+        role="user",
     )
     return TestClient(app)
 
@@ -313,10 +313,10 @@ def test_thread_list_does_not_build_agent_graph():
     app.dependency_overrides[get_agui_run_store] = lambda: FakeThreadStore()
     app.dependency_overrides[get_agent_runtime_cache] = FailRuntimeRegistry
     app.dependency_overrides[get_current_actor] = lambda: CurrentActor(
-        is_guest=True,
-        user_id=None,
-        email=None,
-        role="guest",
+        is_guest=False,
+        user_id="test-user",
+        email="test@example.com",
+        role="user",
     )
 
     with TestClient(app) as client:

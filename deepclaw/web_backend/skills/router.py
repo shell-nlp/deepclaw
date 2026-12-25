@@ -36,7 +36,7 @@ def _require_shared_management(actor: CurrentActor, scope: str) -> None:
 async def list_skills(
     request: SkillListRequest,
     actor: CurrentActor = Depends(get_current_actor),
-    _permission: CurrentActor = Depends(require_permission("/api/agent/*", "read", allow_guest=True)),
+    _permission: CurrentActor = Depends(require_permission("/api/agent/*", "read")),
 ):
     """查询技能包列表。"""
     return await skill_manager.list_skills(user_id=actor.user_id, search=request.search)
@@ -47,7 +47,7 @@ async def upload_skill(
     file: UploadFile = File(..., description="Skill zip package"),
     scope: str = Form("user", description="Skill scope: user or shared"),
     actor: CurrentActor = Depends(get_current_actor),
-    _permission: CurrentActor = Depends(require_permission("/api/agent/*", "write", allow_guest=True)),
+    _permission: CurrentActor = Depends(require_permission("/api/agent/*", "write")),
 ):
     """上传技能包压缩文件。"""
     _require_shared_management(actor, scope)
@@ -65,7 +65,7 @@ async def upload_skill(
 async def delete_skill(
     request: SkillDeleteRequest,
     actor: CurrentActor = Depends(get_current_actor),
-    _permission: CurrentActor = Depends(require_permission("/api/agent/*", "write", allow_guest=True)),
+    _permission: CurrentActor = Depends(require_permission("/api/agent/*", "write")),
 ):
     """删除指定技能包。"""
     _require_shared_management(actor, request.scope)
@@ -80,7 +80,7 @@ async def delete_skill(
 async def toggle_skill(
     request: SkillToggleRequest,
     actor: CurrentActor = Depends(get_current_actor),
-    _permission: CurrentActor = Depends(require_permission("/api/agent/*", "write", allow_guest=True)),
+    _permission: CurrentActor = Depends(require_permission("/api/agent/*", "write")),
 ):
     """切换技能的启用状态；共用技能仅管理员可操作且对所有用户生效。"""
     _require_shared_management(actor, request.scope)

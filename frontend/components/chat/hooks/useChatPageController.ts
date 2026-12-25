@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
   buildAuthorizationHeaders,
-  fetchAuthRuntimeConfig,
   fetchCurrentActor,
   getActorSnapshot,
   getStoredAuthToken,
@@ -485,6 +484,12 @@ export function useChatPageController() {
     if (typeof window === 'undefined') return
 
     const storedToken = getStoredAuthToken()
+    if (!storedToken) {
+      // 已取消游客模式：没有登录令牌时直接跳转登录页，不再请求业务接口
+      redirectToLogin()
+      return
+    }
+
     const auth_headers = buildAuthorizationHeaders(storedToken)
     const freshSessionId = generateSessionId()
     localStorage.setItem('rag_chat_session_id', freshSessionId)
@@ -522,13 +527,6 @@ export function useChatPageController() {
       .then((response) => setAvailableAgents(response.items))
       .catch(() => setAvailableAgents([]))
 
-    if (!storedToken) {
-      void fetchAuthRuntimeConfig().then((config) => {
-        if (!config.allowGuest) redirectToLogin()
-      })
-      return
-    }
-
     setAuthToken(storedToken)
     const cachedActor = getActorSnapshot(storedToken)
     if (cachedActor) {
@@ -540,14 +538,8 @@ export function useChatPageController() {
         applyActorState(nextActor)
       })
       .catch(() => {
-        void fetchAuthRuntimeConfig().then((config) => {
-          if (config.allowGuest) {
-            clearAuthState('登录状态已失效，已切换为游客模式。')
-          } else {
-            clearAuthState('登录状态已失效，请重新登录。')
-            redirectToLogin()
-          }
-        })
+        clearAuthState('登录状态已失效，请重新登录。')
+        redirectToLogin()
       })
   }, [applyActorState, clearAuthState, getThreadRuntime])
 
