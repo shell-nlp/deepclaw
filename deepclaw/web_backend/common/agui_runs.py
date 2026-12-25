@@ -492,7 +492,12 @@ async def stream_agui_run_events_from_store(
             user_id=user_id,
         ),
         media_type=EventEncoder().get_content_type(),
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        # no-transform 告知 Next dev compression 等代理不要压缩/缓冲 SSE 分片；
+        # X-Accel-Buffering: no 关闭 Nginx/OpenResty 的代理缓冲。
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 
