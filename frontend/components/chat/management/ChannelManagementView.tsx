@@ -18,6 +18,8 @@ import {
   CHANNEL_BINDINGS_API_PATH,
   FEISHU_BINDING_API_PATH,
   FEISHU_BINDINGS_API_PATH,
+  WECOM_BINDING_API_PATH,
+  WECOM_BINDINGS_API_PATH,
   WEIXIN_BINDING_API_PATH,
   WEIXIN_BINDING_QRCODE_API_PATH,
   WEIXIN_BINDING_QRCODE_STATUS_API_PATH,
@@ -97,6 +99,7 @@ export function ChannelManagementView({
   const [loadingBindings, setLoadingBindings] = useState(false)
   const [submittingWeixin, setSubmittingWeixin] = useState(false)
   const [submittingFeishu, setSubmittingFeishu] = useState(false)
+  const [submittingWecom, setSubmittingWecom] = useState(false)
   const [pendingBindingId, setPendingBindingId] = useState<number | null>(null)
   const [selectedBindingId, setSelectedBindingId] = useState<number | null>(null)
   const [notice, setNotice] = useState('')
@@ -115,6 +118,11 @@ export function ChannelManagementView({
     'mention'
   )
   const [feishuStreaming, setFeishuStreaming] = useState(true)
+  const [wecomDisplayName, setWecomDisplayName] = useState('')
+  const [wecomOwnerUserId, setWecomOwnerUserId] = useState(userId)
+  const [wecomBotId, setWecomBotId] = useState('')
+  const [wecomSecret, setWecomSecret] = useState('')
+  const [wecomStreaming, setWecomStreaming] = useState(true)
   const [adminOwnerFilter, setAdminOwnerFilter] = useState('')
   const [adminStatusFilter, setAdminStatusFilter] = useState('')
   const [statusOverrides, setStatusOverrides] = useState<
@@ -158,6 +166,7 @@ export function ChannelManagementView({
   useEffect(() => {
     setWeixinOwnerUserId(userId)
     setFeishuOwnerUserId(userId)
+    setWecomOwnerUserId(userId)
   }, [userId])
 
   useEffect(() => {
@@ -196,8 +205,18 @@ export function ChannelManagementView({
     }
   }, [bindings, generatedQrcodes])
 
-  const currentChannel = channelPage === 'feishu' ? 'feishu' : 'weixin_clawbot'
-  const currentChannelLabel = currentChannel === 'feishu' ? '飞书' : '微信'
+  const currentChannel =
+    channelPage === 'feishu'
+      ? 'feishu'
+      : channelPage === 'wecom'
+        ? 'wecom'
+        : 'weixin_clawbot'
+  const currentChannelLabel =
+    channelPage === 'feishu'
+      ? '飞书'
+      : channelPage === 'wecom'
+        ? '企业微信'
+        : '微信'
 
   const visibleBindings = useMemo(() => {
     if (scope !== 'all') {
@@ -330,6 +349,54 @@ export function ChannelManagementView({
     userId,
   ])
 
+  const createWecomBinding = useCallback(async () => {
+    const displayName = wecomDisplayName.trim()
+    const ownerUserId = normalizeBindingOwnerUserId(wecomOwnerUserId, userId)
+    const botId = wecomBotId.trim()
+    const secret = wecomSecret.trim()
+    if (!displayName || !botId || !secret) {
+      setError('请完整填写企业微信备注名、Bot ID 和 Secret。')
+      return
+    }
+
+    setSubmittingWecom(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await requestJson<ChannelBindingRecord>(WECOM_BINDINGS_API_PATH, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          owner_user_id: ownerUserId,
+          display_name: displayName,
+          bot_id: botId,
+          secret,
+          streaming: wecomStreaming,
+        }),
+      })
+      setWecomDisplayName('')
+      setWecomBotId('')
+      setWecomSecret('')
+      setCreateOpen(false)
+      setNotice(`企业微信绑定 ${response.display_name || displayName} 已创建。`)
+      await loadBindings(scope)
+    } catch (nextError) {
+      setError(nextError instanceof Error ? nextError.message : String(nextError))
+    } finally {
+      setSubmittingWecom(false)
+    }
+  }, [
+    loadBindings,
+    requestJson,
+    scope,
+    userId,
+    wecomBotId,
+    wecomDisplayName,
+    wecomOwnerUserId,
+    wecomSecret,
+    wecomStreaming,
+  ])
+
   const refreshWeixinQrcode = useCallback(
     async (bindingId: number) => {
       setPendingBindingId(bindingId)
@@ -391,7 +458,9 @@ export function ChannelManagementView({
         await requestJson<{ deleted: boolean }>(
           binding.channel === 'feishu'
             ? FEISHU_BINDING_API_PATH(binding.id)
-            : WEIXIN_BINDING_API_PATH(binding.id),
+            : binding.channel === 'wecom'
+              ? WECOM_BINDING_API_PATH(binding.id)
+              : WEIXIN_BINDING_API_PATH(binding.id),
           { method: 'DELETE' }
         )
         setNotice(`绑定 ${binding.display_name || binding.id} 已删除。`)
@@ -406,11 +475,34 @@ export function ChannelManagementView({
   )
 
   const currentPageTitle =
-    channelPage === 'feishu' ? '飞书绑定管理' : '微信绑定管理'
+    channelPage === 'feishu'
+      ? '飞书绑定管理'
+      : channelPage === 'wecom'
+        ? '企业微信绑定管理'
+        : '微信绑定管理'
   const currentPageDescription =
     channelPage === 'feishu'
       ? '集中管理飞书绑定的配置、状态、归属用户和删除。'
-      : '集中管理微信绑定的扫码、状态检查、归属用户和删除。'
+      : channelPage === 'wecom'
+        ? '集中管理企业微信智能机器人绑定的配置、状态、归属用户和删除。'
+        : '集中管理微信绑定的扫码、状态检查、归属用户和删除。'
+  const currentGuideSteps =
+    channelPage === 'feishu'
+      ? [
+          '飞书开放平台 → 创建企业自建应用 → 添加「机器人」能力',
+          '复制 App ID / App Secret → 事件订阅选「长连接」→ 发布应用',
+          '本页点「＋ 新增绑定」→ 填写凭据 → 创建',
+        ]
+      : channelPage === 'wecom'
+        ? [
+            '企业微信管理后台 → 应用管理 → 智能机器人 → 创建机器人',
+            'API 配置 → 连接方式选「长连接」→ 复制 Bot ID / Secret',
+            '本页点「＋ 新增绑定」→ 填写凭据 → 创建',
+          ]
+        : [
+            '本页点「＋ 新增绑定」→ 填备注名 → 创建',
+            '用微信扫码 → 点「检查状态」→ 显示 connected 即完成',
+          ]
   const selectedStatus = selectedBinding
     ? statusOverrides[selectedBinding.id]?.status || getBindingRuntimeStatus(selectedBinding)
     : ''
@@ -470,6 +562,15 @@ export function ChannelManagementView({
         </div>
       </header>
 
+      <section className={styles.channelGuide} aria-label="新增绑定教程">
+        <strong>新增步骤</strong>
+        <ol>
+          {currentGuideSteps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      </section>
+
       <div className={styles.channelToolbar}>
         {canViewAdminScope ? (
           <div className={styles.channelScope} role="group" aria-label="绑定查看范围">
@@ -519,8 +620,13 @@ export function ChannelManagementView({
           <section className={`${styles.extensionDialog} ${styles.channelCreateDialog}`} role="dialog" aria-modal="true" aria-labelledby="channel-create-title">
             <div className={styles.extensionDialogHeader}><div><h3 id="channel-create-title">新增{currentChannelLabel}绑定</h3></div><button type="button" className={styles.extensionIconButton} aria-label="关闭新增绑定" onClick={() => setCreateOpen(false)}>×</button></div>
             <div className={styles.channelCreateFields}>
-              <label>所属系统用户 ID<input className={styles.managementInput} value={channelPage === 'weixin' ? weixinOwnerUserId : feishuOwnerUserId} onChange={(event) => channelPage === 'weixin' ? setWeixinOwnerUserId(event.target.value) : setFeishuOwnerUserId(event.target.value)} /></label>
-              <label>绑定备注名<input className={styles.managementInput} value={channelPage === 'weixin' ? weixinDisplayName : feishuDisplayName} onChange={(event) => channelPage === 'weixin' ? setWeixinDisplayName(event.target.value) : setFeishuDisplayName(event.target.value)} placeholder="便于识别的名称" /></label>
+              <label>所属系统用户 ID<input className={styles.managementInput} value={channelPage === 'wecom' ? wecomOwnerUserId : channelPage === 'feishu' ? feishuOwnerUserId : weixinOwnerUserId} onChange={(event) => { const value = event.target.value; if (channelPage === 'wecom') setWecomOwnerUserId(value); else if (channelPage === 'feishu') setFeishuOwnerUserId(value); else setWeixinOwnerUserId(value) }} /></label>
+              <label>绑定备注名<input className={styles.managementInput} value={channelPage === 'wecom' ? wecomDisplayName : channelPage === 'feishu' ? feishuDisplayName : weixinDisplayName} onChange={(event) => { const value = event.target.value; if (channelPage === 'wecom') setWecomDisplayName(value); else if (channelPage === 'feishu') setFeishuDisplayName(value); else setWeixinDisplayName(value) }} placeholder="便于识别的名称" /></label>
+              {channelPage === 'wecom' && <>
+                <label>Bot ID<input className={styles.managementInput} value={wecomBotId} onChange={(event) => setWecomBotId(event.target.value)} /></label>
+                <label>Secret<input type="password" className={styles.managementInput} value={wecomSecret} onChange={(event) => setWecomSecret(event.target.value)} autoComplete="off" /></label>
+                <label className={styles.channelCreateSwitch}>长连接<button type="button" role="switch" aria-checked={wecomStreaming} className={`${styles.extensionSwitch} ${wecomStreaming ? styles.extensionSwitchOn : ''}`} onClick={() => setWecomStreaming((current) => !current)}><span /></button></label>
+              </>}
               {channelPage === 'feishu' && <>
                 <label>App ID<input className={styles.managementInput} value={feishuAppId} onChange={(event) => setFeishuAppId(event.target.value)} /></label>
                 <label>App Secret<input type="password" className={styles.managementInput} value={feishuAppSecret} onChange={(event) => setFeishuAppSecret(event.target.value)} autoComplete="off" /></label>
@@ -530,7 +636,7 @@ export function ChannelManagementView({
               </>}
             </div>
             {error && <div className={styles.managementError} role="alert">{error}</div>}
-            <div className={styles.extensionDialogActions}><button type="button" className={styles.extensionSecondaryButton} onClick={() => setCreateOpen(false)}>取消</button><button type="button" className={styles.extensionPrimaryButton} disabled={submittingWeixin || submittingFeishu} onClick={() => void (channelPage === 'weixin' ? createWeixinBinding() : createFeishuBinding())}>{submittingWeixin || submittingFeishu ? '创建中…' : '创建绑定'}</button></div>
+            <div className={styles.extensionDialogActions}><button type="button" className={styles.extensionSecondaryButton} onClick={() => setCreateOpen(false)}>取消</button><button type="button" className={styles.extensionPrimaryButton} disabled={submittingWeixin || submittingFeishu || submittingWecom} onClick={() => void (channelPage === 'wecom' ? createWecomBinding() : channelPage === 'feishu' ? createFeishuBinding() : createWeixinBinding())}>{submittingWeixin || submittingFeishu || submittingWecom ? '创建中…' : '创建绑定'}</button></div>
           </section>
         </div>
       )}
@@ -561,6 +667,14 @@ export function ChannelManagementView({
                       {getBindingQrcodeUrl(selectedBinding) && <a className={styles.channelExternalLink} href={getBindingQrcodeUrl(selectedBinding)} target="_blank" rel="noreferrer">在新窗口打开二维码链接 ↗</a>}
                     </div>
                   </div>
+                </div>
+              ) : channelPage === 'wecom' ? (
+                <div className={styles.channelSection}>
+                  <h4>企业微信机器人配置</h4>
+                  <dl className={styles.channelDetailTable}>
+                    <div><dt>Bot ID</dt><dd>{typeof selectedBinding.credentials.bot_id === 'string' && selectedBinding.credentials.bot_id.trim() ? maskText(selectedBinding.credentials.bot_id.trim()) : '未配置'}</dd></div>
+                    <div><dt>流式回复</dt><dd>{selectedBinding.config.streaming === false ? '关闭' : '开启'}</dd></div>
+                  </dl>
                 </div>
               ) : (
                 <div className={styles.channelSection}>

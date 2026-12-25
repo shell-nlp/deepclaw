@@ -85,6 +85,7 @@ def test_generate_mode_runs_full_agent_graph(tmp_path, monkeypatch):
         monkeypatch: 测试替换工具。
     """
 
+    from deepclaw.middleware.cron import agent_runner
     from deepclaw.middleware.cron import executor
     from deepclaw.middleware.cron.agent_runner import AppScheduleAgentRunner
 
@@ -103,6 +104,7 @@ def test_generate_mode_runs_full_agent_graph(tmp_path, monkeypatch):
 
             captured["state"] = state
             captured["config"] = config
+            captured["model"] = agent_runner.RUN_CHAT_MODEL.get()
             return {
                 "messages": [
                     state["messages"][0],
@@ -133,6 +135,22 @@ def test_generate_mode_runs_full_agent_graph(tmp_path, monkeypatch):
     app.state.agent_runtime_cache = FakeRuntime()
     app.state.checkpointer = None
     app.state.store = None
+
+    async def fake_find_chat_model(model_id):
+        """返回测试用的当前默认聊天模型配置。
+
+        Args:
+            model_id: 请求的模型 ID，为空表示默认模型。
+        """
+
+        assert model_id is None
+        return {
+            "id": "chat-1", "type": "chat", "name": "test-model",
+            "api_base": "http://127.0.0.1:9/v1", "api_key": "test-key",
+            "request_headers": {}, "reasoning_efforts": [],
+        }
+
+    monkeypatch.setattr(agent_runner, "find_chat_model", fake_find_chat_model)
     run = executor.ScheduledRun(
         id="run-1",
         job_id="job-1",
@@ -157,6 +175,8 @@ def test_generate_mode_runs_full_agent_graph(tmp_path, monkeypatch):
 
         content = await AppScheduleAgentRunner(app).generate(run, task)
         assert content == "完整智能体最终结果"
+        assert captured["model"] is not None
+        assert agent_runner.RUN_CHAT_MODEL.get() is None
         assert captured["state"]["user_id"] == "owner"
         assert captured["state"]["internet_search"] is True
         assert "读取文件并生成经营分析" in captured["state"]["messages"][0].content
@@ -375,6 +395,17 @@ def test_workers_deliver_once_and_share_results(backend, tmp_path, monkeypatch):
         owner.id = "owner"
         payload = client.get("/api/schedules/notifications").json()
         assert payload["unread"] == 3
+        for listed_job in client.get("/api/schedules").json():
+            history = listed_job["history"]
+            assert history["total"] == history["succeeded"] == 1
+            assert history["last_scheduled_at"]
+        history_path = "/api/schedules/notifications"
+        filtered = client.get(history_path, params={"job_id": job_id}).json()
+        assert filtered["unread"] == 1
+        assert [item["job_id"] for item in filtered["items"]] == [job_id]
+        owner.id = "other"
+        assert client.get(history_path, params={"job_id": job_id}).json()["items"] == []
+        owner.id = "owner"
         for item in payload["items"]:
             assert item["status"] == "succeeded", item
             assert item["scheduled_at"] and item["finished_at"]
@@ -394,17 +425,23 @@ def test_workers_deliver_once_and_share_results(backend, tmp_path, monkeypatch):
         ids = [item["id"] for item in payload["items"]]
         assert client.post("/api/schedules/notifications/read", json={"ids": ids}).status_code == 204
         assert client.get("/api/schedules/notifications").json()["unread"] == 0
-        assert client.delete("/api/schedules/" + job_id).status_code == 204
-        assert len(client.get("/api/schedules/notifications").json()["items"]) == 3
         attachment = next(item for item in payload["items"] if item["filename"])
         notification_path = "/api/schedules/notifications/" + attachment["id"]
+        affected_job_id = attachment["job_id"]
         owner.id = "other"
         assert client.delete(notification_path).status_code == 404
         owner.id = "owner"
         assert client.delete(notification_path).status_code == 204
-        assert client.get(notification_path + "/file").status_code == 404
+        # 删除通知只隐藏通知项，执行历史和成功次数必须保持不变。
         assert len(client.get("/api/schedules/notifications").json()["items"]) == 2
-        assert len(list((tmp_path / "objects" / executor.BUCKET).rglob("*.*"))) == 1
+        affected_history = client.get(f"/api/schedules/{affected_job_id}/runs").json()["items"]
+        assert any(item["id"] == attachment["id"] for item in affected_history)
+        affected_job = next(item for item in client.get("/api/schedules").json() if item["id"] == affected_job_id)
+        assert affected_job["history"]["total"] == affected_job["history"]["succeeded"] == 1
+        assert client.get(notification_path + "/file").status_code == 200
+        assert client.delete("/api/schedules/" + job_id).status_code == 204
+        assert len(client.get("/api/schedules/notifications").json()["items"]) == 2
+        assert len(list((tmp_path / "objects" / executor.BUCKET).rglob("*.*"))) == 2
         assert len(client.get("/api/files").json()["files"]) == 2
         assert all(client.get(row["download_url"]).status_code == 200 for row in library_files)
         client.portal.call(library.engine.dispose)

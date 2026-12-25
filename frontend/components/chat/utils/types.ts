@@ -256,7 +256,7 @@ export interface BulkDeleteDocumentResponse {
 }
 
 export type ViewMode = 'chat' | 'knowledge' | 'mcp' | 'skills' | 'channels' | 'devices' | 'models' | 'schedules' | 'usage-overview' | 'chat-feedback' | 'system-logs' | 'sso-settings'
-export type ChannelManagementPage = 'weixin' | 'feishu'
+export type ChannelManagementPage = 'weixin' | 'feishu' | 'wecom'
 export type KnowledgePage =
   | 'libraries'
   | 'files'

@@ -39,6 +39,16 @@ async def adapter_for_message(store, message):
         if credentials.get("base_url"):
             client.base_url = credentials["base_url"]
         return WeixinClawBotAdapter(token=credentials["bot_token"], client=client)
+    if message.channel == "wecom":
+        from deepclaw.web_backend.channels.wecom.adapter import WeComAdapter
+        from deepclaw.web_backend.channels.wecom.runtime import get_active_wecom_client
+
+        if binding is None:
+            raise ValueError("企业微信消息缺少有效绑定")
+        return WeComAdapter(
+            binding=binding,
+            client=get_active_wecom_client(message.binding_id),
+        )
     if message.channel == "dingtalk":
         from deepclaw.web_backend.channels.dingtalk.adapter import DingTalkAdapter
 

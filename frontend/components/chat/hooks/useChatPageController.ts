@@ -86,6 +86,7 @@ export function useChatPageController() {
   const [availableAgents, setAvailableAgents] = useState<AgentSummary[]>([])
   const [isProcessing, setIsProcessing] = useState(false)
   const [runningThreadIds, setRunningThreadIds] = useState<string[]>([])
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false)
   const [internetSearch, setInternetSearch] = useState(false)
   const [showInterrupt, setShowInterrupt] = useState(false)
   const [interruptData, setInterruptData] = useState<InterruptData | null>(null)
@@ -314,6 +315,7 @@ export function useChatPageController() {
       requestKnowledgeBaseRef.current = null
       abortControllerRef.current = null
       isChatAtBottomRef.current = true
+      setShowScrollToBottom(false)
       if (typeof window !== 'undefined') {
         localStorage.setItem('rag_chat_session_id', nextSessionId)
       }
@@ -340,7 +342,18 @@ export function useChatPageController() {
 
     const distanceToBottom =
       container.scrollHeight - container.scrollTop - container.clientHeight
-    isChatAtBottomRef.current = distanceToBottom <= 24
+    const atBottom = distanceToBottom <= 24
+    isChatAtBottomRef.current = atBottom
+    setShowScrollToBottom(!atBottom)
+  }, [])
+
+  /** 点击回到底部浮标时直接跳到最后一条消息，并恢复自动跟随。 */
+  const jumpToChatBottom = useCallback(() => {
+    const container = chatContainerRef.current
+    if (!container) return
+    isChatAtBottomRef.current = true
+    container.scrollTop = container.scrollHeight
+    setShowScrollToBottom(false)
   }, [])
 
   const clearChat = useCallback(() => {
@@ -883,6 +896,8 @@ export function useChatPageController() {
     savedMcpParseResult,
     mcpConfigDirty,
     handleChatScroll,
+    showScrollToBottom,
+    jumpToChatBottom,
     clearChat,
     requestJson,
     handleRetryMessage,

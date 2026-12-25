@@ -106,6 +106,8 @@ interface ChatViewProps {
   currentAssistantMessageId: string | null
   chatContainerRef: Ref<HTMLDivElement>
   onChatScroll: () => void
+  showScrollToBottom?: boolean
+  onJumpToBottom?: () => void
   textareaRef: Ref<HTMLTextAreaElement>
   toolCallDurations?: Record<string, number>
   onClearChat: () => void
@@ -165,6 +167,8 @@ export function ChatView({
   currentAssistantMessageId,
   chatContainerRef,
   onChatScroll,
+  showScrollToBottom = false,
+  onJumpToBottom,
   textareaRef,
   toolCallDurations,
   onClearChat,
@@ -409,6 +413,28 @@ export function ChatView({
       </div>
 
       <div className={styles.inputArea}>
+        {showScrollToBottom && messages.length > 0 && (
+          <button
+            type="button"
+            className={styles.scrollToBottomBtn}
+            onClick={onJumpToBottom}
+            aria-label="回到底部"
+            title="回到底部"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+            >
+              <path d="M12 5v14" />
+              <path d="m6 13 6 6 6-6" />
+            </svg>
+          </button>
+        )}
         <div className={styles.inputContainer}>
           <input ref={imageInput} type="file" hidden multiple accept={canAttachFiles ? CHAT_IMAGE_TYPES + ',' + CHAT_FILE_TYPES : CHAT_IMAGE_TYPES}
             onChange={(event) => {

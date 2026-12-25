@@ -133,6 +133,8 @@ export default function ChatInterface() {
     savedMcpParseResult,
     mcpConfigDirty,
     handleChatScroll,
+    showScrollToBottom,
+    jumpToChatBottom,
     clearChat,
     requestJson,
     withAuthHeaders,
@@ -317,6 +319,8 @@ export default function ChatInterface() {
               currentAssistantMessageId={currentAssistantMessageIdRef.current}
               chatContainerRef={chatContainerRef}
               onChatScroll={handleChatScroll}
+              showScrollToBottom={showScrollToBottom}
+              onJumpToBottom={jumpToChatBottom}
               textareaRef={textareaRef}
               toolCallDurations={toolCallDurations}
               onClearChat={clearChat}
@@ -337,9 +341,9 @@ export default function ChatInterface() {
             />
           ) : viewMode === 'schedules' ? (
             <div className={styles.managementViewport}>
-              <ScheduleManagementView key={actor.userId} requestJson={requestJson} isGuest={actor.isGuest}
-                canView={actorCapabilities.canViewSchedules} canManage={actorCapabilities.canManageSchedules}
-                onLogin={openLoginPage} />
+              <ScheduleManagementView key={actor.userId} requestJson={requestJson} withAuthHeaders={withAuthHeaders}
+                isGuest={actor.isGuest} canView={actorCapabilities.canViewSchedules}
+                canManage={actorCapabilities.canManageSchedules} onLogin={openLoginPage} />
             </div>
           ) : viewMode === 'devices' ? (
             <div className={styles.managementViewport}>

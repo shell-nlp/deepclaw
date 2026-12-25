@@ -94,7 +94,7 @@
 
 - `Agent`：通用智能体、工具调用、MCP 配置、技能管理
 - `RAG`：知识库管理、图检索和独立 RAG 问答
-- `Channels`：飞书、钉钉、微信 ClawBot 渠道接入与会话管理
+- `Channels`：飞书、钉钉、企业微信智能机器人、微信 ClawBot 渠道接入与会话管理
 
 前端是一个独立的 Next.js 应用，构建后由后端静态托管。
 
@@ -178,6 +178,9 @@
 
 - `deepclaw/web_backend/channels/feishu/`
   飞书渠道适配与事件路由。
+
+- `deepclaw/web_backend/channels/wecom/`
+  企业微信智能机器人渠道：`client.py` 通过 WebSocket 长连接（`wss://openws.work.weixin.qq.com`）完成 `aibot_subscribe` 认证、心跳、`aibot_respond_msg` 流式回复与回执等待；`adapter.py` 沿用回调 `req_id` 与稳定 `stream_id` 将思考过程、工具调用和正文渲染为一条 Markdown 流式消息；`runtime.py` 每个绑定维护一条连接并接入 `runtime_manager.py`，`router.py` 提供 `/wecom/bindings` 创建与删除。
 
 - `deepclaw/web_backend/channels/dingtalk/`
   钉钉渠道适配与事件路由。
@@ -451,6 +454,14 @@ uv venv .tmpvenv && uv pip install --python .tmpvenv/Scripts/python.exe .
 - `FEISHU_DEFAULT_GROUP_POLICY`（默认 `mention`，可选 `open`）
 - `FEISHU_DEFAULT_STREAMING`（默认 `false`）
 - `FEISHU_RUNTIME_RECONNECT_SECONDS`（默认 5）
+
+`deepclaw/web_backend/channels/wecom/settings.py` 当前识别：
+
+- `WECOM_WS_URL`（默认 `wss://openws.work.weixin.qq.com`）
+- `WECOM_DEFAULT_STREAMING`（默认 `True`）
+- `WECOM_HEARTBEAT_INTERVAL_SECONDS`（默认 30）
+- `WECOM_REPLY_ACK_TIMEOUT_SECONDS`（默认 5）
+- `WECOM_CONNECT_TIMEOUT_SECONDS`（默认 15）
 
 ### 可观测性
 

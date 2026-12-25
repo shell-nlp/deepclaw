@@ -21,6 +21,8 @@ dependencies = [
     "pydantic-settings>=2.12.0",
     "python-dotenv>=1.2.1",
     "uvicorn>=0.40.0",
+    # 企业微信智能机器人长连接使用 websockets 客户端。
+    "websockets>=15.0.1",
     "tzdata>=2025.3",
     "langchain-openai>=1.8.5",
     "ag-ui-langgraph>=0.0.48",

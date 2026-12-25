@@ -53,10 +53,17 @@ class ScheduleRequest(BaseModel):
         return value.astimezone(UTC).isoformat() if value else None
 
 
+class ScheduleHistoryResponse(BaseModel):
+    total: int
+    succeeded: int
+    last_scheduled_at: AwareDatetime
+
+
 class ScheduleResponse(BaseModel):
     id: str
     settings: ScheduleRequest
     next_at: AwareDatetime | None
+    history: ScheduleHistoryResponse | None = None
 
 
 class ScheduleRunResponse(BaseModel):

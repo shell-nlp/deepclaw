@@ -3,7 +3,7 @@ export interface ChannelManagementBootstrapActions {
   generateQrcodeUserId: string | null
 }
 
-export type ChannelManagementPage = 'weixin' | 'feishu'
+export type ChannelManagementPage = 'weixin' | 'feishu' | 'wecom'
 
 interface ChannelManagementQrRenderStateInput {
   qrcode?: string | null
@@ -107,7 +107,8 @@ export function getChannelManagementQrRenderState({
 export function normalizeChannelManagementPage(
   value?: string
 ): ChannelManagementPage {
-  return value === 'feishu' ? 'feishu' : 'weixin'
+  if (value === 'feishu' || value === 'wecom') return value
+  return 'weixin'
 }
 
 export function resolveChannelEntryPage(
@@ -167,7 +168,8 @@ export function selectBindingsByChannelPage<T extends ChannelBindingLike>(
   bindings: T[],
   page: ChannelManagementPage
 ) {
-  const targetChannel = page === 'feishu' ? 'feishu' : 'weixin_clawbot'
+  const targetChannel =
+    page === 'feishu' ? 'feishu' : page === 'wecom' ? 'wecom' : 'weixin_clawbot'
   return bindings.filter((binding) => binding.channel === targetChannel)
 }
 
@@ -176,6 +178,7 @@ export function buildChannelNavItems(
 ): ChannelNavItem[] {
   const weixinBindings = selectBindingsByChannelPage(bindings, 'weixin')
   const feishuBindings = selectBindingsByChannelPage(bindings, 'feishu')
+  const wecomBindings = selectBindingsByChannelPage(bindings, 'wecom')
 
   return [
     {
@@ -189,6 +192,12 @@ export function buildChannelNavItems(
       label: '飞书绑定',
       total: feishuBindings.length,
       summary: summarizeChannelBindings(feishuBindings),
+    },
+    {
+      page: 'wecom',
+      label: '企业微信绑定',
+      total: wecomBindings.length,
+      summary: summarizeChannelBindings(wecomBindings),
     },
   ]
 }

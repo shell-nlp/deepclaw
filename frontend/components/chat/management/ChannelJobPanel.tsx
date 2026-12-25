@@ -11,6 +11,17 @@ interface ChannelJobListProps {
   act: (id: string, action: 'retry_delivery' | 'close') => Promise<void>
 }
 
+const CHANNEL_LABELS: Record<string, string> = {
+  feishu: '飞书',
+  weixin_clawbot: '微信',
+  wecom: '企业微信',
+  dingtalk: '钉钉',
+}
+
+function getChannelLabel(channel: string): string {
+  return CHANNEL_LABELS[channel] || '钉钉'
+}
+
 /**
  * 展示渠道待处理和异常消息，补发操作只发送已有结果。
  *
@@ -31,7 +42,7 @@ export function ChannelJobList({ jobs, error, busy, act }: ChannelJobListProps) 
       const uncertain = job.execution_status === 'uncertain' || job.delivery_status === 'uncertain'
       const label = uncertain ? '需要核对' : job.error ? '等待恢复' : canRetry ? '等待投递' : '处理中'
       return <article className={styles.row} key={job.id}>
-        <div className={styles.details}><span className={styles.status}>{label}</span><span>{job.channel === 'feishu' ? '飞书' : job.channel === 'weixin_clawbot' ? '微信' : '钉钉'}{job.binding_id !== null ? ` · 绑定 ${job.binding_id}` : ''}</span><code title={job.message_id}>{job.message_id}</code>
+        <div className={styles.details}><span className={styles.status}>{label}</span><span>{getChannelLabel(job.channel)}{job.binding_id !== null ? ` · 绑定 ${job.binding_id}` : ''}</span><code title={job.message_id}>{job.message_id}</code>
           {job.error && <p>{job.error}</p>}
         </div>
         <div className={styles.actions}>

@@ -344,7 +344,10 @@ async def _business_lifespan(app: FastAPI):
         await upload_manager.start_upload_workers()
     rbac_watch = asyncio.create_task(watch_rbac_revision()) if settings.RBAC_STORE_ENABLED else None
     schedule_store = get_schedule_store()
-    schedule_task = asyncio.create_task(schedule_worker(schedule_store, AppScheduleAgentRunner(app)))
+    schedule_agent_runner = AppScheduleAgentRunner(app)
+    app.state.schedule_agent_runner = schedule_agent_runner
+    app.state.manual_schedule_tasks = set()
+    schedule_task = asyncio.create_task(schedule_worker(schedule_store, schedule_agent_runner))
     file_retention_task = asyncio.create_task(file_retention_worker())
     model_watch = asyncio.create_task(watch_model_catalog(runtime_cache))
     try:
@@ -357,6 +360,13 @@ async def _business_lifespan(app: FastAPI):
         schedule_task.cancel()
         with suppress(asyncio.CancelledError):
             await schedule_task
+        manual_tasks = list(app.state.manual_schedule_tasks)
+        for task in manual_tasks:
+            task.cancel()
+        if manual_tasks:
+            await asyncio.gather(*manual_tasks, return_exceptions=True)
+        app.state.manual_schedule_tasks.clear()
+        app.state.schedule_agent_runner = None
         await model_store.engine.dispose()
         get_model_catalog_store.cache_clear()
         await mcp_store.engine.dispose()

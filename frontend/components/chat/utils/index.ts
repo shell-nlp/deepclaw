@@ -95,7 +95,10 @@ export function parseRouteHash(hash: string): {
     return {
       viewMode: 'channels',
       knowledgePage: DEFAULT_KNOWLEDGE_PAGE,
-      channelPage: parts[1] === 'feishu' ? 'feishu' : DEFAULT_CHANNEL_PAGE,
+      channelPage:
+        parts[1] === 'feishu' || parts[1] === 'wecom'
+          ? parts[1]
+          : DEFAULT_CHANNEL_PAGE,
     }
   }
 

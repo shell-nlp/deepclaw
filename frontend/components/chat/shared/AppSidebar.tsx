@@ -398,6 +398,24 @@ const hasSystemNavItems =
                 <span className={styles.channelSubnavLabel}>飞书绑定</span>
                 <span className={styles.channelSubnavMeta}>配置与状态</span>
               </button>
+              <button
+                className={`${styles.channelSubnavItem} ${
+                  viewMode === 'channels' && channelPage === 'wecom'
+                    ? styles.channelSubnavItemActive
+                    : ''
+                }`}
+                onClick={() =>
+                  onNavigate('channels', DEFAULT_KNOWLEDGE_PAGE, 'wecom')
+                }
+                aria-current={
+                  viewMode === 'channels' && channelPage === 'wecom'
+                    ? 'page'
+                    : undefined
+                }
+              >
+                <span className={styles.channelSubnavLabel}>企业微信绑定</span>
+                <span className={styles.channelSubnavMeta}>配置与状态</span>
+              </button>
             </div>
           ) : null}
           {hasSystemNavItems ? (

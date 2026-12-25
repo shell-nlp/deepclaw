@@ -11,7 +11,13 @@ from deepclaw.agents.general.utils import sync_skills_store
 from deepclaw.middleware.cron.schedule_store import ScheduledRun
 from deepclaw.middleware.cron.schemas import ScheduleRequest
 from deepclaw.settings import settings
+from deepclaw.utils.model_factory import (
+    RUN_CHAT_MODEL,
+    RUN_CHAT_STRUCTURED_OUTPUT_FORMAT,
+    get_chat_model,
+)
 from deepclaw.web_backend.agent.run_manager import AgentAuthUser, LANGGRAPH_AUTH_USER_KEY
+from deepclaw.web_backend.model_store import find_chat_model
 
 
 class ScheduledAgentRunner(Protocol):
@@ -178,11 +184,22 @@ class AppScheduleAgentRunner:
             "device_id": None,
             "header_info": {},
         }
+        # 与问答一致：显式选用模型目录中的当前默认聊天模型，复用同一个通用智能体图。
+        selected_model = await find_chat_model(None)
+        model_token = None
+        structured_output_token = None
+        if selected_model is not None:
+            model_token = RUN_CHAT_MODEL.set(get_chat_model(catalog_model=selected_model))
+            structured_output_token = RUN_CHAT_STRUCTURED_OUTPUT_FORMAT.set(
+                selected_model.get("structured_output_format", "json_schema")
+            )
         logger.info(
-            "定时任务智能体开始 run_id={} job_id={} owner={} thread_id={}",
+            "定时任务智能体开始 run_id={} job_id={} owner={} agent_id={} model_id={} thread_id={}",
             run.id,
             run.job_id,
             run.owner,
+            agent.agent_id,
+            selected_model.get("id") if selected_model else "default",
             thread_id,
         )
         try:
@@ -198,6 +215,11 @@ class AppScheduleAgentRunner:
                 (time.monotonic() - started) * 1000,
             )
             raise
+        finally:
+            if model_token is not None:
+                RUN_CHAT_MODEL.reset(model_token)
+            if structured_output_token is not None:
+                RUN_CHAT_STRUCTURED_OUTPUT_FORMAT.reset(structured_output_token)
         logger.info(
             "定时任务智能体完成 run_id={} job_id={} owner={} duration_ms={:.2f} content_chars={}",
             run.id,

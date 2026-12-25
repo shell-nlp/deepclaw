@@ -43,6 +43,9 @@ export const CHANNEL_BINDINGS_API_PATH = '/api/channels/bindings'
 export const FEISHU_BINDINGS_API_PATH = '/api/channels/feishu/bindings'
 export const FEISHU_BINDING_API_PATH = (bindingId: number) =>
   `/api/channels/feishu/bindings/${bindingId}`
+export const WECOM_BINDINGS_API_PATH = '/api/channels/wecom/bindings'
+export const WECOM_BINDING_API_PATH = (bindingId: number) =>
+  `/api/channels/wecom/bindings/${bindingId}`
 export const WEIXIN_BINDINGS_API_PATH = '/api/channels/weixin-clawbot/bindings'
 export const WEIXIN_BINDING_QRCODE_API_PATH = (bindingId: number) =>
   `/api/channels/weixin-clawbot/bindings/${bindingId}/qrcode`

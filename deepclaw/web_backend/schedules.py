@@ -1,13 +1,18 @@
 import asyncio
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from deepclaw.common.object_storage import create_object_storage
-from deepclaw.middleware.cron.executor import BUCKET, MIME_TYPES, artifact_key
+from deepclaw.middleware.cron.executor import BUCKET, MIME_TYPES, artifact_key, deliver
 from deepclaw.middleware.cron.schedule_store import get_schedule_store
-from deepclaw.middleware.cron.schemas import NotificationsResponse, ScheduleRequest, ScheduleResponse
+from deepclaw.middleware.cron.schemas import (
+    NotificationsResponse,
+    ScheduleRequest,
+    ScheduleResponse,
+    ScheduleRunResponse,
+)
 from deepclaw.settings import settings
 from deepclaw.web_backend.auth.dependencies import CurrentActor
 from deepclaw.web_backend.auth.rbac.dependencies import require_permission
@@ -98,17 +103,65 @@ async def set_schedule_enabled(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@router.get("/{job_id}/runs", response_model=NotificationsResponse)
+async def get_schedule_runs(
+    job_id: str,
+    before: str | None = None,
+    actor: CurrentActor = Depends(require_permission("/api/schedules", "read")),
+):
+    """查询指定任务的全部执行记录。
+
+    Args:
+        job_id: 目标任务 ID。
+        before: 上一页最后一条运行记录 ID。
+        actor: 已认证用户。
+    """
+    return await get_schedule_store().job_runs(actor.user_id, job_id, before)
+
+
+@router.post("/{job_id}/run", response_model=ScheduleRunResponse, status_code=202)
+async def run_schedule_now(
+    job_id: str,
+    http_request: Request,
+    actor: CurrentActor = Depends(require_permission("/api/schedules", "write")),
+):
+    """立即执行一次任务，用于验证当前任务配置。
+
+    Args:
+        job_id: 待测试的任务 ID。
+        http_request: 当前 FastAPI 请求。
+        actor: 已认证用户。
+    """
+    store = get_schedule_store()
+    runner = getattr(http_request.app.state, "schedule_agent_runner", None)
+    if runner is None:
+        raise HTTPException(status_code=503, detail="定时任务运行时尚未就绪。")
+    try:
+        run, task = await store.create_manual_run(actor.user_id, job_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    background_task = asyncio.create_task(deliver(store, run, task, agent_runner=runner))
+    manual_tasks = http_request.app.state.manual_schedule_tasks
+    manual_tasks.add(background_task)
+    background_task.add_done_callback(manual_tasks.discard)
+    return run.response()
+
+
 @router.get("/notifications", response_model=NotificationsResponse)
 async def get_notifications(
     before: str | None = None, actor: CurrentActor = Depends(require_permission("/api/schedules", "read")),
+    *, job_id: str | None = None,
 ):
     """获取带执行时间的任务结果。
 
     Args:
         before: 上一批最后一条结果的 ID。
         actor: 已认证用户。
+        job_id: 可选的任务 ID。
     """
-    return await get_schedule_store().notifications(actor.user_id, before)
+    return await get_schedule_store().notifications(actor.user_id, before, job_id=job_id)
 
 
 @router.post("/notifications/read", status_code=204)
@@ -149,21 +202,14 @@ async def download_result(run_id: str, actor: CurrentActor = Depends(require_per
 
 @router.delete("/notifications/{run_id}", status_code=204)
 async def delete_notification(run_id: str, actor: CurrentActor = Depends(require_permission("/api/schedules", "write"))):
-    """删除本人已完成的任务通知和关联文件。
+    """从通知列表隐藏本人已完成的任务通知。
 
     Args:
         run_id: 任务执行 ID。
         actor: 已认证用户。
     """
-    store = get_schedule_store()
-    run = await store.artifact(actor.user_id, run_id)
-    if run is not None:
-        extension = run.filename.rsplit(".", 1)[-1]
-        await asyncio.to_thread(
-            create_object_storage(settings).delete_object, BUCKET, artifact_key(run, extension)
-        )
     try:
-        await store.delete_notification(actor.user_id, run_id)
+        await get_schedule_store().delete_notification(actor.user_id, run_id)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

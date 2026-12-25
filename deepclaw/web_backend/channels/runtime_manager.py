@@ -76,7 +76,7 @@ class ChannelRuntimeManager:
         Args:
             runtime_key: 渠道运行键。
         """
-        if runtime_key.startswith(("feishu:", "weixin:binding:")):
+        if runtime_key.startswith(("feishu:", "wecom:", "weixin:binding:")):
             return int(runtime_key.rsplit(":", 1)[1])
         return None
 

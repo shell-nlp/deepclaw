@@ -1252,6 +1252,7 @@ dependencies = [
     { name = "sqlmodel" },
     { name = "tzdata" },
     { name = "uvicorn" },
+    { name = "websockets" },
 ]
 
 [package.optional-dependencies]
@@ -1357,6 +1358,7 @@ requires-dist = [
     { name = "sqlmodel", specifier = ">=0.0.22" },
     { name = "tzdata", specifier = ">=2025.3" },
     { name = "uvicorn", specifier = ">=0.40.0" },
+    { name = "websockets", specifier = ">=15.0.1" },
 ]
 provides-extras = ["pdf", "graph-db", "docling", "feishu", "elasticsearch", "web-fetch", "mem0", "oracle", "opensandbox", "cubesandbox", "phoenix", "object-storage"]
 

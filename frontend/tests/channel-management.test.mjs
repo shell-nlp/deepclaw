@@ -174,6 +174,7 @@ test('channel management selects the requested channel bindings only', () => {
     { id: 1, channel: 'weixin_clawbot', runtime_state: { status: 'connected' } },
     { id: 2, channel: 'weixin_clawbot', runtime_state: { status: 'pending' } },
     { id: 3, channel: 'feishu', runtime_state: { status: 'error' } },
+    { id: 4, channel: 'wecom', runtime_state: { status: 'connected' } },
   ]
 
   assert.deepEqual(
@@ -188,6 +189,12 @@ test('channel management selects the requested channel bindings only', () => {
     ),
     [3]
   )
+  assert.deepEqual(
+    channelManagementPkg.selectBindingsByChannelPage(bindings, 'wecom').map(
+      (item) => item.id
+    ),
+    [4]
+  )
 })
 
 test('channel management creates navigation summaries for each channel child item', () => {
@@ -196,6 +203,7 @@ test('channel management creates navigation summaries for each channel child ite
   const items = channelManagementPkg.buildChannelNavItems([
     { id: 1, channel: 'weixin_clawbot', runtime_state: { status: 'connected' } },
     { id: 2, channel: 'feishu', runtime_state: { status: 'error' } },
+    { id: 3, channel: 'wecom', runtime_state: { status: 'connected' } },
   ])
 
   assert.deepEqual(
@@ -203,7 +211,12 @@ test('channel management creates navigation summaries for each channel child ite
     [
       ['weixin', 1, 0],
       ['feishu', 1, 1],
+      ['wecom', 1, 0],
     ]
+  )
+  assert.deepEqual(
+    items.map((item) => item.label),
+    ['微信绑定', '飞书绑定', '企业微信绑定']
   )
 })
 

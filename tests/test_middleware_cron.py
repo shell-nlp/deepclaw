@@ -95,6 +95,13 @@ def test_cron_tool_supports_crud_and_account_isolation(tmp_path, monkeypatch):
         }))
         assert json.loads(await invoke("other", "list")) == []
         assert json.loads(await invoke("owner", "list"))[0]["id"] == created["id"]
+        manual_run, manual_settings = await store.create_manual_run("owner", created["id"])
+        assert manual_settings.name == "日报"
+        assert manual_run.status == "running"
+        history = await store.job_runs("owner", created["id"])
+        assert [item.id for item in history.items] == [manual_run.id]
+        assert history.items[0].status == "running"
+        await store.finish(manual_run, status="succeeded", message="测试执行完成")
         edited = json.loads(await invoke("owner", "update", job_id=created["id"], changes={"enabled": False}))
         assert edited["next_at"] is None
         assert "找不到" in await invoke("other", "remove", job_id=created["id"])

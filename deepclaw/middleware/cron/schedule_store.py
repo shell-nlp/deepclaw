@@ -5,10 +5,12 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from croniter import CroniterBadDateError, croniter
-from sqlalchemy import Column, DateTime, Index, JSON, Text, func, inspect, update
+from sqlalchemy import Column, DateTime, Index, JSON, Text, case, func, inspect, update
 from sqlmodel import Field, SQLModel, select
 
-from deepclaw.middleware.cron.schemas import NotificationsResponse, ScheduleRequest, ScheduleResponse, ScheduleRunResponse
+from deepclaw.middleware.cron.schemas import (
+    NotificationsResponse, ScheduleHistoryResponse, ScheduleRequest, ScheduleResponse, ScheduleRunResponse,
+)
 from deepclaw.middleware.files.service import ChatFile
 from deepclaw.utils.db import (
     build_async_sessionmaker,
@@ -79,6 +81,7 @@ class ScheduledRun(SQLModel, table=True):
     lease_until: datetime = Field(sa_type=DateTime)
     finished_at: datetime | None = Field(default=None, sa_type=DateTime)
     read_at: datetime | None = Field(default=None, sa_type=DateTime)
+    notification_deleted_at: datetime | None = Field(default=None, sa_type=DateTime)
     message: str | None = Field(default=None, sa_type=Text)
     filename: str | None = None
     file_registered: bool = Field(default=False)
@@ -111,6 +114,10 @@ def _ensure_schedule_tables(connection) -> None:
     if "file_registered" not in columns:
         connection.exec_driver_sql(
             "ALTER TABLE scheduled_task_runs ADD COLUMN file_registered BOOLEAN NOT NULL DEFAULT FALSE"
+        )
+    if "notification_deleted_at" not in columns:
+        connection.exec_driver_sql(
+            "ALTER TABLE scheduled_task_runs ADD COLUMN notification_deleted_at TIMESTAMP NULL"
         )
 
 
@@ -160,7 +167,22 @@ class ScheduleStore:
                 select(ScheduledTask).where(ScheduledTask.owner == owner)
                 .order_by(ScheduledTask.next_at.asc().nulls_last(), ScheduledTask.id)
             )).all()
-            return [self.response(job) for job in jobs]
+            history = (await session.exec(select(
+                ScheduledRun.job_id,
+                func.count(),
+                func.sum(case((ScheduledRun.status == "succeeded", 1), else_=0)),
+                func.max(ScheduledRun.scheduled_at),
+            ).where(
+                ScheduledRun.owner == owner, ScheduledRun.finished_at.is_not(None),
+                ScheduledRun.job_id.in_(select(ScheduledTask.id).where(ScheduledTask.owner == owner)),
+            ).group_by(ScheduledRun.job_id))).all()
+            by_job = {
+                job_id: ScheduleHistoryResponse(
+                    total=total, succeeded=succeeded, last_scheduled_at=latest.replace(tzinfo=UTC),
+                )
+                for job_id, total, succeeded, latest in history
+            }
+            return [self.response(job).model_copy(update={"history": by_job.get(job.id)}) for job in jobs]
 
     @staticmethod
     def response(job: ScheduledTask) -> ScheduleResponse:
@@ -294,6 +316,82 @@ class ScheduleStore:
             await session.refresh(run)
             return run, settings
 
+    async def create_manual_run(
+        self, owner: str, job_id: str,
+    ) -> tuple[ScheduledRun, ScheduleRequest]:
+        """为立即执行测试登记一条手动运行记录。
+
+        Args:
+            owner: 任务所属账号。
+            job_id: 待测试的任务 ID。
+        """
+        await self.initialize()
+        now = utc_now()
+        deadline = now + RUN_TIMEOUT + timedelta(seconds=15)
+        async with self.sessions() as session:
+            job = (await session.exec(select(ScheduledTask).where(
+                ScheduledTask.id == job_id, ScheduledTask.owner == owner,
+            ).with_for_update())).first()
+            if job is None:
+                raise LookupError("找不到定时任务。")
+            if job.lease_until is not None and job.lease_until > now:
+                raise ValueError("任务正在执行中，请稍后重试。")
+            settings = ScheduleRequest.model_validate(job.settings)
+            job.lease_until = deadline
+            job.revision = uuid4().hex
+            run = ScheduledRun(
+                owner=job.owner,
+                job_id=job.id,
+                name=settings.name,
+                scheduled_at=now,
+                lease_until=deadline,
+            )
+            session.add(job)
+            session.add(run)
+            await session.commit()
+            await session.refresh(run)
+            return run, settings
+
+    async def job_runs(
+        self, owner: str, job_id: str, before: str | None = None,
+    ) -> NotificationsResponse:
+        """查询指定任务的全部执行记录，包括正在执行的记录。
+
+        Args:
+            owner: 任务所属账号。
+            job_id: 目标任务 ID。
+            before: 上一页最后一条运行记录 ID。
+        """
+        await self.initialize()
+        async with self.sessions() as session:
+            scope = (ScheduledRun.owner == owner, ScheduledRun.job_id == job_id)
+            query = select(ScheduledRun).where(*scope)
+            if before is not None:
+                cursor = (await session.exec(select(ScheduledRun).where(
+                    *scope, ScheduledRun.id == before,
+                ))).first()
+                if cursor is None:
+                    query = query.where(ScheduledRun.id == "")
+                else:
+                    query = query.where(
+                        (ScheduledRun.scheduled_at < cursor.scheduled_at)
+                        | (
+                            (ScheduledRun.scheduled_at == cursor.scheduled_at)
+                            & (ScheduledRun.id < cursor.id)
+                        )
+                    )
+            results = (await session.exec(
+                query.order_by(
+                    ScheduledRun.scheduled_at.desc(), ScheduledRun.id.desc()
+                ).limit(50)
+            )).all()
+            unread = (await session.exec(select(func.count()).select_from(ScheduledRun)
+                .where(*scope, ScheduledRun.read_at.is_(None)))).one()
+            return NotificationsResponse(
+                items=[row.response() for row in results],
+                unread=unread,
+            )
+
     async def expire_runs(self) -> None:
         """将失去执行进程的运行标为失败。
 
@@ -331,16 +429,25 @@ class ScheduleStore:
             await session.commit()
             return True
 
-    async def notifications(self, owner: str, before: str | None = None) -> NotificationsResponse:
+    async def notifications(
+        self, owner: str, before: str | None = None, *, job_id: str | None = None,
+    ) -> NotificationsResponse:
         """读取当前账号最近的执行结果及未读数量。
 
         Args:
             owner: 登录账号 ID。
             before: 分页游标，当前保留全部历史。
+            job_id: 可选的任务 ID。
         """
         await self.initialize()
         async with self.sessions() as session:
-            scope = (ScheduledRun.owner == owner, ScheduledRun.finished_at.is_not(None))
+            scope = (
+                ScheduledRun.owner == owner,
+                ScheduledRun.finished_at.is_not(None),
+                ScheduledRun.notification_deleted_at.is_(None),
+            )
+            if job_id is not None:
+                scope += (ScheduledRun.job_id == job_id,)
             query = select(ScheduledRun).where(*scope)
             if before is not None:
                 cursor = (await session.exec(select(ScheduledRun).where(
@@ -372,6 +479,7 @@ class ScheduleStore:
             await session.exec(update(ScheduledRun).where(
                 ScheduledRun.owner == owner, ScheduledRun.id.in_(run_ids),
                 ScheduledRun.finished_at.is_not(None), ScheduledRun.read_at.is_(None),
+                ScheduledRun.notification_deleted_at.is_(None),
             ).values(read_at=utc_now()))
             await session.commit()
 
@@ -423,7 +531,7 @@ class ScheduleStore:
             return True
 
     async def delete_notification(self, owner: str, run_id: str) -> None:
-        """删除当前账号的一条已完成通知。
+        """从通知列表隐藏一条已完成运行，同时保留执行历史。
 
         Args:
             owner: 登录账号 ID。
@@ -431,13 +539,14 @@ class ScheduleStore:
         """
         await self.initialize()
         async with self.sessions() as session:
-            run = (await session.exec(select(ScheduledRun).where(
-                ScheduledRun.owner == owner, ScheduledRun.id == run_id,
+            deleted = await session.exec(update(ScheduledRun).where(
+                ScheduledRun.owner == owner,
+                ScheduledRun.id == run_id,
                 ScheduledRun.finished_at.is_not(None),
-            ))).first()
-            if run is None:
+                ScheduledRun.notification_deleted_at.is_(None),
+            ).values(notification_deleted_at=utc_now()).returning(ScheduledRun.id))
+            if deleted.first() is None:
                 raise LookupError("找不到任务通知。")
-            await session.delete(run)
             await session.commit()
 
 
