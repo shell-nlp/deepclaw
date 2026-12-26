@@ -3,6 +3,55 @@ use serde_json::Value;
 
 pub const TERMINAL_STATUSES: [&str; 5] =
     ["succeeded", "failed", "cancelled", "rejected", "uncertain"];
+pub const DEVICE_TOOLS: [&str; 7] = ["read", "write", "edit", "shell", "grep", "find", "ls"];
+
+fn default_capabilities() -> Vec<String> {
+    DEVICE_TOOLS
+        .iter()
+        .map(|tool| (*tool).to_string())
+        .collect()
+}
+
+/// 将新旧权限标识统一展开为具体的本机工具列表
+///
+/// Args:
+///     capabilities: 可能包含具体工具名或旧版权限组名的权限列表。
+pub fn normalize_capabilities(capabilities: &[String]) -> Vec<String> {
+    DEVICE_TOOLS
+        .iter()
+        .filter(|tool| {
+            capabilities
+                .iter()
+                .any(|capability| match capability.as_str() {
+                    "files.read" => matches!(**tool, "read" | "grep" | "find" | "ls"),
+                    "files.write" => matches!(**tool, "write" | "edit"),
+                    "command.run" => **tool == "shell",
+                    value => value == **tool,
+                })
+        })
+        .map(|tool| (*tool).to_string())
+        .collect()
+}
+
+/// 判断权限字段是否为支持的具体工具或旧版权限组。
+///
+/// Args:
+///     capability: 待校验的权限标识。
+pub fn is_supported_capability(capability: &str) -> bool {
+    matches!(
+        capability,
+        "files.read"
+            | "files.write"
+            | "command.run"
+            | "read"
+            | "write"
+            | "edit"
+            | "shell"
+            | "grep"
+            | "find"
+            | "ls"
+    )
+}
 
 pub fn is_terminal(status: &str) -> bool {
     TERMINAL_STATUSES.contains(&status)
@@ -20,7 +69,7 @@ fn default_execute_type() -> String {
 pub struct Policy {
     pub enabled: bool,
     pub revision: i64,
-    #[serde(default)]
+    #[serde(default = "default_capabilities")]
     pub capabilities: Vec<String>,
     #[serde(default)]
     pub roots: Vec<String>,
@@ -33,7 +82,7 @@ impl Default for Policy {
         Self {
             enabled: false,
             revision: 0,
-            capabilities: vec!["files.read".to_string()],
+            capabilities: default_capabilities(),
             roots: Vec::new(),
             approval_mode: "confirm".to_string(),
         }
@@ -105,6 +154,8 @@ pub struct PolicyChange {
     pub allow_write: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allow_command: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approval_mode: Option<String>,
 }

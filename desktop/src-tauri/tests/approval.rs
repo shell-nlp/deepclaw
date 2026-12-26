@@ -58,7 +58,9 @@ fn real(path: &Path) -> String {
         .unwrap()
         .to_string_lossy()
         .to_string();
-    text.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(text)
+    text.strip_prefix(r"\\?\")
+        .map(str::to_string)
+        .unwrap_or(text)
 }
 
 async fn wait_until<F: FnMut() -> bool>(mut check: F) {
@@ -89,7 +91,10 @@ fn link_dir(target: &Path, link: &Path) {
 
 #[cfg(windows)]
 fn node_command(script: &str) -> (String, Vec<String>) {
-    ("node".to_string(), vec!["-e".to_string(), script.to_string()])
+    (
+        "node".to_string(),
+        vec!["-e".to_string(), script.to_string()],
+    )
 }
 
 #[cfg(not(windows))]
@@ -173,10 +178,38 @@ fn approval_matrix_and_policy_change_validation() {
         json!({ "approvalMode": true }),
         json!({ "enabled": "true" }),
         json!({ "roots": ["C:\\"] }),
+        json!({ "tools": ["unknown"] }),
+        json!({ "tools": ["read", "read"] }),
+        json!({ "tools": ["read", 1] }),
     ] {
         let error = validate_policy_change(&invalid).expect_err("非法修改应被拒绝");
         assert!(error.contains("不合法"), "unexpected error: {error}");
     }
+}
+
+#[test]
+fn runner_normalizes_legacy_journal_capabilities_on_startup() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = Arc::new(Journal::open(&dir.path().join("device.db")).unwrap());
+    journal
+        .set_policy(&Policy {
+            enabled: false,
+            revision: 3,
+            capabilities: vec![
+                "files.read".to_string(),
+                "files.write".to_string(),
+                "command.run".to_string(),
+            ],
+            roots: Vec::new(),
+            approval_mode: "confirm".to_string(),
+        })
+        .unwrap();
+    let runner = Runner::new(journal.clone(), Arc::new(|_| {}));
+    assert_eq!(
+        runner.policy().capabilities,
+        vec!["read", "write", "edit", "shell", "grep", "find", "ls"]
+    );
+    assert_eq!(journal.policy().capabilities, runner.policy().capabilities);
 }
 
 #[test]
@@ -185,7 +218,10 @@ fn permission_checks_cover_switch_revision_capability_and_expiry() {
     let policy = full_policy(dir.path());
     for operation in ["read", "grep", "find", "ls", "write", "edit", "shell"] {
         let item = task(operation, json!({}), operation, 7);
-        assert!(assert_permission(&item, &policy, now_ms()).is_ok(), "operation={operation}");
+        assert!(
+            assert_permission(&item, &policy, now_ms()).is_ok(),
+            "operation={operation}"
+        );
     }
     let read = task("read_file", json!({}), "a", 7);
     assert!(assert_permission(&read, &policy, now_ms()).is_ok());
@@ -250,14 +286,19 @@ async fn authorized_path_enforces_roots_and_links() {
         .unwrap_err();
     assert!(error.contains("授权目录"), "unexpected error: {error}");
 
-    let error = authorized_path("../other", &roots, false).await.unwrap_err();
+    let error = authorized_path("../other", &roots, false)
+        .await
+        .unwrap_err();
     assert!(error.contains("绝对路径"), "unexpected error: {error}");
 
     let new_file = allowed.join("new.txt");
     let resolved = authorized_path(&new_file.to_string_lossy(), &roots, true)
         .await
         .expect("写入允许目录内新文件应通过");
-    assert_eq!(resolved, Path::new(&real(&allowed)).join("new.txt").to_string_lossy());
+    assert_eq!(
+        resolved,
+        Path::new(&real(&allowed)).join("new.txt").to_string_lossy()
+    );
     let error = authorized_path(&new_file.to_string_lossy(), &roots, false)
         .await
         .unwrap_err();
@@ -286,15 +327,30 @@ fn server_url_requires_https_and_normalizes() {
     assert!(error.contains("HTTPS"), "unexpected error: {error}");
     let error = server_url("http://127.0.0.2:5011").unwrap_err();
     assert!(error.contains("HTTPS"), "unexpected error: {error}");
-    assert_eq!(server_url("http://127.0.0.1:5011").unwrap(), "http://127.0.0.1:5011");
-    assert_eq!(server_url("http://localhost:7869").unwrap(), "http://localhost:7869");
-    assert_eq!(server_url("http://[::1]:7869").unwrap(), "http://[::1]:7869");
+    assert_eq!(
+        server_url("http://127.0.0.1:5011").unwrap(),
+        "http://127.0.0.1:5011"
+    );
+    assert_eq!(
+        server_url("http://localhost:7869").unwrap(),
+        "http://localhost:7869"
+    );
+    assert_eq!(
+        server_url("http://[::1]:7869").unwrap(),
+        "http://[::1]:7869"
+    );
     assert_eq!(
         server_url("https://workspace.example.org").unwrap(),
         "https://workspace.example.org"
     );
-    assert_eq!(server_url("https://Example.COM:443/").unwrap(), "https://example.com");
-    assert_eq!(server_url("http://127.0.0.1:80/").unwrap(), "http://127.0.0.1");
+    assert_eq!(
+        server_url("https://Example.COM:443/").unwrap(),
+        "https://example.com"
+    );
+    assert_eq!(
+        server_url("http://127.0.0.1:80/").unwrap(),
+        "http://127.0.0.1"
+    );
     for invalid in [
         "https://example.com/path",
         "https://user:pass@example.com",
@@ -305,7 +361,10 @@ fn server_url_requires_https_and_normalizes() {
         "",
     ] {
         let error = server_url(invalid).unwrap_err();
-        assert!(error.contains("路径") || error.contains("有效"), "unexpected error: {error}");
+        assert!(
+            error.contains("路径") || error.contains("有效"),
+            "unexpected error: {error}"
+        );
     }
 }
 
@@ -351,7 +410,10 @@ fn journal_boot_disables_access_and_isolates_restart() {
         vec![1, 2]
     );
     journal.ack(&running_id, 2).unwrap();
-    assert!(!journal.pending().iter().any(|event| event.task_id == running_id));
+    assert!(!journal
+        .pending()
+        .iter()
+        .any(|event| event.task_id == running_id));
     drop(journal);
 }
 
@@ -722,7 +784,9 @@ async fn auto_mode_runs_in_order_and_deduplicates() {
         .iter()
         .all(|item| item.approval.as_deref() == Some("automatic")));
     let pending = harness.journal.pending();
-    assert!(!pending.iter().any(|event| event.status == "awaiting_approval"));
+    assert!(!pending
+        .iter()
+        .any(|event| event.status == "awaiting_approval"));
     assert!(pending.iter().any(|event| event.status == "queued"));
     harness.cleanup().await;
 }
@@ -755,7 +819,10 @@ async fn auto_mode_still_checks_roots_capabilities_and_switch() {
         .as_str()
         .unwrap()
         .to_string();
-    assert!(message.contains("授权目录"), "unexpected message: {message}");
+    assert!(
+        message.contains("授权目录"),
+        "unexpected message: {message}"
+    );
 
     harness
         .runner
@@ -914,7 +981,9 @@ async fn close_4401_stops_reconnecting() {
         .unwrap();
         let (mut sink, mut stream) = ws.split();
         sink.send(Message::Text(
-            json!({ "type": "welcome", "revision": 1 }).to_string().into(),
+            json!({ "type": "welcome", "revision": 1 })
+                .to_string()
+                .into(),
         ))
         .await
         .unwrap();
@@ -972,7 +1041,11 @@ async fn close_4401_stops_reconnecting() {
     assert!(!reconnected, "4401 关闭后不应重连");
     assert_eq!(accepted.load(Ordering::SeqCst), 1);
     assert!(!runner.policy().enabled);
-    assert!(runner.state().error.contains("解绑"), "unexpected error: {}", runner.state().error);
+    assert!(
+        runner.state().error.contains("解绑"),
+        "unexpected error: {}",
+        runner.state().error
+    );
     runner.shutdown().await;
     drop(runner);
     drop(journal);

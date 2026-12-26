@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use url::{Host, Url};
 
-use crate::protocol::{ExecuteTask, Policy, PolicyChange};
+use crate::protocol::{normalize_capabilities, ExecuteTask, Policy, PolicyChange, DEVICE_TOOLS};
 
 pub fn is_approval_mode(value: &str) -> bool {
     matches!(value, "confirm" | "auto")
@@ -33,6 +33,18 @@ pub fn validate_policy_change(change: &Value) -> Result<PolicyChange, String> {
                     _ => result.allow_command = Some(flag),
                 }
             }
+            "tools" => {
+                let tools = value.as_array().ok_or_else(invalid)?;
+                let mut seen = Vec::with_capacity(tools.len());
+                for tool in tools {
+                    let tool = tool.as_str().ok_or_else(invalid)?;
+                    if !DEVICE_TOOLS.contains(&tool) || seen.iter().any(|item| item == tool) {
+                        return Err(invalid());
+                    }
+                    seen.push(tool.to_string());
+                }
+                result.tools = Some(seen);
+            }
             _ => return Err(invalid()),
         }
     }
@@ -55,9 +67,13 @@ pub fn requires_approval(operation: &str, mode: Option<&str>) -> bool {
 
 fn capability_for(operation: &str) -> Option<&'static str> {
     match operation {
-        "read" | "grep" | "find" | "ls" | "list_files" | "read_file" => Some("files.read"),
-        "write" | "edit" | "write_file" => Some("files.write"),
-        "shell" | "run_command" => Some("command.run"),
+        "read" | "read_file" => Some("read"),
+        "write" | "write_file" => Some("write"),
+        "edit" => Some("edit"),
+        "shell" | "run_command" => Some("shell"),
+        "grep" => Some("grep"),
+        "find" => Some("find"),
+        "ls" | "list_files" => Some("ls"),
         _ => None,
     }
 }
@@ -67,9 +83,9 @@ pub fn assert_permission(task: &ExecuteTask, policy: &Policy, now_ms: i64) -> Re
     if !policy.enabled || policy.revision != task.revision {
         return Err("本机访问已关闭或授权已变更".to_string());
     }
-    let capability =
-        capability_for(&task.operation).ok_or_else(|| "本机未授权此操作".to_string())?;
-    if !policy.capabilities.iter().any(|item| item == capability) {
+    let tool = capability_for(&task.operation).ok_or_else(|| "本机未授权此操作".to_string())?;
+    let capabilities = normalize_capabilities(&policy.capabilities);
+    if !capabilities.iter().any(|item| item == tool) {
         return Err("本机未授权此操作".to_string());
     }
     if now_ms as f64 >= task.expires_at * 1000.0 {

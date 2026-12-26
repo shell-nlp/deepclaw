@@ -20,16 +20,54 @@ from deepclaw.web_backend.devices.models import Device, DevicePairing, DeviceTas
 from deepclaw.web_backend.devices.schemas import DevicePolicyRequest, DeviceEventRequest
 
 TERMINAL = frozenset({"succeeded", "failed", "cancelled", "rejected", "uncertain"})
-CAPABILITIES = {
-    "read": "files.read",
-    "grep": "files.read",
-    "find": "files.read",
-    "ls": "files.read",
-    "write": "files.write",
-    "edit": "files.write",
-    "shell": "command.run",
+DEVICE_TOOL_NAMES = ("read", "write", "edit", "shell", "grep", "find", "ls")
+LIGHTWEIGHT_TOOL_NAMES = ("read", "write", "edit", "shell")
+LEGACY_CAPABILITY_TOOLS = {
+    "files.read": ("read", "grep", "find", "ls"),
+    "files.write": ("write", "edit"),
+    "command.run": ("shell",),
+}
+LEGACY_OPERATION_NAMES = {
+    "read_file": "read",
+    "write_file": "write",
+    "list_files": "ls",
+    "run_command": "shell",
 }
 ONLINE_SECONDS = 30
+
+
+def normalize_operation(operation: str) -> str:
+    """把历史操作名统一为当前设备工具名。
+
+    Args:
+        operation: 服务端收到的工具操作名。
+    """
+    return LEGACY_OPERATION_NAMES.get(operation, operation)
+
+
+def enabled_tools(capabilities: list[str]) -> list[str]:
+    """从新工具名或旧能力组中计算实际启用的工具。
+
+    Args:
+        capabilities: 客户端上报的能力或工具列表。
+    """
+    selected = set()
+    for capability in capabilities:
+        if capability in DEVICE_TOOL_NAMES:
+            selected.add(capability)
+        else:
+            selected.update(LEGACY_CAPABILITY_TOOLS.get(capability, ()))
+    return [tool for tool in DEVICE_TOOL_NAMES if tool in selected]
+
+
+def tool_enabled(capabilities: list[str], operation: str) -> bool:
+    """判断当前设备是否启用指定工具。
+
+    Args:
+        capabilities: 客户端上报的能力或工具列表。
+        operation: 当前工具操作名。
+    """
+    return normalize_operation(operation) in enabled_tools(capabilities)
 
 
 def digest(value: str) -> str:
@@ -208,7 +246,7 @@ class DeviceStore:
                 Device.id == device_id, Device.connection_id == connection_id,
                 Device.revoked == False, Device.revision < policy.revision,  # noqa: E712
             ).values(enabled=policy.enabled, revision=policy.revision,
-                     capabilities=list(set(policy.capabilities)), roots=policy.roots, last_seen=time.time()))
+                     capabilities=enabled_tools(policy.capabilities), roots=policy.roots, last_seen=time.time()))
             if not result.rowcount:
                 raise ValueError("授权版本已失效，请重新连接")
             await session.exec(update(DeviceTask).where(DeviceTask.device_id == device_id,
@@ -238,7 +276,7 @@ class DeviceStore:
                 raise ValueError("设备不可用")
             if not device.enabled or device.last_seen < time.time() - ONLINE_SECONDS or not device.connection_id:
                 raise ValueError("设备离线或本机访问已关闭")
-            if CAPABILITIES.get(operation) not in device.capabilities:
+            if not tool_enabled(device.capabilities, operation):
                 raise ValueError("本机未授权此操作")
             task = DeviceTask(id=key, device_id=device_id, owner_user_id=user_id, operation=operation,
                               arguments=arguments, revision=device.revision, thread_id=thread_id,

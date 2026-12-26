@@ -1,7 +1,8 @@
-export type Capability = 'files.read' | 'files.write' | 'command.run'
+export type DeviceToolName = 'read' | 'write' | 'edit' | 'shell' | 'grep' | 'find' | 'ls'
+export type Capability = 'files.read' | 'files.write' | 'command.run' | DeviceToolName
 export type Operation = 'read' | 'write' | 'edit' | 'shell' | 'grep' | 'find' | 'ls' | 'list_files' | 'read_file' | 'write_file' | 'run_command'
 export type ApprovalMode = 'confirm' | 'auto'
-export type PolicyChange = { enabled?: boolean; allowWrite?: boolean; allowCommand?: boolean; approvalMode?: ApprovalMode }
+export type PolicyChange = { enabled?: boolean; allowWrite?: boolean; allowCommand?: boolean; approvalMode?: ApprovalMode; tools?: DeviceToolName[] }
 export type TaskStatus = 'queued' | 'awaiting_approval' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'rejected' | 'uncertain'
 export interface Policy { enabled: boolean; revision: number; capabilities: Capability[]; roots: string[]; approvalMode: ApprovalMode }
 export interface ExecuteTask { type: 'execute'; task_id: string; revision: number; operation: Operation; arguments: Record<string, unknown>; expires_at: number }

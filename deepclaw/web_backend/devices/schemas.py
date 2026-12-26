@@ -72,7 +72,10 @@ class DevicePolicyRequest(BaseModel):
     type: Literal["policy"] = "policy"
     enabled: bool
     revision: int = Field(ge=1)
-    capabilities: list[Literal["files.read", "files.write", "command.run"]] = Field(max_length=3)
+    capabilities: list[Literal[
+        "read", "write", "edit", "shell", "grep", "find", "ls",
+        "files.read", "files.write", "command.run",
+    ]] = Field(max_length=10)
     roots: list[str] = Field(max_length=32)
 
 

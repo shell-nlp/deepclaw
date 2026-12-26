@@ -266,6 +266,14 @@
   font-size: 12px;
 }
 
+.deviceHeadingActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .status {
   align-self: flex-start;
   padding: 4px 10px;
@@ -313,32 +321,90 @@
 }
 
 /* 能力矩阵：横向三段，用间距切分，不做嵌套卡片。 */
-.permissions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  padding: 16px 24px;
+.toolsSection {
+  padding: 18px 24px 20px;
   border-top: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-secondary);
 }
 
-.permissions > div {
+.toolsHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.toolsHeading h3 {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.toolsHeading p {
+  margin: 0;
+  color: var(--error);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: right;
+}
+
+.toolsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 20px;
+}
+
+.toolItem {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent);
+}
+
+.toolInfo {
   display: flex;
   flex-direction: column;
   gap: 3px;
   min-width: 0;
 }
 
-.permissions span {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.permissions strong {
+.toolInfo strong {
+  color: var(--text-primary);
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-primary);
+}
+
+.toolInfo code {
+  color: var(--text-muted);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.toolInfo span {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.toolStatus {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: right;
+}
+
+.toolStatus[data-available='true'] {
+  color: var(--success);
+  font-weight: 600;
 }
 
 .rootSection {
@@ -636,9 +702,27 @@
     padding-right: 18px;
   }
 
-  .permissions {
-    padding: 14px 18px;
-    gap: 12px;
+  .toolsSection {
+    padding: 16px 18px 18px;
+  }
+
+  .toolsGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .toolsHeading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .toolsHeading p {
+    text-align: left;
+  }
+
+  .deviceHeadingActions {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .revoke {

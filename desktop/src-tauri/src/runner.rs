@@ -21,7 +21,8 @@ use crate::executor::{execute, now_ms};
 use crate::journal::Journal;
 use crate::permissions::{assert_permission, is_approval_mode, requires_approval, server_url};
 use crate::protocol::{
-    is_terminal, Credentials, DesktopState, ExecuteTask, Policy, PolicyChange, TaskEvent,
+    is_terminal, normalize_capabilities, Credentials, DesktopState, ExecuteTask, Policy,
+    PolicyChange, TaskEvent,
 };
 
 pub type ChangedCallback = Arc<dyn Fn(DesktopState) + Send + Sync>;
@@ -34,6 +35,7 @@ pub struct PolicyPatch {
     pub approval_mode: Option<String>,
     pub roots: Option<Vec<String>>,
     pub capabilities: Option<Vec<String>>,
+    pub tools: Option<Vec<String>>,
 }
 
 impl From<PolicyChange> for PolicyPatch {
@@ -45,6 +47,7 @@ impl From<PolicyChange> for PolicyPatch {
             approval_mode: change.approval_mode,
             roots: None,
             capabilities: None,
+            tools: change.tools,
         }
     }
 }
@@ -71,7 +74,12 @@ pub struct Runner {
 
 impl Runner {
     pub fn new(journal: Arc<Journal>, changed: ChangedCallback) -> Self {
-        let policy = journal.boot();
+        let mut policy = journal.boot();
+        let normalized_capabilities = normalize_capabilities(&policy.capabilities);
+        if policy.capabilities != normalized_capabilities {
+            policy.capabilities = normalized_capabilities;
+            let _ = journal.set_policy(&policy);
+        }
         Self {
             journal,
             changed,
@@ -120,8 +128,16 @@ impl Runner {
         let (server, name, paired, connected, policy, error) = {
             let inner = self.inner.lock().unwrap();
             (
-                inner.credentials.as_ref().map(|item| item.server.clone()).unwrap_or_default(),
-                inner.credentials.as_ref().map(|item| item.name.clone()).unwrap_or_default(),
+                inner
+                    .credentials
+                    .as_ref()
+                    .map(|item| item.server.clone())
+                    .unwrap_or_default(),
+                inner
+                    .credentials
+                    .as_ref()
+                    .map(|item| item.name.clone())
+                    .unwrap_or_default(),
                 inner.credentials.is_some(),
                 inner.connected,
                 inner.policy.clone(),
@@ -216,17 +232,19 @@ impl Runner {
             if should_stop {
                 break;
             }
-            let delay = 1000u64
-                .saturating_mul(1u64 << old_retry.min(5))
-                .min(30000);
+            let delay = 1000u64.saturating_mul(1u64 << old_retry.min(5)).min(30000);
             tokio::time::sleep(Duration::from_millis(delay)).await;
         }
     }
 
-    async fn connect_once(self: &Arc<Self>, credentials: &Credentials) -> Result<Option<u16>, String> {
+    async fn connect_once(
+        self: &Arc<Self>,
+        credentials: &Credentials,
+    ) -> Result<Option<u16>, String> {
         let mut url = Url::parse(&credentials.server).map_err(|error| error.to_string())?;
         let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
-        url.set_scheme(scheme).map_err(|_| "服务器地址不合法".to_string())?;
+        url.set_scheme(scheme)
+            .map_err(|_| "服务器地址不合法".to_string())?;
         url.set_path("/api/devices/connect");
         url.set_query(None);
         url.set_fragment(None);
@@ -328,8 +346,8 @@ impl Runner {
             }
             "execute" => {
                 validate_task_fields(object, "任务格式不合法")?;
-                let task: ExecuteTask = serde_json::from_value(message)
-                    .map_err(|_| "任务格式不合法".to_string())?;
+                let task: ExecuteTask =
+                    serde_json::from_value(message).map_err(|_| "任务格式不合法".to_string())?;
                 self.accept(task);
                 Ok(())
             }
@@ -351,7 +369,11 @@ impl Runner {
                         arguments: object.get("arguments").cloned().unwrap_or(Value::Null),
                         expires_at: object
                             .get("expires_at")
-                            .and_then(|value| value.as_f64().or_else(|| value.as_i64().map(|item| item as f64)))
+                            .and_then(|value| {
+                                value
+                                    .as_f64()
+                                    .or_else(|| value.as_i64().map(|item| item as f64))
+                            })
                             .unwrap_or(0.0),
                     };
                     self.journal.insert(&task, false);
@@ -372,7 +394,9 @@ impl Runner {
                     let prefix = format!("{}:", task_id);
                     inner.event_sent.retain(|key| {
                         if let Some(rest) = key.strip_prefix(&prefix) {
-                            rest.parse::<i64>().map(|value| value > sequence).unwrap_or(true)
+                            rest.parse::<i64>()
+                                .map(|value| value > sequence)
+                                .unwrap_or(true)
                         } else {
                             true
                         }
@@ -403,7 +427,11 @@ impl Runner {
         }
         self.record(
             &task.task_id,
-            if automatic { "queued" } else { "awaiting_approval" },
+            if automatic {
+                "queued"
+            } else {
+                "awaiting_approval"
+            },
             "",
             None,
         );
@@ -445,25 +473,31 @@ impl Runner {
             if let Some(roots) = change.roots {
                 policy.roots = roots;
             }
-            if let Some(capabilities) = change.capabilities {
-                policy.capabilities = capabilities;
+            if let Some(tools) = change.tools {
+                policy.capabilities = normalize_capabilities(&tools);
+            } else if let Some(capabilities) = change.capabilities {
+                policy.capabilities = normalize_capabilities(&capabilities);
             }
             if let Some(allow_write) = change.allow_write {
                 if allow_write {
-                    if !policy.capabilities.iter().any(|item| item == "files.write") {
-                        policy.capabilities.push("files.write".to_string());
+                    for tool in ["write", "edit"] {
+                        if !policy.capabilities.iter().any(|item| item == tool) {
+                            policy.capabilities.push(tool.to_string());
+                        }
                     }
                 } else {
-                    policy.capabilities.retain(|item| item != "files.write");
+                    policy
+                        .capabilities
+                        .retain(|item| item != "write" && item != "edit");
                 }
             }
             if let Some(allow_command) = change.allow_command {
                 if allow_command {
-                    if !policy.capabilities.iter().any(|item| item == "command.run") {
-                        policy.capabilities.push("command.run".to_string());
+                    if !policy.capabilities.iter().any(|item| item == "shell") {
+                        policy.capabilities.push("shell".to_string());
                     }
                 } else {
-                    policy.capabilities.retain(|item| item != "command.run");
+                    policy.capabilities.retain(|item| item != "shell");
                 }
             }
             policy.revision = old.revision + 1;
@@ -539,12 +573,7 @@ impl Runner {
             }
         }
         if let Err(error) = assert_permission(&task.task, &self.policy(), now_ms()) {
-            self.record(
-                id,
-                "rejected",
-                "",
-                Some(json!({ "message": error })),
-            );
+            self.record(id, "rejected", "", Some(json!({ "message": error })));
             return Ok(());
         }
         let token = CancellationToken::new();
@@ -799,10 +828,18 @@ fn validate_task_fields(
         })
         .ok_or_else(|| message.to_string())?;
     let _ = task_id;
-    if !object.get("revision").map(Value::is_number).unwrap_or(false) {
+    if !object
+        .get("revision")
+        .map(Value::is_number)
+        .unwrap_or(false)
+    {
         return Err(message.to_string());
     }
-    if !object.get("expires_at").map(Value::is_number).unwrap_or(false) {
+    if !object
+        .get("expires_at")
+        .map(Value::is_number)
+        .unwrap_or(false)
+    {
         return Err(message.to_string());
     }
     match object.get("arguments") {

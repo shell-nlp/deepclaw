@@ -10,7 +10,7 @@ from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, ConfigDict, Field
 
-from deepclaw.web_backend.devices.store import get_device_store, CAPABILITIES, TERMINAL, ONLINE_SECONDS
+from deepclaw.web_backend.devices.store import enabled_tools, get_device_store, TERMINAL, ONLINE_SECONDS, tool_enabled
 
 
 class DevicePathRequest(BaseModel):
@@ -259,8 +259,8 @@ class DeviceToolsMiddleware(AgentMiddleware):
                    and (not selected or device.id == selected)]
         if not devices:
             return await handler(request)
-        capabilities = {capability for device in devices for capability in device.capabilities}
-        tools = [tool for operation, tool in self.device_tools.items() if CAPABILITIES[operation] in capabilities]
+        tools = [tool for operation, tool in self.device_tools.items()
+                 if any(tool_enabled(device.capabilities, operation) for device in devices)]
         # 内容为本次授权快照，不修改原始系统消息或共享图。
         context = json.dumps([{
             "device_id": device.id,
@@ -268,6 +268,7 @@ class DeviceToolsMiddleware(AgentMiddleware):
             "platform": device.platform,
             "roots": device.roots,
             "capabilities": device.capabilities,
+            "tools": enabled_tools(device.capabilities),
             "default_shell": "powershell" if device.platform.lower().startswith("win") else "bash",
         } for device in devices], ensure_ascii=False)
         content = list(request.system_message.content) if request.system_message and isinstance(request.system_message.content, list) else ([{"type": "text", "text": request.system_message.content}] if request.system_message else [])

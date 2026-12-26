@@ -16,7 +16,8 @@ use tokio::task::JoinHandle;
 
 use deepclaw_desktop_lib::protocol::DesktopUpdateState;
 use deepclaw_desktop_lib::updates::{
-    DesktopUpdates, LaunchInstaller, PrepareInstall, UpdateChanged, UPDATE_INTERVAL,
+    windows_installer_arguments, DesktopUpdates, LaunchInstaller, PrepareInstall, UpdateChanged,
+    UPDATE_INTERVAL,
 };
 
 async fn wait_until<F: FnMut() -> bool>(mut check: F) {
@@ -36,6 +37,14 @@ fn sha512_base64(bytes: &[u8]) -> String {
 #[test]
 fn automatic_update_interval_is_one_minute() {
     assert_eq!(UPDATE_INTERVAL, Duration::from_secs(60));
+}
+
+#[test]
+fn installer_arguments_restart_after_silent_update() {
+    let args = windows_installer_arguments();
+    assert!(args.contains(&"/S"));
+    assert!(args.contains(&"/R"));
+    assert!(args.contains(&"/UPDATE"));
 }
 
 fn manifest_json(version: &str, filename: &str, bytes: &[u8]) -> String {
@@ -234,10 +243,11 @@ impl UpdatesFixture {
             let sequence = sequence.clone();
             let installed = installed.clone();
             let launches = launches.clone();
-            Arc::new(move |path: PathBuf| {
+            Arc::new(move |path: PathBuf| -> Result<(), String> {
                 sequence.lock().unwrap().push("install");
                 launches.fetch_add(1, Ordering::SeqCst);
                 installed.lock().unwrap().push(path);
+                Ok(())
             })
         };
         let updates = DesktopUpdates::new(current, supported, changed, prepare, launch);

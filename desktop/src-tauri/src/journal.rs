@@ -37,7 +37,11 @@ impl Journal {
     pub fn get_json(&self, key: &str) -> Option<Value> {
         let connection = self.connection.lock().unwrap();
         let row: Option<String> = connection
-            .query_row("SELECT value FROM settings WHERE key=?", params![key], |row| row.get(0))
+            .query_row(
+                "SELECT value FROM settings WHERE key=?",
+                params![key],
+                |row| row.get(0),
+            )
             .optional()
             .ok()
             .flatten();
@@ -48,13 +52,17 @@ impl Journal {
         let text = serde_json::to_string(value).map_err(|error| error.to_string())?;
         let connection = self.connection.lock().unwrap();
         connection
-            .execute("INSERT OR REPLACE INTO settings VALUES (?,?)", params![key, text])
+            .execute(
+                "INSERT OR REPLACE INTO settings VALUES (?,?)",
+                params![key, text],
+            )
             .map_err(|error| error.to_string())?;
         Ok(())
     }
 
     pub fn get_string(&self, key: &str) -> Option<String> {
-        self.get_json(key).and_then(|value| value.as_str().map(str::to_string))
+        self.get_json(key)
+            .and_then(|value| value.as_str().map(str::to_string))
     }
 
     pub fn set_string(&self, key: &str, value: Option<&str>) -> Result<(), String> {
@@ -78,7 +86,9 @@ impl Journal {
     pub fn task(&self, id: &str) -> Option<LocalTask> {
         let connection = self.connection.lock().unwrap();
         let body: Option<String> = connection
-            .query_row("SELECT body FROM tasks WHERE id=?", params![id], |row| row.get(0))
+            .query_row("SELECT body FROM tasks WHERE id=?", params![id], |row| {
+                row.get(0)
+            })
             .optional()
             .ok()
             .flatten();
@@ -115,7 +125,12 @@ impl Journal {
     pub fn insert(&self, task: &ExecuteTask, automatic: bool) -> bool {
         let local = LocalTask {
             task: task.clone(),
-            status: if automatic { "queued" } else { "awaiting_approval" }.to_string(),
+            status: if automatic {
+                "queued"
+            } else {
+                "awaiting_approval"
+            }
+            .to_string(),
             output: String::new(),
             result: None,
             approval: Some(if automatic { "automatic" } else { "manual" }.to_string()),
@@ -126,18 +141,31 @@ impl Journal {
         };
         let connection = self.connection.lock().unwrap();
         connection
-            .execute("INSERT OR IGNORE INTO tasks(id,body) VALUES (?,?)", params![task.task_id, body])
+            .execute(
+                "INSERT OR IGNORE INTO tasks(id,body) VALUES (?,?)",
+                params![task.task_id, body],
+            )
             .map(|changes| changes > 0)
             .unwrap_or(false)
     }
 
-    pub fn event(&self, id: &str, status: &str, output: &str, result: Option<Value>) -> Result<TaskEvent, String> {
+    pub fn event(
+        &self,
+        id: &str,
+        status: &str,
+        output: &str,
+        result: Option<Value>,
+    ) -> Result<TaskEvent, String> {
         let mut connection = self.connection.lock().unwrap();
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| error.to_string())?;
         let (seq, body): (i64, String) = transaction
-            .query_row("SELECT seq,body FROM tasks WHERE id=?", params![id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_row(
+                "SELECT seq,body FROM tasks WHERE id=?",
+                params![id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
             .map_err(|_| "任务不存在".to_string())?;
         let mut task: LocalTask = serde_json::from_str(&body).map_err(|error| error.to_string())?;
         let sequence = seq + 1;
@@ -154,11 +182,17 @@ impl Journal {
         task.result = result;
         let updated = serde_json::to_string(&task).map_err(|error| error.to_string())?;
         transaction
-            .execute("UPDATE tasks SET seq=?,body=? WHERE id=?", params![sequence, updated, id])
+            .execute(
+                "UPDATE tasks SET seq=?,body=? WHERE id=?",
+                params![sequence, updated, id],
+            )
             .map_err(|error| error.to_string())?;
         let event_body = serde_json::to_string(&event).map_err(|error| error.to_string())?;
         transaction
-            .execute("INSERT INTO events VALUES (?,?,?)", params![id, sequence, event_body])
+            .execute(
+                "INSERT INTO events VALUES (?,?,?)",
+                params![id, sequence, event_body],
+            )
             .map_err(|error| error.to_string())?;
         transaction.commit().map_err(|error| error.to_string())?;
         Ok(event)
@@ -180,7 +214,10 @@ impl Journal {
     pub fn ack(&self, id: &str, sequence: i64) -> Result<(), String> {
         let connection = self.connection.lock().unwrap();
         connection
-            .execute("DELETE FROM events WHERE task_id=? AND seq<=?", params![id, sequence])
+            .execute(
+                "DELETE FROM events WHERE task_id=? AND seq<=?",
+                params![id, sequence],
+            )
             .map_err(|error| error.to_string())?;
         Ok(())
     }
@@ -195,7 +232,11 @@ impl Journal {
         policy.revision += 1;
         let _ = self.set_policy(&policy);
         for task in self.active() {
-            let status = if task.status == "running" { "uncertain" } else { "cancelled" };
+            let status = if task.status == "running" {
+                "uncertain"
+            } else {
+                "cancelled"
+            };
             let _ = self.event(
                 &task.task.task_id,
                 status,
@@ -205,5 +246,4 @@ impl Journal {
         }
         policy
     }
-
 }

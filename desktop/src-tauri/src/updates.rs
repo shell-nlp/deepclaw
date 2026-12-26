@@ -17,10 +17,19 @@ use crate::permissions::server_url;
 use crate::protocol::DesktopUpdateState;
 
 pub const UPDATE_INTERVAL: Duration = Duration::from_secs(60);
+pub const WINDOWS_INSTALLER_ARGUMENTS: [&str; 3] = ["/S", "/R", "/UPDATE"];
+
+/// 返回 Windows 更新安装器的静默、安装后重启和更新模式参数。
+///
+/// Args:
+///     无。
+pub fn windows_installer_arguments() -> &'static [&'static str] {
+    &WINDOWS_INSTALLER_ARGUMENTS
+}
 
 pub type UpdateChanged = Arc<dyn Fn(DesktopUpdateState) + Send + Sync>;
 pub type PrepareInstall = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
-pub type LaunchInstaller = Arc<dyn Fn(PathBuf) + Send + Sync>;
+pub type LaunchInstaller = Arc<dyn Fn(PathBuf) -> Result<(), String> + Send + Sync>;
 
 #[derive(Clone, Debug)]
 struct Manifest {
@@ -372,7 +381,21 @@ impl DesktopUpdates {
         if self.inner.lock().unwrap().disposed {
             return;
         }
-        (self.launch_installer)(path);
+        if let Err(error) = (self.launch_installer)(path.clone()) {
+            let snapshot = {
+                let mut inner = self.inner.lock().unwrap();
+                if inner.disposed {
+                    return;
+                }
+                inner.downloaded = Some(path);
+                inner.state.status = "ready".to_string();
+                inner.state.percent = Some(100);
+                inner.state.message =
+                    format!("安装程序启动失败：{error}。请重试或手动运行下载的安装包。");
+                inner.state.clone()
+            };
+            (self.changed)(snapshot);
+        }
     }
 
     async fn download_and_verify(

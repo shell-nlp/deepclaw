@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { DesktopState, DesktopBridge } from '../../shared/protocol'
-import { DeviceIcon, SettingRow, Toggle } from './Controls'
+import { DeviceIcon, Toggle } from './Controls'
 import { ApprovalModePicker } from './ApprovalModePicker'
 type Act = (action: (bridge: DesktopBridge) => Promise<void>) => Promise<boolean>
 
@@ -9,14 +9,9 @@ export function AccessPanel({ state, busy, act }: { state: DesktopState; busy: b
   const { policy } = state
   return <section className="access-panel" data-enabled={policy.enabled}>
     <div className="access-head"><div className="shield"><DeviceIcon kind="shield"/></div><span className="access-badge" role="status">{policy.enabled ? '本机访问已开启' : '本机访问已关闭'}</span></div>
-    <div className="access-main"><div><h2>{policy.enabled ? '智能体可以处理本机任务' : '你的电脑，由你掌控'}</h2><p>{policy.enabled ? '只能使用下方已开启的能力和授权目录。关闭本机访问后，将立即停止接收新任务。' : '开启后，智能体才能看到这台设备并使用已授权的能力。'}</p></div><Toggle label="允许本机访问" checked={policy.enabled} disabled={busy || !state.connected || !policy.roots.length} onChange={() => void act(bridge => bridge.policy({ enabled: !policy.enabled }))}/></div>
-    {!policy.roots.length && <p className="access-help">先在下方添加一个授权目录，再开启本机访问。</p>}
+    <div className="access-main"><div><h2>{policy.enabled ? '智能体可以访问本机' : '先开启本机访问'}</h2><p>{policy.enabled ? '只允许使用已选工具和授权目录。关闭本机访问后，所有本机任务都会停止。' : '开启后，智能体才能通过已选工具访问工作台和授权目录。'}</p></div><Toggle label="开启本机访问" checked={policy.enabled} disabled={busy || !state.connected || !policy.roots.length} onChange={() => void act(bridge => bridge.policy({ enabled: !policy.enabled }))}/></div>
+    {!policy.roots.length && <p className="access-help">请先添加一个授权目录，再开启本机访问。</p>}
     <ApprovalModePicker value={policy.approvalMode} disabled={busy} enabled={policy.enabled} onChange={approvalMode => void act(bridge => bridge.policy({ approvalMode }))}/>
-    <div className="permissions">
-      <SettingRow title="读取与搜索" control={<span className="permission-note">授权目录内</span>}>允许浏览目录、读取文件、搜索内容和查找文件。</SettingRow>
-      <SettingRow title="修改文件" control={<Toggle label="允许修改文件" checked={policy.capabilities.includes('files.write')} disabled={busy} onChange={() => void act(bridge => bridge.policy({ allowWrite: !policy.capabilities.includes('files.write') }))}/>}>{policy.approvalMode === 'auto' ? '开启后，在授权目录内自动写入和精确编辑，无需逐次确认。' : '每次写入或精确编辑前，都需要你在本机确认。'}</SettingRow>
-      <SettingRow title="运行命令" control={<Toggle label="允许运行命令" checked={policy.capabilities.includes('command.run')} disabled={busy} onChange={() => void act(bridge => bridge.policy({ allowCommand: !policy.capabilities.includes('command.run') }))}/>}>{policy.approvalMode === 'auto' ? '开启后自动执行 Bash 或 PowerShell，不再逐次询问。命令拥有当前账户权限。' : '执行前展示完整命令、Shell 和工作目录，由你确认。'}</SettingRow>
-    </div>
   </section>
 }
 

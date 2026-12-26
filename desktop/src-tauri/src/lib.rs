@@ -23,7 +23,9 @@ use crate::journal::Journal;
 use crate::permissions::{server_url, validate_policy_change};
 use crate::protocol::{Credentials, DesktopState, DesktopUpdateState, PolicyChange};
 use crate::runner::{ChangedCallback, PolicyPatch, Runner};
-use crate::updates::{DesktopUpdates, LaunchInstaller, PrepareInstall, UpdateChanged};
+use crate::updates::{
+    windows_installer_arguments, DesktopUpdates, LaunchInstaller, PrepareInstall, UpdateChanged,
+};
 
 struct AppState {
     journal: Arc<Journal>,
@@ -92,6 +94,25 @@ fn resolve_user_data_dir(app: &AppHandle) -> PathBuf {
     });
     let _ = std::fs::create_dir_all(&directory);
     directory
+}
+
+/// 配置 WebView2 独立数据目录，避免 Windows 更新后默认目录被旧进程锁定。
+/// Args:
+///     无。
+fn configure_webview_data_directory() {
+    #[cfg(windows)]
+    {
+        if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
+            if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+                let directory = PathBuf::from(local_app_data)
+                    .join("com.deepclaw.assistant")
+                    .join("webview2");
+                if std::fs::create_dir_all(&directory).is_ok() {
+                    std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", directory);
+                }
+            }
+        }
+    }
 }
 
 fn show_window(app: &AppHandle) {
@@ -308,6 +329,7 @@ async fn device_install_update(state: State<'_, AppState>) -> Result<(), String>
 }
 
 pub fn run() {
+    configure_webview_data_directory();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_window(app);
@@ -398,8 +420,12 @@ pub fn run() {
             });
             let launch_app = app.handle().clone();
             let launch_installer: LaunchInstaller = Arc::new(move |path: PathBuf| {
-                let _ = std::process::Command::new(&path).arg("/S").spawn();
+                std::process::Command::new(&path)
+                    .args(windows_installer_arguments())
+                    .spawn()
+                    .map_err(|_| "无法启动更新安装程序，请检查安全软件或安装包权限".to_string())?;
                 launch_app.exit(0);
+                Ok(())
             });
             let updates = DesktopUpdates::new(
                 env!("CARGO_PKG_VERSION"),

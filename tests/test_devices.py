@@ -13,7 +13,14 @@ from langchain_core.messages import SystemMessage, ToolMessage
 from deepclaw.web_backend.auth.dependencies import CurrentActor, get_current_actor
 from deepclaw.web_backend.devices.router import router, task_response
 from deepclaw.web_backend.devices.schemas import DevicePolicyRequest, DeviceEventRequest
-from deepclaw.web_backend.devices.store import DeviceStore, get_device_store
+from deepclaw.web_backend.devices.store import (
+    DEVICE_TOOL_NAMES,
+    LIGHTWEIGHT_TOOL_NAMES,
+    DeviceStore,
+    enabled_tools,
+    get_device_store,
+    tool_enabled,
+)
 from deepclaw.middleware.device_tools import DeviceToolsMiddleware, device_image_blocks
 
 
@@ -31,6 +38,23 @@ async def paired(store, user="alice", enabled=True):
     await store.policy(device_id, "connection-a", DevicePolicyRequest(enabled=enabled, revision=1,
         capabilities=["files.read", "files.write", "command.run"], roots=["D:\\工作"] ))
     return device_id, token
+
+
+def test_device_capabilities_support_independent_tools_and_legacy_groups():
+    """验证全量、轻量、自定义工具列表和旧能力组都能规范化。
+
+    Args:
+        无。
+    """
+    assert enabled_tools(list(DEVICE_TOOL_NAMES)) == list(DEVICE_TOOL_NAMES)
+    assert enabled_tools(list(LIGHTWEIGHT_TOOL_NAMES)) == list(LIGHTWEIGHT_TOOL_NAMES)
+    assert enabled_tools(["read", "grep", "ls"]) == ["read", "grep", "ls"]
+    assert enabled_tools(["files.read", "files.write", "command.run"]) == list(DEVICE_TOOL_NAMES)
+    assert tool_enabled(["files.read"], "read")
+    assert tool_enabled(["files.read"], "find")
+    assert tool_enabled(["files.write"], "edit")
+    assert tool_enabled(["command.run"], "shell")
+    assert not tool_enabled(["read"], "write")
 
 
 def test_pairing_is_single_use_and_credentials_are_hashed(tmp_path):
@@ -86,6 +110,47 @@ def test_tasks_enforce_owner_switch_and_idempotency(tmp_path):
                 await store.create_task(**{**arguments, "tool_call_id": "new-call"})
             with pytest.raises(ValueError):
                 await store.policy(device_id, "connection-a", DevicePolicyRequest(enabled=True, revision=1, capabilities=["files.read"], roots=[]))
+        finally:
+            await store.engine.dispose()
+    asyncio.run(run())
+
+
+def test_policy_persists_normalized_tools_and_enforces_each_tool(tmp_path):
+    """验证策略落库后只保留规范化工具，并按单个工具校验任务。
+
+    Args:
+        tmp_path: 隔离数据库目录。
+    """
+    async def run():
+        """提交自定义策略并验证读写权限边界。
+
+        Args:
+            无。
+        """
+        store = DeviceStore(f"sqlite:///{tmp_path / 'devices.db'}")
+        try:
+            device_id, _ = await paired(store)
+            device = await store.device(device_id)
+            assert device.capabilities == list(DEVICE_TOOL_NAMES)
+            await store.policy(device_id, "connection-a", DevicePolicyRequest(
+                enabled=True, revision=2, capabilities=["read", "shell"], roots=["D:/work"],
+            ))
+            device = await store.device(device_id)
+            assert device.capabilities == ["read", "shell"]
+            await store.create_task(
+                device_id=device_id, user_id="alice", operation="read",
+                arguments={"path": "D:/work/a.txt"}, thread_id="thread", tool_call_id="read-call",
+            )
+            await store.create_task(
+                device_id=device_id, user_id="alice", operation="run_command",
+                arguments={"command": "Get-ChildItem"}, thread_id="thread", tool_call_id="shell-call",
+            )
+            with pytest.raises(ValueError):
+                await store.create_task(
+                    device_id=device_id, user_id="alice", operation="write",
+                    arguments={"path": "D:/work/a.txt", "content": "x"},
+                    thread_id="thread", tool_call_id="write-call",
+                )
         finally:
             await store.engine.dispose()
     asyncio.run(run())
@@ -205,6 +270,70 @@ def test_device_api_ownership_and_real_websocket(tmp_path):
             assert disconnected.wait(3)
         assert client.get("/api/devices").json()["items"] == []
     asyncio.run(store.engine.dispose())
+
+
+def test_device_middleware_exposes_only_enabled_tools_and_context_tools(tmp_path):
+    """验证模型侧只暴露当前设备已启用的独立工具，并附带工具快照。
+
+    Args:
+        tmp_path: 隔离数据库目录。
+    """
+    async def run():
+        """使用自定义工具策略检查动态暴露结果。
+
+        Args:
+            无。
+        """
+        store = DeviceStore(f"sqlite:///{tmp_path / 'devices.db'}")
+
+        class Request:
+            """保留真实 override 行为的最小模型请求。"""
+
+            def __init__(self, state, tools=None, system_message=None):
+                """保存请求字段。
+
+                Args:
+                    state: 可信状态。
+                    tools: 工具列表。
+                    system_message: 系统消息。
+                """
+                self.state = state
+                self.tools = tools or []
+                self.system_message = system_message or SystemMessage(content="原提示")
+
+            def override(self, **changes):
+                """创建本轮请求副本。
+
+                Args:
+                    changes: 要覆盖的请求字段。
+                """
+                return Request(
+                    self.state,
+                    changes.get("tools", self.tools),
+                    changes.get("system_message", self.system_message),
+                )
+
+        async def handler(request):
+            """返回模型收到的请求。
+
+            Args:
+                request: 最终模型请求。
+            """
+            return request
+
+        try:
+            device_id, _ = await paired(store)
+            await store.policy(device_id, "connection-a", DevicePolicyRequest(
+                enabled=True, revision=2, capabilities=["read", "shell"], roots=["D:/work"],
+            ))
+            result = await DeviceToolsMiddleware(store).awrap_model_call(
+                Request({"user_id": "alice", "device_id": device_id}), handler,
+            )
+            assert {tool.name for tool in result.tools} == {"device_read", "device_shell"}
+            assert '"tools": ["read", "shell"]' in result.system_message.content[-1]["text"]
+        finally:
+            await store.engine.dispose()
+    asyncio.run(run())
 
 
 def test_device_middleware_hides_closed_devices_and_blocks_forged_tool(tmp_path):

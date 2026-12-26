@@ -48,6 +48,7 @@ const { DeviceDownload } = await import('../components/chat/management/devices/D
 const { DeviceConnectionPanel } = await import('../components/chat/management/devices/DeviceConnectionPanel.tsx')
 const { DeviceCopyField } = await import('../components/chat/management/devices/DeviceCopyField.tsx')
 const { DeviceTaskList } = await import('../components/chat/management/devices/DeviceTaskList.tsx')
+const { enabledDeviceTools } = await import('../../desktop/src/shared/deviceTools.ts')
 const { RbacManagementView } = await import('../components/chat/management/RbacManagementView.tsx')
 const { isDecisionAllowedForAllActions, updateValueAtPath } = await import('../components/chat/interrupt/utils.ts')
 const require = createRequire(import.meta.url)
@@ -137,9 +138,26 @@ test('设备选择默认不启用，网页仅展示授权并引导本机开启',
   assert.match(picker, /selected="">不使用本机设备/)
   assert.match(picker, /办公电脑/)
   const detail = renderToStaticMarkup(React.createElement(DeviceDetail, { device, busy: false, onRevoke() {} }))
+  assert.match(detail, /\u89e3\u7ed1\u8bbe\u5907/)
+  for (const toolName of ['\u8bfb\u53d6\u6587\u4ef6', '\u5199\u5165\u6587\u4ef6', '\u7cbe\u786e\u7f16\u8f91', '\u8fd0\u884c\u547d\u4ee4', '\u641c\u7d22\u5185\u5bb9', '\u67e5\u627e\u6587\u4ef6', '\u6d4f\u89c8\u76ee\u5f55']) {
+    assert.match(detail, new RegExp(toolName))
+  }
+  assert.match(detail, /\u672c\u673a\u8bbf\u95ee\u5df2\u5173\u95ed\uff0c\u4ee5\u4e0b\u5df2\u914d\u7f6e\u5de5\u5177\u6682\u4e0d\u53ef\u8c03\u7528/)
   assert.match(detail, /网页无法代为开启/)
   assert.doesNotMatch(detail, /role="switch"|已授权/)
   assert.match(detail, /D:\\工作/)
+  const offline = renderToStaticMarkup(React.createElement(DeviceDetail, { device: { ...device, online: false }, busy: false, onRevoke() {} }))
+  assert.match(offline, /设备当前离线/)
+  assert.match(offline, /上次上报的工具配置/)
+  assert.match(offline, /已配置，设备离线/)
+})
+
+test('桌面工具权限兼容全量、轻量和新旧能力混合', () => {
+  const policy = capabilities => ({ enabled: true, revision: 1, roots: [], approvalMode: 'confirm', capabilities })
+  assert.deepEqual(enabledDeviceTools(policy(['read','write','edit','shell','grep','find','ls'])), ['read','write','edit','shell','grep','find','ls'])
+  assert.deepEqual(enabledDeviceTools(policy(['read','write','edit','shell'])), ['read','write','edit','shell'])
+  assert.deepEqual(enabledDeviceTools(policy(['files.read','files.write','command.run'])), ['read','write','edit','shell','grep','find','ls'])
+  assert.deepEqual(enabledDeviceTools(policy(['read','files.write'])), ['read','write','edit'])
 })
 
 test('设备执行记录展示七个 device_ 工具对应的中文操作名', () => {

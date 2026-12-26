@@ -1,6 +1,6 @@
 [package]
 name = "deepclaw-desktop"
-version = "0.1.8"
+version = "0.1.9"
 description = "DeepClaw 本机助手"
 authors = ["DeepClaw"]
 edition = "2021"
