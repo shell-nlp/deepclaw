@@ -203,12 +203,13 @@
 - `deepclaw/web_backend/devices/installer.py`：公开安装包发布状态 `/api/devices/installer` 与 Windows x64 附件下载 `/api/devices/installer/windows-x64`，只分发 `.deepclaw/downloads/DeepClaw-Setup-x64.exe`。`desktop/scripts/publish-installer.mjs` 在 `pnpm package:win` 完成后自动发布；Docker 需只读挂载下载目录，详见 `docs/local-devices.md`。网页下载组件位于 `management/devices/DeviceDownload.tsx`，状态查询由 `hooks/useDeviceInstaller.ts` 承载。
 
 - `deepclaw/web_backend/devices/`：设备配对、用户归属管理、WSS 连接和共享数据库任务队列。`store.py` 使用 SQLModel 原生异步会话，只延迟创建 `devices`、`device_pairings`、`device_tasks`；默认复用统一业务元数据数据库（`PG_DATABASE_URL`，否则 `DEEPCLAW_HOME/deepclaw.db`）。应用关闭释放已创建连接池。
-- `deepclaw/middleware/device_tools.py`：每次模型调用按可信用户身份、在线授权和本轮 `device_id` 动态注入设备工具；执行再次校验，禁止回退服务端操作客户端路径。网页 `device_id=null` 禁用本轮设备工具。
-- `desktop/`：Electron + React + TypeScript 本机助手。`src/main` 承载连接、SQLite 去重、权限和进程执行，`src/preload` 只暴露固定 IPC，`src/renderer` 为控制台。总开关由本机控制，重启、断线后关闭。操作审批只有「请求批准」（默认，修改与命令逐次确认）和「完全访问权限」（已开启能力自动执行）两档，由 `src/renderer/components/ApprovalModePicker.tsx` 展示，类型及文案位于 `src/shared/approval.ts`，主进程独立校验并执行。模式保存在本机，不从服务端指令读取；旧配置回退请求批准。切换模式先取消旧任务，自动任务以 `queued` 状态串行执行，保留去重与终止保护。命令拥有当前账户权限，授权工作目录不是进程沙箱。
+- `deepclaw/middleware/device_tools.py`：每次模型调用按可信用户身份、在线授权和本轮 `device_id` 动态注入 7 个带 `device_` 前缀的工具：`device_read`、`device_write`、`device_edit`、`device_shell`、`device_grep`、`device_find`、`device_ls`。`device_edit` 使用唯一且不重叠的 `old_text/new_text`；`device_shell` 是 Bash/PowerShell 合并入口，`shell=auto` 按平台选择。执行再次校验，禁止回退服务端操作客户端路径。网页 `device_id=null` 禁用本轮设备工具。
+- `TODO-20261225-01`：设备图片读取代码已完成，待真实图片模型在线验收；未获明确授权前不要扩展图片压缩或多模型兼容。
+- `desktop/`：Tauri v2 + Rust + React + TypeScript 本机助手。`src-tauri/src/runner.rs` 承载连接、SQLite 去重、权限和任务串行，`src-tauri/src/executor.rs` 执行 `read/write/edit/shell/grep/find/ls`，`src/renderer` 为控制台。总开关由本机控制，重启、断线后关闭。操作审批只有「请求批准」（默认，写入、编辑和命令逐次确认）和「完全访问权限」（已开启能力自动执行）两档。Shell 只允许 `auto/bash/powershell` 固定适配模式，不接受任意可执行路径；命令拥有当前账户权限，授权工作目录不是进程沙箱。
 - 前端 `chat/management/DeviceManagementView.tsx` 编排设备管理，子组件位于 `management/devices/`；`hooks/useDevices.ts` 管理当前账号设备与选择，`shared/DevicePicker.tsx` 供聊天选择设备。网页仅展示权限和撤销凭据，不提供远程开启接口。
 - `management/devices/DeviceConnectionPanel.tsx` 在设备列表上方常驻展示当前网页 origin 作为服务器地址，生成配对码后在同一区域展示；`DeviceCopyField.tsx` 复用地址和配对码的复制、反馈及手动选择能力。地址只在浏览器挂载后获取，不包含路径、查询参数和哈希。
-- `desktop/src/main/updates.ts`：基于 electron-updater 每小时检查已配对服务器，只在本机用户点击后下载、停止任务并安装；禁止自动下载、退出自动安装和降级。`UpdatePanel.tsx` 独立展示版本与进度，preload 仅提供固定检查/安装 IPC。`devices/installer.py` 公开 `/api/devices/updates/latest.yml` 和固定命名的版本包、blockmap；发布器先分发版本文件，最后原子替换清单，禁止不同内容覆盖同一版本。需整体挂载 `.deepclaw/downloads`，不新增数据库迁移。
-- `/api/devices` 提供设备列表；`POST /pairings` 创建登录用户配对码，`POST /pairings/claim` 单次消费配对码；`DELETE /{device_id}` 撤销，`GET /{device_id}/tasks` 查询，`POST /{device_id}/tasks/{task_id}/cancel` 请求取消；`/connect` 是设备专用令牌鉴权的 WebSocket。
+- `desktop/src-tauri/src/updates.rs`：基于 Tauri 更新清单每分钟检查已配对服务器。更新必须是两段式：用户先点击下载并完成 SHA-512 校验，状态进入 `ready`；再次点击安装后才停止任务并自动启动安装程序。禁止自动下载、退出自动安装和降级。`UpdatePanel.tsx` 独立展示下载进度与安装确认。`devices/installer.py` 公开安装包状态与固定命名附件；发布器先分发版本文件，最后原子替换清单，禁止不同内容覆盖同一版本。需整体挂载 `.deepclaw/downloads`，不新增数据库迁移。
+- `/api/devices` 提供设备列表；`POST /pairings` 创建登录用户配对码；`POST /pairings/claim` 是公开入口，由一次性高熵配对码自身鉴权并原子消费，禁止追加登录用户令牌要求；`DELETE /{device_id}` 撤销，`GET /{device_id}/tasks` 查询，`POST /{device_id}/tasks/{task_id}/cancel` 请求取消；`/connect` 是设备专用令牌鉴权的 WebSocket。
 - 稳定任务 ID 和客户端执行前持久化阻止重复执行；事件序号去重，终止状态不回退；未知任务的取消也必须持久化。不得对 `uncertain` 自动重新执行。
 - 设备部署、权限边界和回退见 `docs/local-devices.md`。桌面验证：`cd desktop` 后执行 `pnpm build`、`pnpm test`；后端、网页测试仍遵守本文件原有并行约定。
 

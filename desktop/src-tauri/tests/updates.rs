@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 
 use deepclaw_desktop_lib::protocol::DesktopUpdateState;
 use deepclaw_desktop_lib::updates::{
-    DesktopUpdates, LaunchInstaller, PrepareInstall, UpdateChanged,
+    DesktopUpdates, LaunchInstaller, PrepareInstall, UpdateChanged, UPDATE_INTERVAL,
 };
 
 async fn wait_until<F: FnMut() -> bool>(mut check: F) {
@@ -31,6 +31,11 @@ async fn wait_until<F: FnMut() -> bool>(mut check: F) {
 
 fn sha512_base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(Sha512::digest(bytes))
+}
+
+#[test]
+fn automatic_update_interval_is_one_minute() {
+    assert_eq!(UPDATE_INTERVAL, Duration::from_secs(60));
 }
 
 fn manifest_json(version: &str, filename: &str, bytes: &[u8]) -> String {
@@ -142,7 +147,11 @@ async fn handle_http(
             break;
         }
         buffer.extend_from_slice(&chunk[..read]);
-        if buffer.windows(4).any(|window| window == b"\r\n\r\n".as_slice()) || buffer.len() > 65536 {
+        if buffer
+            .windows(4)
+            .any(|window| window == b"\r\n\r\n".as_slice())
+            || buffer.len() > 65536
+        {
             break;
         }
     }
@@ -289,7 +298,7 @@ async fn check_reports_available_without_downloading() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn install_downloads_verifies_and_runs_shutdown_then_install() {
+async fn download_waits_for_install_confirmation_then_runs_shutdown_and_install() {
     let bytes = b"installer-bytes-0.1.3".to_vec();
     let filename = "DeepClaw-Setup-x64-0.1.3.exe";
     let server = MockServer::start(
@@ -303,7 +312,7 @@ async fn install_downloads_verifies_and_runs_shutdown_then_install() {
     let gate = server.gate_download();
     let installer = fixture.updates.clone();
     let task = tokio::spawn(async move {
-        installer.install().await;
+        installer.download().await;
     });
     wait_until(|| {
         server
@@ -318,11 +327,24 @@ async fn install_downloads_verifies_and_runs_shutdown_then_install() {
         .set_server(None)
         .unwrap_err()
         .contains("正在更新"));
-    fixture.updates.install().await;
+    fixture.updates.download().await;
 
     gate.add_permits(1);
     task.await.unwrap();
-    assert_eq!(*fixture.sequence.lock().unwrap(), vec!["shutdown", "install"]);
+    assert_eq!(fixture.updates.snapshot().status, "ready");
+    assert_eq!(fixture.launches.load(Ordering::SeqCst), 0);
+    assert!(fixture.sequence.lock().unwrap().is_empty());
+    let installed = fixture.installed.lock().unwrap().clone();
+    assert!(installed.is_empty());
+    let downloaded = std::env::temp_dir().join("deepclaw-update-0.1.3.exe");
+    assert_eq!(std::fs::read(&downloaded).unwrap(), bytes);
+    fixture.updates.check().await;
+    assert_eq!(fixture.updates.snapshot().status, "ready");
+    fixture.updates.install().await;
+    assert_eq!(
+        *fixture.sequence.lock().unwrap(),
+        vec!["shutdown", "install"]
+    );
     assert_eq!(fixture.launches.load(Ordering::SeqCst), 1);
     let installed = fixture.installed.lock().unwrap().clone();
     assert_eq!(installed.len(), 1);
@@ -335,6 +357,9 @@ async fn install_downloads_verifies_and_runs_shutdown_then_install() {
     assert!(states
         .iter()
         .any(|state| state.status == "downloading" && state.percent == Some(0)));
+    assert!(states
+        .iter()
+        .any(|state| state.status == "ready" && state.percent == Some(100)));
     assert!(states
         .iter()
         .any(|state| state.status == "installing" && state.percent == Some(100)));
@@ -360,7 +385,7 @@ async fn download_failure_keeps_tasks_and_allows_retry() {
     let fixture = UpdatesFixture::new("0.1.2", true);
     fixture.updates.set_server(Some(&server.url())).unwrap();
     wait_until(|| fixture.updates.snapshot().status == "available").await;
-    fixture.updates.install().await;
+    fixture.updates.download().await;
     let snapshot = fixture.updates.snapshot();
     assert_eq!(snapshot.status, "error");
     assert!(!snapshot.message.contains("private-path"));
@@ -372,9 +397,15 @@ async fn download_failure_keeps_tasks_and_allows_retry() {
     server.set_download(Some(bytes.clone()));
     fixture.updates.check().await;
     assert_eq!(fixture.updates.snapshot().status, "available");
+    fixture.updates.download().await;
+    assert_eq!(fixture.updates.snapshot().status, "ready");
+    assert_eq!(fixture.launches.load(Ordering::SeqCst), 0);
     fixture.updates.install().await;
     assert_eq!(fixture.launches.load(Ordering::SeqCst), 1);
-    assert_eq!(*fixture.sequence.lock().unwrap(), vec!["shutdown", "install"]);
+    assert_eq!(
+        *fixture.sequence.lock().unwrap(),
+        vec!["shutdown", "install"]
+    );
     let installed = fixture.installed.lock().unwrap().clone();
     assert_eq!(
         installed[0].file_name().unwrap().to_string_lossy(),
@@ -396,6 +427,7 @@ async fn check_failure_unpaired_generation_and_unsupported() {
 
     fixture.updates.check().await;
     fixture.updates.install().await;
+    fixture.updates.download().await;
     assert!(server.request_paths().is_empty());
     assert_eq!(fixture.updates.snapshot().status, "idle");
     assert_eq!(fixture.launches.load(Ordering::SeqCst), 0);
@@ -405,6 +437,7 @@ async fn check_failure_unpaired_generation_and_unsupported() {
     assert!(!fixture.updates.snapshot().message.contains("private-path"));
     assert!(!fixture.updates.snapshot().message.contains("/api/"));
     fixture.updates.install().await;
+    fixture.updates.download().await;
     assert_eq!(fixture.launches.load(Ordering::SeqCst), 0);
     assert!(fixture.sequence.lock().unwrap().is_empty());
 
@@ -456,7 +489,7 @@ async fn dispose_during_download_skips_install() {
     let gate = server.gate_download();
     let installer = fixture.updates.clone();
     let task = tokio::spawn(async move {
-        installer.install().await;
+        installer.download().await;
     });
     wait_until(|| {
         server

@@ -47,6 +47,7 @@ const { DeviceDetail } = await import('../components/chat/management/devices/Dev
 const { DeviceDownload } = await import('../components/chat/management/devices/DeviceDownload.tsx')
 const { DeviceConnectionPanel } = await import('../components/chat/management/devices/DeviceConnectionPanel.tsx')
 const { DeviceCopyField } = await import('../components/chat/management/devices/DeviceCopyField.tsx')
+const { DeviceTaskList } = await import('../components/chat/management/devices/DeviceTaskList.tsx')
 const { RbacManagementView } = await import('../components/chat/management/RbacManagementView.tsx')
 const { isDecisionAllowedForAllActions, updateValueAtPath } = await import('../components/chat/interrupt/utils.ts')
 const require = createRequire(import.meta.url)
@@ -139,6 +140,17 @@ test('设备选择默认不启用，网页仅展示授权并引导本机开启',
   assert.match(detail, /网页无法代为开启/)
   assert.doesNotMatch(detail, /role="switch"|已授权/)
   assert.match(detail, /D:\\工作/)
+})
+
+test('设备执行记录展示七个 device_ 工具对应的中文操作名', () => {
+  const operations = {
+    read: '读取文件', write: '写入文件', edit: '精确编辑', shell: '运行命令', grep: '搜索内容', find: '查找文件', ls: '浏览目录',
+  }
+  const tasks = Object.keys(operations).map((operation, index) => ({
+    id: String(index), device_id: 'device-a', operation, arguments: { path: 'D:\\工作' }, status: 'succeeded', output: '', result: null, cancel_requested: false, created_at: index,
+  }))
+  const html = renderToStaticMarkup(React.createElement(DeviceTaskList, { tasks, busy: '', onCancel() {} }))
+  for (const label of Object.values(operations)) assert.match(html, new RegExp(label))
 })
 
 test('渠道任务区分执行和投递状态，只对已有结果提供补发', () => {

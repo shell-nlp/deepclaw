@@ -16,11 +16,10 @@ use crate::executor::now_ms;
 use crate::permissions::server_url;
 use crate::protocol::DesktopUpdateState;
 
-pub const UPDATE_INTERVAL: Duration = Duration::from_secs(60 * 60);
+pub const UPDATE_INTERVAL: Duration = Duration::from_secs(60);
 
 pub type UpdateChanged = Arc<dyn Fn(DesktopUpdateState) + Send + Sync>;
-pub type PrepareInstall =
-    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+pub type PrepareInstall = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 pub type LaunchInstaller = Arc<dyn Fn(PathBuf) + Send + Sync>;
 
 #[derive(Clone, Debug)]
@@ -37,6 +36,7 @@ struct Inner {
     checking: bool,
     disposed: bool,
     manifest: Option<Manifest>,
+    downloaded: Option<PathBuf>,
 }
 
 pub struct DesktopUpdates {
@@ -74,6 +74,7 @@ impl DesktopUpdates {
                 checking: false,
                 disposed: false,
                 manifest: None,
+                downloaded: None,
             }),
             client,
             supported,
@@ -122,6 +123,7 @@ impl DesktopUpdates {
             inner.server = origin.clone();
             inner.generation += 1;
             inner.manifest = None;
+            inner.downloaded = None;
             let current = inner.state.current_version.clone();
             let mut state = DesktopUpdateState::new(&current, self.supported);
             state.message = if !self.supported {
@@ -133,7 +135,7 @@ impl DesktopUpdates {
             } else if !origin.is_empty() {
                 "等待检查更新。".to_string()
             } else {
-                "配对服务器后，每小时自动检查更新。".to_string()
+                "配对服务器后，每分钟自动检查更新。".to_string()
             };
             inner.state = state.clone();
             (state, !origin.is_empty())
@@ -158,6 +160,7 @@ impl DesktopUpdates {
                     || inner.server.is_empty()
                     || inner.checking
                     || is_busy(&inner.state.status)
+                    || inner.state.status == "ready"
                 {
                     return;
                 }
@@ -165,7 +168,11 @@ impl DesktopUpdates {
                 inner.state.status = "checking".to_string();
                 inner.state.message = "正在检查新版本…".to_string();
                 let snapshot = inner.state.clone();
-                let values = (inner.server.clone(), inner.generation, snapshot.latest_version.clone());
+                let values = (
+                    inner.server.clone(),
+                    inner.generation,
+                    snapshot.latest_version.clone(),
+                );
                 drop(inner);
                 (self.changed)(snapshot);
                 values
@@ -182,7 +189,8 @@ impl DesktopUpdates {
                             inner.state.latest_version = Some(manifest.version.clone());
                             inner.state.percent = None;
                             inner.state.last_checked_at = Some(now_ms());
-                            inner.state.message = "新版本已发布，点击后才会下载和安装。".to_string();
+                            inner.state.message =
+                                "新版本已发布，点击后才会下载和安装。".to_string();
                             inner.manifest = Some(manifest);
                         }
                         Ok(None) => {
@@ -190,7 +198,7 @@ impl DesktopUpdates {
                             inner.state.latest_version = None;
                             inner.state.percent = None;
                             inner.state.last_checked_at = Some(now_ms());
-                            inner.state.message = "当前已是最新版本，每小时自动检查。".to_string();
+                            inner.state.message = "当前已是最新版本，每分钟自动检查。".to_string();
                             inner.manifest = None;
                         }
                         Err(_) => {
@@ -215,7 +223,10 @@ impl DesktopUpdates {
     }
 
     async fn fetch_manifest(&self, server: &str) -> Result<Option<Manifest>, String> {
-        let url = format!("{}/api/devices/updates/latest.yml", server.trim_end_matches('/'));
+        let url = format!(
+            "{}/api/devices/updates/latest.yml",
+            server.trim_end_matches('/')
+        );
         let response = self
             .client
             .get(url)
@@ -225,7 +236,10 @@ impl DesktopUpdates {
         if !response.status().is_success() {
             return Err("check failed".to_string());
         }
-        let text = response.text().await.map_err(|_| "check failed".to_string())?;
+        let text = response
+            .text()
+            .await
+            .map_err(|_| "check failed".to_string())?;
         let value: Value = serde_json::from_str(&text).map_err(|_| "check failed".to_string())?;
         let version = value
             .get("version")
@@ -277,8 +291,8 @@ impl DesktopUpdates {
         }
     }
 
-    /// 用户主动点击后下载，经完整性校验成功才停止任务并安装重启。
-    pub async fn install(self: &Arc<Self>) {
+    /// 用户主动点击后只下载并校验更新，等待第二次明确点击安装。
+    pub async fn download(self: &Arc<Self>) {
         let (server, manifest) = {
             let mut inner = self.inner.lock().unwrap();
             if inner.disposed || is_busy(&inner.state.status) || inner.checking {
@@ -292,8 +306,7 @@ impl DesktopUpdates {
             };
             inner.state.status = "downloading".to_string();
             inner.state.percent = Some(0);
-            inner.state.message =
-                "正在下载更新，完成后将关闭本机访问并重启助手。".to_string();
+            inner.state.message = "正在下载更新，完成后会提示你确认安装。".to_string();
             let snapshot = inner.state.clone();
             let values = (inner.server.clone(), manifest);
             drop(inner);
@@ -308,17 +321,13 @@ impl DesktopUpdates {
                 }
                 let snapshot = {
                     let mut inner = self.inner.lock().unwrap();
-                    inner.state.status = "installing".to_string();
+                    inner.downloaded = Some(path);
+                    inner.state.status = "ready".to_string();
                     inner.state.percent = Some(100);
-                    inner.state.message = "正在停止本机任务并安装更新…".to_string();
+                    inner.state.message = "更新已下载，点击“安装并重启”完成安装。".to_string();
                     inner.state.clone()
                 };
                 (self.changed)(snapshot);
-                (self.prepare_install)().await;
-                if self.inner.lock().unwrap().disposed {
-                    return;
-                }
-                (self.launch_installer)(path);
             }
             Err(_) => {
                 let snapshot = {
@@ -326,10 +335,11 @@ impl DesktopUpdates {
                     if inner.disposed {
                         return;
                     }
+                    inner.downloaded = None;
                     inner.state.status = "error".to_string();
                     inner.state.percent = None;
                     inner.state.message =
-                        "更新未完成，请重新检查后重试。助手不会在退出时自动安装。".to_string();
+                        "更新下载失败，请重新检查后重试。助手不会在退出时自动安装。".to_string();
                     inner.state.clone()
                 };
                 (self.changed)(snapshot);
@@ -337,7 +347,39 @@ impl DesktopUpdates {
         }
     }
 
-    async fn download_and_verify(&self, server: &str, manifest: &Manifest) -> Result<PathBuf, String> {
+    /// 用户完成下载后再次点击，停止本机任务并启动安装程序。
+    pub async fn install(self: &Arc<Self>) {
+        let path = {
+            let mut inner = self.inner.lock().unwrap();
+            if inner.disposed || is_busy(&inner.state.status) || inner.checking {
+                return;
+            }
+            if inner.state.status != "ready" {
+                return;
+            }
+            let Some(path) = inner.downloaded.take() else {
+                return;
+            };
+            inner.state.status = "installing".to_string();
+            inner.state.percent = Some(100);
+            inner.state.message = "正在停止本机任务并安装更新…".to_string();
+            let snapshot = inner.state.clone();
+            drop(inner);
+            (self.changed)(snapshot);
+            path
+        };
+        (self.prepare_install)().await;
+        if self.inner.lock().unwrap().disposed {
+            return;
+        }
+        (self.launch_installer)(path);
+    }
+
+    async fn download_and_verify(
+        &self,
+        server: &str,
+        manifest: &Manifest,
+    ) -> Result<PathBuf, String> {
         let url = format!(
             "{}/api/devices/updates/{}",
             server.trim_end_matches('/'),
@@ -364,7 +406,9 @@ impl DesktopUpdates {
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|_| "download failed".to_string())?;
-            file.write_all(&chunk).await.map_err(|_| "download failed".to_string())?;
+            file.write_all(&chunk)
+                .await
+                .map_err(|_| "download failed".to_string())?;
             hasher.update(&chunk);
             downloaded += chunk.len() as u64;
             if total > 0 {
@@ -390,7 +434,9 @@ impl DesktopUpdates {
                 }
             }
         }
-        file.flush().await.map_err(|_| "download failed".to_string())?;
+        file.flush()
+            .await
+            .map_err(|_| "download failed".to_string())?;
         drop(file);
         let digest = BASE64.encode(hasher.finalize());
         if digest != manifest.sha512 {

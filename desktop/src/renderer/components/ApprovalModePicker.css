@@ -20,7 +20,14 @@
 .approval-mode-check svg{width:15px;height:15px;vertical-align:top}
 .approval-mode-option[data-selected=true] .approval-mode-check{background:var(--blue);border-color:var(--blue);color:#fff}
 .approval-mode-option[data-mode=auto][data-selected=true] .approval-mode-check{background:#ac702d;border-color:#ac702d}
-.approval-mode-boundary{font-size:11px;color:#65758c;line-height:1.9;margin:13px 0 0}
+.approval-mode-confirm{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-top:13px;padding:14px 15px;border:1px solid #d9aa78;border-radius:9px;background:#fff8ee}
+.approval-mode-confirm strong{font-size:12px;color:#7f4b16}
+.approval-mode-confirm p{font-size:12px;line-height:1.75;color:#72563b;margin:6px 0 0;max-width:58ch}
+.approval-mode-confirm-actions{display:flex;gap:8px;flex-shrink:0}
+.danger-button{border:1px solid #a85a38;background:#a85a38;color:#fff;padding:8px 12px;border-radius:7px;font-size:12px;font-weight:600}
+.danger-button:hover{background:#944b2d}
+.approval-mode-boundary{font-size:12px;color:#596b82;line-height:1.85;margin:13px 0 0}
 .approval-mode-boundary strong{font-weight:600;color:#976022}
-.approval-mode-footnote{font-size:10px;line-height:1.8;color:#7a8697;margin:5px 0 0}
+.approval-mode-footnote{font-size:11px;line-height:1.8;color:#718096;margin:6px 0 0}
 @media(max-width:900px){.approval-mode-options{grid-template-columns:1fr}}
+@media(max-width:760px){.approval-mode-confirm{flex-direction:column}.approval-mode-confirm-actions{width:100%;justify-content:flex-end}}

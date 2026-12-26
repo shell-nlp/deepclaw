@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const TERMINAL_STATUSES: [&str; 5] = ["succeeded", "failed", "cancelled", "rejected", "uncertain"];
+pub const TERMINAL_STATUSES: [&str; 5] =
+    ["succeeded", "failed", "cancelled", "rejected", "uncertain"];
 
 pub fn is_terminal(status: &str) -> bool {
     TERMINAL_STATUSES.contains(&status)
@@ -131,7 +132,7 @@ impl DesktopUpdateState {
             percent: None,
             last_checked_at: None,
             message: if supported {
-                "配对服务器后，每小时自动检查更新。"
+                "配对服务器后，每分钟自动检查更新。"
             } else if cfg!(target_os = "windows") {
                 "开发环境不安装更新，请使用 Windows 安装版。"
             } else {

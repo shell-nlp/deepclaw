@@ -39,7 +39,11 @@ def task_response(task) -> DeviceTaskResponse:
     Args:
         task: 持久化任务。
     """
-    return DeviceTaskResponse(**task.model_dump())
+    data = task.model_dump()
+    result = data.get("result")
+    if isinstance(result, dict) and result.get("kind") == "image" and isinstance(result.get("data"), str):
+        data["result"] = {**result, "data": f"<omitted {len(result['data'])} base64 chars>"}
+    return DeviceTaskResponse(**data)
 
 
 @router.get("", response_model=DeviceListResponse)
@@ -68,9 +72,10 @@ async def create_pairing(actor: CurrentActor = Depends(require_authenticated_act
 
 
 @router.post("/pairings/claim", response_model=PairingClaimResponse)
-async def claim_pairing(request: PairingClaimRequest, store: DeviceStore = Depends(get_device_store),
-                        _permission: CurrentActor = Depends(require_permission("/api/devices/*", "write"))):
+async def claim_pairing(request: PairingClaimRequest, store: DeviceStore = Depends(get_device_store)):
     """一次性领取设备凭据，高熵配对码不进入 URL。
+
+    配对码本身就是一次性高熵凭证；桌面客户端尚未登录，因此该入口不能要求用户令牌。
 
     Args:
         request: 配对码及设备名称。

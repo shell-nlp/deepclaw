@@ -20,7 +20,15 @@ from deepclaw.web_backend.devices.models import Device, DevicePairing, DeviceTas
 from deepclaw.web_backend.devices.schemas import DevicePolicyRequest, DeviceEventRequest
 
 TERMINAL = frozenset({"succeeded", "failed", "cancelled", "rejected", "uncertain"})
-CAPABILITIES = {"list_files": "files.read", "read_file": "files.read", "write_file": "files.write", "run_command": "command.run"}
+CAPABILITIES = {
+    "read": "files.read",
+    "grep": "files.read",
+    "find": "files.read",
+    "ls": "files.read",
+    "write": "files.write",
+    "edit": "files.write",
+    "shell": "command.run",
+}
 ONLINE_SECONDS = 30
 
 

@@ -16,10 +16,14 @@ export function useDesktop() {
     return () => { active = false; unsubscribe() }
   }, [bridge])
   const act = useCallback(async (action: (bridge: DesktopBridge) => Promise<void>) => {
-    if (!bridge || busy) return
+    if (!bridge || busy) return false
     setBusy(true); setError('')
-    try { await action(bridge) }
-    catch (reason) { setError(String((reason as Error).message).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')) }
+    try { await action(bridge); return true }
+    catch (reason) {
+      const message = typeof reason === 'string' ? reason : (reason as Error)?.message
+      setError(String(message || '操作失败，请重试').replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''))
+      return false
+    }
     finally { setBusy(false) }
   }, [bridge, busy])
   return { state, error, busy, act }

@@ -14,6 +14,7 @@ export const desktopBridge: DesktopBridge = {
   unpair: () => invoke<void>('device_unpair'),
   updateState: () => invoke<DesktopUpdateState>('device_update_state'),
   checkUpdate: () => invoke<void>('device_check_update'),
+  downloadUpdate: () => invoke<void>('device_download_update'),
   installUpdate: () => invoke<void>('device_install_update'),
   subscribeUpdate: listener => {
     let unlisten: (() => void) | undefined

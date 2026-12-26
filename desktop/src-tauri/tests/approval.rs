@@ -148,8 +148,15 @@ fn delayed_order_command() -> (String, Vec<String>) {
 #[test]
 fn approval_matrix_and_policy_change_validation() {
     for mode in [Some("confirm"), Some("auto"), None, Some("unknown")] {
+        for operation in ["read", "grep", "find", "ls"] {
+            assert!(!requires_approval(operation, mode));
+        }
         assert!(!requires_approval("read_file", mode));
         assert!(!requires_approval("list_files", mode));
+        for operation in ["write", "edit"] {
+            assert_eq!(requires_approval(operation, mode), mode != Some("auto"));
+        }
+        assert_eq!(requires_approval("shell", mode), mode != Some("auto"));
         assert_eq!(requires_approval("write_file", mode), mode != Some("auto"));
         assert_eq!(requires_approval("run_command", mode), mode != Some("auto"));
     }
@@ -176,6 +183,10 @@ fn approval_matrix_and_policy_change_validation() {
 fn permission_checks_cover_switch_revision_capability_and_expiry() {
     let dir = tempfile::tempdir().unwrap();
     let policy = full_policy(dir.path());
+    for operation in ["read", "grep", "find", "ls", "write", "edit", "shell"] {
+        let item = task(operation, json!({}), operation, 7);
+        assert!(assert_permission(&item, &policy, now_ms()).is_ok(), "operation={operation}");
+    }
     let read = task("read_file", json!({}), "a", 7);
     assert!(assert_permission(&read, &policy, now_ms()).is_ok());
 

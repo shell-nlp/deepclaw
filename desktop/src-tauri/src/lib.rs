@@ -21,9 +21,7 @@ use tauri_plugin_notification::NotificationExt;
 
 use crate::journal::Journal;
 use crate::permissions::{server_url, validate_policy_change};
-use crate::protocol::{
-    Credentials, DesktopState, DesktopUpdateState, PolicyChange,
-};
+use crate::protocol::{Credentials, DesktopState, DesktopUpdateState, PolicyChange};
 use crate::runner::{ChangedCallback, PolicyPatch, Runner};
 use crate::updates::{DesktopUpdates, LaunchInstaller, PrepareInstall, UpdateChanged};
 
@@ -74,7 +72,11 @@ fn resolve_user_data_dir(app: &AppHandle) -> PathBuf {
         } else if cfg!(target_os = "macos") {
             std::env::var_os("HOME")
                 .map(PathBuf::from)
-                .map(|base| base.join("Library").join("Application Support").join("deepclaw-desktop"))
+                .map(|base| {
+                    base.join("Library")
+                        .join("Application Support")
+                        .join("deepclaw-desktop")
+                })
                 .or_else(|| app.path().app_data_dir().ok())
                 .unwrap_or_else(|| std::env::temp_dir().join("deepclaw-desktop"))
         } else {
@@ -158,7 +160,10 @@ async fn device_pair(
         .build()
         .map_err(|_| "配对失败，请检查服务器地址和网络".to_string())?;
     let response = client
-        .post(format!("{}/api/devices/pairings/claim", origin.trim_end_matches('/')))
+        .post(format!(
+            "{}/api/devices/pairings/claim",
+            origin.trim_end_matches('/')
+        ))
         .json(&serde_json::json!({
             "code": code.trim(),
             "name": name.trim(),
@@ -289,6 +294,13 @@ async fn device_check_update(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn device_download_update(state: State<'_, AppState>) -> Result<(), String> {
+    let updates = state.updates.clone();
+    updates.download().await;
+    Ok(())
+}
+
+#[tauri::command]
 async fn device_install_update(state: State<'_, AppState>) -> Result<(), String> {
     let updates = state.updates.clone();
     updates.install().await;
@@ -313,6 +325,7 @@ pub fn run() {
             device_unpair,
             device_update_state,
             device_check_update,
+            device_download_update,
             device_install_update,
         ])
         .setup(|app| {
@@ -325,7 +338,10 @@ pub fn run() {
                 let mut seen = notified.lock().unwrap();
                 for task in &state.tasks {
                     if task.status == "awaiting_approval"
-                        && matches!(task.task.operation.as_str(), "write_file" | "run_command")
+                        && matches!(
+                            task.task.operation.as_str(),
+                            "write" | "edit" | "shell" | "write_file" | "run_command"
+                        )
                         && !seen.contains(&task.task.task_id)
                     {
                         seen.insert(task.task.task_id.clone());
@@ -353,7 +369,21 @@ pub fn run() {
                                 .notification()
                                 .builder()
                                 .title(format!("DeepClaw {} 已发布", version))
-                                .body("打开本机助手查看。仅在点击“更新并重启”后下载和安装。")
+                                .body("打开本机助手查看。点击“下载更新”后才会下载文件。")
+                                .show();
+                        }
+                    }
+                } else if state.status == "ready" {
+                    if let Some(version) = state.latest_version.clone() {
+                        let key = format!("ready:{version}");
+                        let mut seen = update_notified.lock().unwrap();
+                        if !seen.contains(&key) {
+                            seen.insert(key);
+                            let _ = app_for_updates
+                                .notification()
+                                .builder()
+                                .title(format!("DeepClaw {} 下载完成", version))
+                                .body("打开本机助手，点击“安装并重启”完成安装。")
                                 .show();
                         }
                     }
@@ -387,15 +417,11 @@ pub fn run() {
             });
 
             let open = MenuItem::with_id(app, "open", "打开本机助手", true, None::<&str>)?;
-            let disable =
-                MenuItem::with_id(app, "disable", "关闭本机访问", true, None::<&str>)?;
+            let disable = MenuItem::with_id(app, "disable", "关闭本机访问", true, None::<&str>)?;
             let separator = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &disable, &separator, &quit])?;
-            let icon = app
-                .default_window_icon()
-                .cloned()
-                .ok_or("缺少应用图标")?;
+            let icon = app.default_window_icon().cloned().ok_or("缺少应用图标")?;
             TrayIconBuilder::with_id("main")
                 .icon(icon)
                 .tooltip("DeepClaw 本机助手")

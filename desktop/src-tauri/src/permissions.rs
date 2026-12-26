@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 
@@ -40,20 +41,23 @@ pub fn validate_policy_change(change: &Value) -> Result<PolicyChange, String> {
 
 /// 根据本机模式判定是否逐次询问，未知值按请求批准处理。
 pub fn requires_approval(operation: &str, mode: Option<&str>) -> bool {
-    if operation == "list_files" || operation == "read_file" {
+    if matches!(
+        operation,
+        "read" | "grep" | "find" | "ls" | "read_file" | "list_files"
+    ) {
         return false;
     }
-    if operation == "write_file" {
+    if matches!(operation, "write" | "edit" | "write_file") {
         return mode != Some("auto");
     }
-    operation != "run_command" || mode != Some("auto")
+    !matches!(operation, "shell" | "run_command") || mode != Some("auto")
 }
 
 fn capability_for(operation: &str) -> Option<&'static str> {
     match operation {
-        "list_files" | "read_file" => Some("files.read"),
-        "write_file" => Some("files.write"),
-        "run_command" => Some("command.run"),
+        "read" | "grep" | "find" | "ls" | "list_files" | "read_file" => Some("files.read"),
+        "write" | "edit" | "write_file" => Some("files.write"),
+        "shell" | "run_command" => Some("command.run"),
         _ => None,
     }
 }
@@ -63,7 +67,8 @@ pub fn assert_permission(task: &ExecuteTask, policy: &Policy, now_ms: i64) -> Re
     if !policy.enabled || policy.revision != task.revision {
         return Err("本机访问已关闭或授权已变更".to_string());
     }
-    let capability = capability_for(&task.operation).ok_or_else(|| "本机未授权此操作".to_string())?;
+    let capability =
+        capability_for(&task.operation).ok_or_else(|| "本机未授权此操作".to_string())?;
     if !policy.capabilities.iter().any(|item| item == capability) {
         return Err("本机未授权此操作".to_string());
     }
@@ -95,24 +100,59 @@ fn canonicalize(path: &Path) -> std::io::Result<PathBuf> {
     dunce::canonicalize(path).map(strip_verbatim)
 }
 
+/// 规范化绝对路径中的当前目录和父目录，同时保留盘符与根目录。
+///
+/// Args:
+///     path: 已解析为绝对路径的输入。
+fn normalize_absolute(path: &Path) -> Result<PathBuf, String> {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
+            std::path::Component::RootDir => normalized.push(component.as_os_str()),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !normalized.pop() {
+                    return Err("路径不存在或不可访问".to_string());
+                }
+            }
+            std::path::Component::Normal(value) => normalized.push(value),
+        }
+    }
+    Ok(normalized)
+}
+
 /// 使用真实路径校验目录边界，阻止路径穿越与链接越界。
-pub async fn authorized_path(input: &str, roots: &[String], writing: bool) -> Result<String, String> {
+pub async fn authorized_path(
+    input: &str,
+    roots: &[String],
+    writing: bool,
+) -> Result<String, String> {
     if input.contains('\0') || !is_absolute_input(input) {
         return Err("需要授权目录内的绝对路径".to_string());
     }
-    let resolved = std::path::absolute(Path::new(input)).map_err(|_| "路径不存在或不可访问".to_string())?;
-    let real = match canonicalize(&resolved) {
-        Ok(path) => path,
-        Err(error) => {
-            if !writing || error.kind() != std::io::ErrorKind::NotFound {
-                return Err("路径不存在或不可访问".to_string());
-            }
-            let parent = resolved.parent().ok_or_else(|| "路径不存在或不可访问".to_string())?;
-            let name = resolved.file_name().ok_or_else(|| "路径不存在或不可访问".to_string())?;
-            let base = canonicalize(parent).map_err(|_| "路径不存在或不可访问".to_string())?;
-            base.join(name)
-        }
-    };
+    let resolved =
+        std::path::absolute(Path::new(input)).map_err(|_| "路径不存在或不可访问".to_string())?;
+    let normalized = normalize_absolute(&resolved)?;
+    let mut existing = normalized.clone();
+    let mut missing = Vec::<OsString>::new();
+    while !existing.exists() {
+        let name = existing
+            .file_name()
+            .ok_or_else(|| "路径不存在或不可访问".to_string())?;
+        missing.push(name.to_os_string());
+        existing = existing
+            .parent()
+            .ok_or_else(|| "路径不存在或不可访问".to_string())?
+            .to_path_buf();
+    }
+    if !writing && !missing.is_empty() {
+        return Err("路径不存在或不可访问".to_string());
+    }
+    let mut real = canonicalize(&existing).map_err(|_| "路径不存在或不可访问".to_string())?;
+    for component in missing.iter().rev() {
+        real.push(component);
+    }
     for root in roots {
         let base = canonicalize(Path::new(root)).map_err(|_| "路径不存在或不可访问".to_string())?;
         if real == base || real.strip_prefix(&base).is_ok() {
@@ -127,7 +167,10 @@ pub fn server_url(input: &str) -> Result<String, String> {
     let url = Url::parse(input).map_err(|_| "请输入有效的服务器地址".to_string())?;
     let has_credentials = !url.username().is_empty() || url.password().is_some();
     let has_query = url.query().map(|value| !value.is_empty()).unwrap_or(false);
-    let has_hash = url.fragment().map(|value| !value.is_empty()).unwrap_or(false);
+    let has_hash = url
+        .fragment()
+        .map(|value| !value.is_empty())
+        .unwrap_or(false);
     if has_credentials || has_query || has_hash || url.path() != "/" {
         return Err("请输入不包含路径和凭据的服务器地址".to_string());
     }

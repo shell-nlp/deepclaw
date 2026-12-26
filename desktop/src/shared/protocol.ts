@@ -1,5 +1,5 @@
 export type Capability = 'files.read' | 'files.write' | 'command.run'
-export type Operation = 'list_files' | 'read_file' | 'write_file' | 'run_command'
+export type Operation = 'read' | 'write' | 'edit' | 'shell' | 'grep' | 'find' | 'ls' | 'list_files' | 'read_file' | 'write_file' | 'run_command'
 export type ApprovalMode = 'confirm' | 'auto'
 export type PolicyChange = { enabled?: boolean; allowWrite?: boolean; allowCommand?: boolean; approvalMode?: ApprovalMode }
 export type TaskStatus = 'queued' | 'awaiting_approval' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'rejected' | 'uncertain'
@@ -21,6 +21,7 @@ export interface DesktopBridge {
   unpair(): Promise<void>
   updateState(): Promise<DesktopUpdateState>
   checkUpdate(): Promise<void>
+  downloadUpdate(): Promise<void>
   installUpdate(): Promise<void>
   subscribeUpdate(listener: (state: DesktopUpdateState) => void): () => void
   subscribe(listener: (state: DesktopState) => void): () => void
@@ -28,7 +29,7 @@ export interface DesktopBridge {
 
 export interface DesktopUpdateState {
   currentVersion: string
-  status: 'idle' | 'checking' | 'available' | 'downloading' | 'installing' | 'error' | 'unsupported'
+  status: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'installing' | 'error' | 'unsupported'
   latestVersion?: string
   percent?: number
   lastCheckedAt?: number

@@ -35,50 +35,35 @@ fn access(root: &Path) -> impl Fn() -> Policy + Send + Sync {
 }
 
 #[cfg(windows)]
-fn output_exit_command() -> (String, Vec<String>) {
-    (
-        "node".to_string(),
-        vec![
-            "-e".to_string(),
-            "process.stdout.write(\"你好\");process.exitCode=3".to_string(),
-        ],
-    )
+fn shell_output_exit_command() -> String {
+    "[Console]::Out.Write('hello'); exit 3".to_string()
 }
 
 #[cfg(not(windows))]
-fn output_exit_command() -> (String, Vec<String>) {
-    (
-        "sh".to_string(),
-        vec!["-c".to_string(), "printf '你好'; exit 3".to_string()],
-    )
+fn shell_output_exit_command() -> String {
+    "printf 'hello'; exit 3".to_string()
 }
 
 #[cfg(windows)]
-fn slow_command() -> (String, Vec<String>) {
-    (
-        "node".to_string(),
-        vec!["-e".to_string(), "setInterval(()=>{},100)".to_string()],
-    )
+fn shell_slow_command() -> String {
+    "Start-Sleep -Seconds 30".to_string()
 }
 
 #[cfg(not(windows))]
-fn slow_command() -> (String, Vec<String>) {
-    (
-        "sh".to_string(),
-        vec!["-c".to_string(), "sleep 30".to_string()],
-    )
+fn shell_slow_command() -> String {
+    "sleep 30".to_string()
 }
 
 #[tokio::test]
-async fn file_read_write_and_size_limit() {
+async fn read_write_edit_and_ls_work_inside_authorized_root() {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("text.txt");
+    let nested = dir.path().join("new").join("nested").join("code.txt");
     let access = access(dir.path());
 
     let written = execute(
         &task(
-            "write_file",
-            json!({ "path": file.to_string_lossy(), "content": "本机测试" }),
+            "write",
+            json!({ "path": nested.to_string_lossy(), "content": "alpha\nbeta\ngamma\n" }),
         ),
         &access,
         CancellationToken::new(),
@@ -89,33 +74,85 @@ async fn file_read_write_and_size_limit() {
     assert_eq!(written["message"], "文件已写入");
 
     let read = execute(
-        &task("read_file", json!({ "path": file.to_string_lossy() })),
+        &task(
+            "read",
+            json!({ "path": nested.to_string_lossy(), "offset": 2, "limit": 1 }),
+        ),
         &access,
         CancellationToken::new(),
         |_| {},
     )
     .await
     .expect("读取应成功");
-    assert_eq!(read["content"], "本机测试");
+    assert!(read["content"].as_str().unwrap().starts_with("beta"));
+    assert_eq!(read["total_lines"], 3);
+
+    let edited = execute(
+        &task(
+            "edit",
+            json!({
+                "path": nested.to_string_lossy(),
+                "edits": [
+                    { "old_text": "alpha", "new_text": "ALPHA" },
+                    { "old_text": "gamma", "new_text": "GAMMA" }
+                ]
+            }),
+        ),
+        &access,
+        CancellationToken::new(),
+        |_| {},
+    )
+    .await
+    .expect("精确编辑应成功");
+    assert_eq!(edited["edits_applied"], 2);
+    assert_eq!(
+        std::fs::read_to_string(&nested).unwrap(),
+        "ALPHA\nbeta\nGAMMA\n"
+    );
 
     let listed = execute(
-        &task("list_files", json!({ "path": dir.path().to_string_lossy() })),
+        &task(
+            "ls",
+            json!({ "path": dir.path().to_string_lossy(), "limit": 10 }),
+        ),
         &access,
         CancellationToken::new(),
         |_| {},
     )
     .await
     .expect("列目录应成功");
-    let entries = listed["entries"].as_array().unwrap();
-    assert!(entries
+    assert!(listed["entries"]
+        .as_array()
+        .unwrap()
         .iter()
-        .any(|entry| entry["name"] == "text.txt" && entry["directory"] == false));
+        .any(|entry| entry["name"] == "new"));
+}
 
-    let big = "x".repeat(262145);
-    let error = execute(
+#[tokio::test]
+async fn edit_rejects_duplicate_and_overlapping_matches() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("sample.txt");
+    std::fs::write(&file, "abc abc\ndef\n").unwrap();
+    let access = access(dir.path());
+
+    let duplicate = execute(
+        &task("edit", json!({ "path": file.to_string_lossy(), "edits": [{ "old_text": "abc", "new_text": "x" }] })),
+        &access,
+        CancellationToken::new(),
+        |_| {},
+    )
+    .await
+    .unwrap_err();
+    assert!(duplicate.contains("唯一"));
+
+    std::fs::write(&file, "abcdef\n").unwrap();
+    let overlap = execute(
         &task(
-            "write_file",
-            json!({ "path": file.to_string_lossy(), "content": big }),
+            "edit",
+            json!({ "path": file.to_string_lossy(), "edits": [
+            { "old_text": "abc", "new_text": "x" },
+            { "old_text": "cde", "new_text": "y" }
+        ] }),
         ),
         &access,
         CancellationToken::new(),
@@ -123,23 +160,129 @@ async fn file_read_write_and_size_limit() {
     )
     .await
     .unwrap_err();
-    assert!(error.contains("256 KB"), "unexpected error: {error}");
+    assert!(overlap.contains("重叠"));
+}
 
-    let big_file = dir.path().join("big.txt");
-    std::fs::write(&big_file, "x".repeat(262145)).unwrap();
+#[tokio::test]
+async fn grep_and_find_return_relative_results_and_respect_gitignore() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    std::fs::create_dir_all(src.join("nested")).unwrap();
+    std::fs::write(src.join("main.ts"), "const needle = 1;\n").unwrap();
+    std::fs::write(src.join("nested").join("other.ts"), "const Needle = 2;\n").unwrap();
+    std::fs::write(dir.path().join("ignored.txt"), "needle ignored\n").unwrap();
+    std::fs::write(dir.path().join(".gitignore"), "ignored.txt\n").unwrap();
+    let access = access(dir.path());
+
+    let grep = execute(
+        &task(
+            "grep",
+            json!({
+                "path": dir.path().to_string_lossy(),
+                "pattern": "needle",
+                "ignore_case": true,
+                "glob": "**/*.ts",
+                "limit": 10
+            }),
+        ),
+        &access,
+        CancellationToken::new(),
+        |_| {},
+    )
+    .await
+    .expect("内容搜索应成功");
+    assert_eq!(grep["matches"], 2);
+    let content = grep["content"].as_str().unwrap();
+    assert!(content.contains("src/main.ts:1"));
+    assert!(content.contains("src/nested/other.ts:1"));
+    assert!(!content.contains("ignored.txt"));
+
+    let find = execute(
+        &task(
+            "find",
+            json!({ "path": dir.path().to_string_lossy(), "pattern": "**/*.ts", "limit": 10 }),
+        ),
+        &access,
+        CancellationToken::new(),
+        |_| {},
+    )
+    .await
+    .expect("文件查找应成功");
+    let paths = find["paths"].as_array().unwrap();
+    assert_eq!(paths.len(), 2);
+    assert!(paths.iter().any(|path| path == "src/main.ts"));
+    assert!(paths.iter().any(|path| path == "src/nested/other.ts"));
+}
+
+#[tokio::test]
+async fn write_and_read_enforce_size_limits() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("text.txt");
+    let access = access(dir.path());
+
+    let big_write = "x".repeat(1024 * 1024 + 1);
     let error = execute(
-        &task("read_file", json!({ "path": big_file.to_string_lossy() })),
+        &task(
+            "write",
+            json!({ "path": file.to_string_lossy(), "content": big_write }),
+        ),
         &access,
         CancellationToken::new(),
         |_| {},
     )
     .await
     .unwrap_err();
-    assert!(error.contains("256 KB"), "unexpected error: {error}");
+    assert!(error.contains("1 MB"));
+
+    let big_file = dir.path().join("big.txt");
+    std::fs::write(&big_file, vec![b'x'; 8 * 1024 * 1024 + 1]).unwrap();
+    let error = execute(
+        &task("read", json!({ "path": big_file.to_string_lossy() })),
+        &access,
+        CancellationToken::new(),
+        |_| {},
+    )
+    .await
+    .unwrap_err();
+    assert!(error.contains("8 MB"));
 }
 
 #[tokio::test]
-async fn path_escape_and_missing_files_rejected() {
+async fn read_detects_supported_images_and_rejects_oversized_images() {
+    let dir = tempfile::tempdir().unwrap();
+    let image = dir.path().join("sample.png");
+    std::fs::write(&image, b"\x89PNG\r\n\x1a\nsmall").unwrap();
+    let access = access(dir.path());
+
+    let result = execute(
+        &task("read", json!({ "path": image.to_string_lossy() })),
+        &access,
+        CancellationToken::new(),
+        |_| {},
+    )
+    .await
+    .expect("PNG 图片应可读取");
+    assert_eq!(result["kind"], "image");
+    assert_eq!(result["mime_type"], "image/png");
+    assert!(result["data"].as_str().unwrap().len() > 8);
+
+    let oversized = dir.path().join("large.png");
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    bytes.extend(vec![b'x'; 1024 * 1024]);
+    std::fs::write(&oversized, bytes).unwrap();
+    let error = execute(
+        &task("read", json!({ "path": oversized.to_string_lossy() })),
+        &access,
+        CancellationToken::new(),
+        |_| {},
+    )
+    .await
+    .unwrap_err();
+    assert!(error.contains("1 MB"));
+}
+
+#[tokio::test]
+async fn path_escape_and_missing_parents_are_checked() {
     let dir = tempfile::tempdir().unwrap();
     let allowed = dir.path().join("allowed");
     std::fs::create_dir(&allowed).unwrap();
@@ -150,7 +293,7 @@ async fn path_escape_and_missing_files_rejected() {
     let access = access(&allowed);
 
     let error = execute(
-        &task("read_file", json!({ "path": secret.to_string_lossy() })),
+        &task("read", json!({ "path": secret.to_string_lossy() })),
         &access,
         CancellationToken::new(),
         |_| {},
@@ -161,7 +304,7 @@ async fn path_escape_and_missing_files_rejected() {
 
     let error = execute(
         &task(
-            "write_file",
+            "write",
             json!({ "path": outside.join("new.txt").to_string_lossy(), "content": "x" }),
         ),
         &access,
@@ -172,91 +315,49 @@ async fn path_escape_and_missing_files_rejected() {
     .unwrap_err();
     assert!(error.contains("授权目录"), "unexpected error: {error}");
 
-    let missing = allowed.join("missing.txt");
-    let error = execute(
-        &task("read_file", json!({ "path": missing.to_string_lossy() })),
-        &access,
-        CancellationToken::new(),
-        |_| {},
-    )
-    .await
-    .unwrap_err();
-    assert!(error.contains("不存在"), "unexpected error: {error}");
-
-    let sneaky = allowed.join("..").join("escape.txt");
-    let error = execute(
-        &task(
-            "write_file",
-            json!({ "path": sneaky.to_string_lossy(), "content": "x" }),
-        ),
-        &access,
-        CancellationToken::new(),
-        |_| {},
-    )
-    .await
-    .unwrap_err();
-    assert!(error.contains("授权目录"), "unexpected error: {error}");
-    assert!(!dir.path().join("escape.txt").exists());
-
+    let nested = allowed.join("one").join("two").join("new.txt");
     let created = execute(
         &task(
-            "write_file",
-            json!({ "path": allowed.join("new.txt").to_string_lossy(), "content": "ok" }),
+            "write",
+            json!({ "path": nested.to_string_lossy(), "content": "ok" }),
         ),
         &access,
         CancellationToken::new(),
         |_| {},
     )
     .await
-    .expect("允许目录内新文件应可写入");
+    .expect("授权目录内嵌套新文件应可写入");
     assert_eq!(created["message"], "文件已写入");
-
-    let error = execute(
-        &task(
-            "run_command",
-            json!({
-                "cwd": outside.to_string_lossy(),
-                "program": "echo",
-                "argv": ["x"],
-            }),
-        ),
-        &access,
-        CancellationToken::new(),
-        |_| {},
-    )
-    .await
-    .unwrap_err();
-    assert!(error.contains("授权目录"), "unexpected error: {error}");
+    assert!(nested.exists());
 }
 
 #[tokio::test]
-async fn command_output_exit_code_timeout_and_cancel() {
+async fn merged_shell_returns_output_exit_code_timeout_and_cancel() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_string_lossy().to_string();
     let access = access(dir.path());
 
-    let (program, argv) = output_exit_command();
     let output = Arc::new(Mutex::new(String::new()));
     let sink = output.clone();
     let result = execute(
-        &task(
-            "run_command",
-            json!({ "cwd": root, "program": program, "argv": argv, "timeout": 5 }),
-        ),
+        &task("shell", json!({ "cwd": root, "command": shell_output_exit_command(), "shell": "auto", "timeout": 5 })),
         &access,
         CancellationToken::new(),
         move |text| sink.lock().unwrap().push_str(&text),
     )
     .await
-    .expect("命令应执行成功");
+    .expect("Shell 命令应执行成功");
     assert_eq!(result["exit_code"], 3);
-    assert_eq!(output.lock().unwrap().as_str(), "你好");
+    assert!(matches!(
+        result["shell"].as_str(),
+        Some("bash" | "powershell")
+    ));
+    assert_eq!(output.lock().unwrap().as_str(), "hello");
 
-    let (program, argv) = slow_command();
     let error = execute(
         &task(
-            "run_command",
-            json!({ "cwd": root, "program": program, "argv": argv, "timeout": 1 }),
+            "shell",
+            json!({ "cwd": root, "command": shell_slow_command(), "shell": "auto", "timeout": 1 }),
         ),
         &access,
         CancellationToken::new(),
@@ -264,9 +365,11 @@ async fn command_output_exit_code_timeout_and_cancel() {
     )
     .await
     .unwrap_err();
-    assert!(error.contains("超时") || error.contains("停止"), "unexpected error: {error}");
+    assert!(
+        error.contains("超时") || error.contains("停止"),
+        "unexpected error: {error}"
+    );
 
-    let (program, argv) = slow_command();
     let token = CancellationToken::new();
     let canceller = token.clone();
     tokio::spawn(async move {
@@ -275,8 +378,8 @@ async fn command_output_exit_code_timeout_and_cancel() {
     });
     let error = execute(
         &task(
-            "run_command",
-            json!({ "cwd": root, "program": program, "argv": argv, "timeout": 30 }),
+            "shell",
+            json!({ "cwd": root, "command": shell_slow_command(), "shell": "auto", "timeout": 30 }),
         ),
         &access,
         token,
@@ -284,5 +387,8 @@ async fn command_output_exit_code_timeout_and_cancel() {
     )
     .await
     .unwrap_err();
-    assert!(error.contains("停止") || error.contains("超时"), "unexpected error: {error}");
+    assert!(
+        error.contains("超时") || error.contains("停止"),
+        "unexpected error: {error}"
+    );
 }

@@ -1,19 +1,20 @@
 """设备归属、配对、权限撤销、任务重放和连接隔离测试。"""
 
 import asyncio
+import json
 from threading import Event
 from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI, WebSocketDisconnect
 from fastapi.testclient import TestClient
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import SystemMessage, ToolMessage
 
 from deepclaw.web_backend.auth.dependencies import CurrentActor, get_current_actor
-from deepclaw.web_backend.devices.router import router
+from deepclaw.web_backend.devices.router import router, task_response
 from deepclaw.web_backend.devices.schemas import DevicePolicyRequest, DeviceEventRequest
 from deepclaw.web_backend.devices.store import DeviceStore, get_device_store
-from deepclaw.middleware.device_tools import DeviceToolsMiddleware
+from deepclaw.middleware.device_tools import DeviceToolsMiddleware, device_image_blocks
 
 
 async def paired(store, user="alice", enabled=True):
@@ -28,7 +29,7 @@ async def paired(store, user="alice", enabled=True):
     device_id, token = await store.claim(code, "办公电脑", "win32")
     assert await store.connect(device_id, "connection-a")
     await store.policy(device_id, "connection-a", DevicePolicyRequest(enabled=enabled, revision=1,
-        capabilities=["files.read", "command.run"], roots=["D:\\工作"] ))
+        capabilities=["files.read", "files.write", "command.run"], roots=["D:\\工作"] ))
     return device_id, token
 
 
@@ -74,7 +75,7 @@ def test_tasks_enforce_owner_switch_and_idempotency(tmp_path):
         store = DeviceStore(f"sqlite:///{tmp_path / 'devices.db'}")
         try:
             device_id, _ = await paired(store)
-            arguments = dict(device_id=device_id, user_id="alice", operation="read_file", arguments={"path": "D:\\工作\\a.txt"}, thread_id="thread", tool_call_id="call")
+            arguments = dict(device_id=device_id, user_id="alice", operation="read", arguments={"path": "D:\\工作\\a.txt"}, thread_id="thread", tool_call_id="call")
             with pytest.raises(ValueError):
                 await store.create_task(**{**arguments, "user_id": "bob"})
             task = await store.create_task(**arguments)
@@ -106,7 +107,7 @@ def test_connection_lease_and_event_replay_cannot_overwrite(tmp_path):
         try:
             device_id, token = await paired(store)
             assert not await store.connect(device_id, "connection-b")
-            task = await store.create_task(device_id=device_id, user_id="alice", operation="run_command", arguments={}, thread_id="t", tool_call_id="c")
+            task = await store.create_task(device_id=device_id, user_id="alice", operation="shell", arguments={}, thread_id="t", tool_call_id="c")
             event = DeviceEventRequest(task_id=task.id, sequence=1, status="running", output="唯一输出")
             await store.event(device_id, "connection-a", event)
             await store.event(device_id, "connection-a", event)
@@ -142,7 +143,7 @@ def test_automatic_queue_event_is_persisted(tmp_path):
         store = DeviceStore(f"sqlite:///{tmp_path / 'devices.db'}")
         try:
             device_id, _ = await paired(store)
-            task = await store.create_task(device_id=device_id, user_id="alice", operation="run_command",
+            task = await store.create_task(device_id=device_id, user_id="alice", operation="shell",
                 arguments={"cwd": "D:\\工作", "program": "node", "argv": []}, tool_call_id="auto-call", thread_id="thread")
             await store.event(device_id, "connection-a", DeviceEventRequest(task_id=task.id, sequence=1, status="queued"))
             assert (await store.task(task.id)).status == "queued"
@@ -181,8 +182,10 @@ def test_device_api_ownership_and_real_websocket(tmp_path):
     app.dependency_overrides[get_current_actor] = lambda: CurrentActor(is_guest=False, user_id=current["id"], email="a@example.com", role="user")
     with TestClient(app) as client:
         pairing = client.post("/api/devices/pairings").json()
+        app.dependency_overrides.pop(get_current_actor)
         claim = client.post("/api/devices/pairings/claim", json={"code": pairing["code"], "name": "办公电脑", "platform": "win32"}).json()
         assert "token" in claim
+        app.dependency_overrides[get_current_actor] = lambda: CurrentActor(is_guest=False, user_id=current["id"], email="a@example.com", role="user")
         device_id = claim["device_id"]
         current["id"] = "bob"
         assert client.get("/api/devices").json()["items"] == []
@@ -250,19 +253,118 @@ def test_device_middleware_hides_closed_devices_and_blocks_forged_tool(tmp_path)
             middleware = DeviceToolsMiddleware(store)
             request = Request({"user_id": "alice", "device_id": device_id})
             result = await middleware.awrap_model_call(request, handler)
-            assert {tool.name for tool in result.tools} == {"device_list_files", "device_read_file", "device_run_command"}
+            names = {tool.name for tool in result.tools}
+            assert names == {
+                "device_read", "device_write", "device_edit", "device_shell", "device_grep", "device_find", "device_ls",
+            }
+            assert all(name.startswith("device_") for name in names)
             assert request.tools == []
             assert not (await middleware.awrap_model_call(Request({"user_id": "bob"}), handler)).tools
             assert not (await middleware.awrap_model_call(Request({"user_id": "alice", "device_id": None}), handler)).tools
             await store.policy(device_id, "connection-a", DevicePolicyRequest(enabled=False, revision=2, capabilities=[], roots=[]))
             assert not (await middleware.awrap_model_call(request, handler)).tools
-            call = SimpleNamespace(state={"user_id": "alice", "device_id": device_id}, tool_call={"id": "forged", "name": "device_read_file", "args": {"device_id": device_id, "path": "D:\\工作\\a.txt"}}, runtime=SimpleNamespace(execution_info=SimpleNamespace(thread_id="thread")))
+            call = SimpleNamespace(state={"user_id": "alice", "device_id": device_id}, tool_call={"id": "forged", "name": "device_read", "args": {"device_id": device_id, "path": "D:\\工作\\a.txt"}}, runtime=SimpleNamespace(execution_info=SimpleNamespace(thread_id="thread")))
             message = await middleware.awrap_tool_call(call, handler)
             assert message.status == "error"
             assert not await store.tasks(device_id)
         finally:
             await store.engine.dispose()
     asyncio.run(run())
+
+
+def test_device_image_result_becomes_scoped_tool_artifact(tmp_path):
+    """验证设备图片结果不进入文本 JSON，而是形成当前用户的工具附件。
+
+    Args:
+        tmp_path: 隔离数据库目录。
+    """
+    async def run():
+        """执行一次真实设备任务回执并检查附件。
+
+        Args:
+            无。
+        """
+        store = DeviceStore(f"sqlite:///{tmp_path / 'devices.db'}")
+        try:
+            device_id, _ = await paired(store)
+            middleware = DeviceToolsMiddleware(store)
+            await store.create_task(
+                device_id=device_id, user_id="alice", operation="read",
+                arguments={"path": "D:\\工作\\image.png"}, thread_id="thread", tool_call_id="image-call",
+            )
+            call = SimpleNamespace(
+                state={"user_id": "alice", "device_id": device_id},
+                tool_call={"id": "image-call", "name": "device_read", "args": {"device_id": device_id, "path": "D:\\工作\\image.png"}},
+                runtime=SimpleNamespace(execution_info=SimpleNamespace(thread_id="thread")),
+            )
+
+            async def handler(request):
+                """设备工具不应回落到普通工具处理器。
+
+                Args:
+                    request: 工具调用请求。
+                """
+                raise AssertionError(f"unexpected fallback: {request}")
+
+            async def reply():
+                """等待任务并回传一张小型 PNG。
+
+                Args:
+                    无。
+                """
+                async with asyncio.timeout(5):
+                    while not (tasks := await store.tasks(device_id)):
+                        await asyncio.sleep(0.02)
+                    await store.event(device_id, "connection-a", DeviceEventRequest(
+                        task_id=tasks[0].id, sequence=1, status="succeeded",
+                        result={"kind": "image", "mime_type": "image/png", "data": "iVBORw0KGgo=", "bytes": 8},
+                    ))
+
+            message, _ = await asyncio.gather(middleware.awrap_tool_call(call, handler), reply())
+            assert message.artifact["kind"] == "image"
+            assert message.artifact["user_id"] == "alice"
+            assert message.artifact["mime_type"] == "image/png"
+            public = json.loads(message.content)
+            assert public["result"]["kind"] == "image"
+            assert "data" not in public["result"]
+        finally:
+            await store.engine.dispose()
+    asyncio.run(run())
+
+
+def test_device_image_blocks_are_scoped_and_ordered():
+    """验证图片附件按用户隔离并以文本、图片顺序交给模型。
+
+    Args:
+        无。
+    """
+    message = ToolMessage(
+        content="图片结果", tool_call_id="image-call", name="device_read",
+        artifact={
+            "kind": "image", "mime_type": "image/png", "data": "iVBORw0KGgo=",
+            "bytes": 8, "user_id": "alice", "device_id": "device-a", "task_id": "task-a",
+            "path": "D:\\工作\\image.png",
+        },
+    )
+    blocks = device_image_blocks([message], "alice")
+    assert [block["type"] for block in blocks] == ["text", "image_url"]
+    assert blocks[1]["image_url"]["url"] == "data:image/png;base64,iVBORw0KGgo="
+    assert device_image_blocks([message], "bob") == []
+
+
+def test_device_task_response_redacts_image_base64():
+    """验证网页任务记录不重复下发完整图片 base64。
+
+    Args:
+        无。
+    """
+    task = SimpleNamespace(model_dump=lambda: {
+        "id": "task-a", "device_id": "device-a", "operation": "read", "arguments": {"path": "image.png"},
+        "status": "succeeded", "output": "", "result": {"kind": "image", "mime_type": "image/png", "data": "abcdef"},
+        "cancel_requested": False, "created_at": 1.0,
+    })
+    response = task_response(task)
+    assert response.result["data"] == "<omitted 6 base64 chars>"
 
 
 @pytest.mark.parametrize("use_deferred", [False, True])
@@ -303,7 +405,7 @@ def test_real_agent_routes_dynamic_device_tool_and_returns_result(tmp_path, use_
         try:
             device_id, _ = await paired(store)
             model = Model(messages=iter([
-                AIMessage(content="", tool_calls=[{"id": "actual-call", "name": "device_read_file", "args": {"device_id": device_id, "path": "D:\\工作\\a.txt"}}]),
+                AIMessage(content="", tool_calls=[{"id": "actual-call", "name": "device_read", "args": {"device_id": device_id, "path": "D:\\工作\\a.txt"}}]),
                 AIMessage(content="已读取本机文件"),
             ]))
             middleware = [DeviceToolsMiddleware(store)]
@@ -326,7 +428,7 @@ def test_real_agent_routes_dynamic_device_tool_and_returns_result(tmp_path, use_
 
             response, _ = await asyncio.gather(graph.ainvoke({"messages": [HumanMessage(content="读取文件")],
                 "user_id": "alice", "device_id": device_id}, {"configurable": {"thread_id": "actual-thread"}}), client())
-            assert "device_read_file" in bound_tools
+            assert "device_read" in bound_tools
             outputs = [message for message in response["messages"] if isinstance(message, ToolMessage)]
             assert len(outputs) == 1 and "本机内容" in outputs[0].content
             assert (await store.tasks(device_id))[0].thread_id == "actual-thread"
