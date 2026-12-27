@@ -34,7 +34,7 @@ export function App() {
   const { state, error, busy, act } = useDesktop()
   const [confirmUnpair, setConfirmUnpair] = useState(false)
   const [updateState, setUpdateState] = useState<DesktopUpdateState | null>(null)
-  const [activeSection, setActiveSection] = useState('connection-access')
+  const [activeSection, setActiveSection] = useState('version-updates')
   const bridge = window.deepclaw
   const approvals = state?.tasks.filter(task => task.status === 'awaiting_approval' && ['write', 'edit', 'shell', 'write_file', 'run_command'].includes(task.operation)).length || 0
   const message = userFacingError(error || state?.error)
@@ -50,7 +50,7 @@ export function App() {
   }, [bridge])
 
   useEffect(() => {
-    setActiveSection(state?.paired ? 'connection-access' : 'pairing-panel')
+    setActiveSection(state?.paired ? 'version-updates' : 'pairing-panel')
   }, [state?.paired])
 
   /** 解绑成功后关闭确认区，失败时保留上下文供重试。
@@ -62,7 +62,7 @@ export function App() {
   }
 
   const navigation = state?.paired
-    ? [['connection-access', '连接与访问'], ['tool-permissions', '工具权限'], ['execution-records', '执行记录'], ['version-updates', '版本与更新']]
+    ? [['version-updates', '版本与更新'], ['connection-access', '连接与访问'], ['tool-permissions', '工具权限'], ['execution-records', '执行记录']]
     : [['pairing-panel', '连接工作台']]
 
   /** 滚动到对应功能区并更新侧栏选中态。
@@ -88,13 +88,13 @@ export function App() {
       {message && <div className="error-banner" role="alert">{message}</div>}
       {state?.paired && !state.connected && <div className="connection-help" role="status"><strong>正在等待工作台恢复连接</strong><span>助手会自动重试。若长时间无响应，请重新打开助手；仍失败时再解绑并重新配对。</span></div>}
       {!state ? <p className="loading">{error ? '请使用 DeepClaw 桌面客户端连接本机能力。' : '正在读取本机状态…'}</p> : !state.paired ? <PairingPanel name={state.name} busy={busy} act={act}/> : <>
+        <UpdatePanel state={updateState}/>
         <div className="device-identity"><DeviceIcon/><div><strong>{state.name}</strong><span>{state.server}</span></div><button className="text-button" onClick={() => setConfirmUnpair(!confirmUnpair)}>解绑设备</button></div>
         {!!approvals && <div className="approval-notice" role="status"><span><strong>{approvals} 项操作等待你确认</strong><small>先核对摘要和完整参数，再决定是否允许。</small></span><button className="secondary" onClick={() => scrollToSection('execution-records')}>查看操作</button></div>}
         {confirmUnpair && <div className="unpair-confirm" role="alertdialog" aria-label="确认解绑设备"><p>解绑会关闭本机访问并移除本机凭据。再次使用需要重新配对；也可在网页撤销服务端凭据。</p><button className="secondary" disabled={busy} onClick={() => void unpair()}>确认解绑</button><button className="text-button" disabled={busy} onClick={() => setConfirmUnpair(false)}>取消</button></div>}
         <div id="connection-access" className="section-anchor"><AccessPanel state={state} busy={busy} act={act}/><RootsPanel state={state} busy={busy} act={act}/></div>
         <ToolPermissions state={state} busy={busy} act={act}/>
         <TaskList tasks={state.tasks} busy={busy} act={act}/>
-        <UpdatePanel state={updateState}/>
       </>}
       <footer>关闭窗口后助手保留在托盘。退出、断线或重启后，本机访问自动关闭。</footer>
     </main>
