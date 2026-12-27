@@ -17,9 +17,9 @@ use crate::permissions::server_url;
 use crate::protocol::DesktopUpdateState;
 
 pub const UPDATE_INTERVAL: Duration = Duration::from_secs(60);
-pub const WINDOWS_INSTALLER_ARGUMENTS: [&str; 3] = ["/S", "/R", "/UPDATE"];
+pub const WINDOWS_INSTALLER_ARGUMENTS: [&str; 2] = ["/S", "/UPDATE"];
 
-/// 返回 Windows 更新安装器的静默、安装后重启和更新模式参数。
+/// 返回 Windows 更新安装器的静默和更新模式参数；重启由独立辅助脚本负责。
 ///
 /// Args:
 ///     无。
@@ -333,7 +333,8 @@ impl DesktopUpdates {
                     inner.downloaded = Some(path);
                     inner.state.status = "ready".to_string();
                     inner.state.percent = Some(100);
-                    inner.state.message = "更新已下载，点击“安装并重启”完成安装。".to_string();
+                    inner.state.message =
+                        "更新已下载，点击“安装并重启”后自动安装并重启。".to_string();
                     inner.state.clone()
                 };
                 (self.changed)(snapshot);

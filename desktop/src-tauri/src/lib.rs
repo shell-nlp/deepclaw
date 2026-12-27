@@ -7,6 +7,8 @@ pub mod secure;
 pub mod updates;
 
 use std::collections::HashSet;
+#[cfg(windows)]
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,9 +25,7 @@ use crate::journal::Journal;
 use crate::permissions::{server_url, validate_policy_change};
 use crate::protocol::{Credentials, DesktopState, DesktopUpdateState, PolicyChange};
 use crate::runner::{ChangedCallback, PolicyPatch, Runner};
-use crate::updates::{
-    windows_installer_arguments, DesktopUpdates, LaunchInstaller, PrepareInstall, UpdateChanged,
-};
+use crate::updates::{DesktopUpdates, LaunchInstaller, PrepareInstall, UpdateChanged};
 
 struct AppState {
     journal: Arc<Journal>,
@@ -96,6 +96,86 @@ fn resolve_user_data_dir(app: &AppHandle) -> PathBuf {
     directory
 }
 
+/// 启动 Windows 更新辅助脚本，等待当前进程退出后安装并重启。
+/// Args:
+///     installer: 已下载并校验的安装程序路径。
+///     current_exe: 当前本机助手可执行文件路径。
+///     parent_pid: 当前本机助手进程标识。
+#[cfg(windows)]
+fn launch_windows_update_helper(
+    installer: &Path,
+    current_exe: &Path,
+    parent_pid: u32,
+) -> Result<(), String> {
+    let script = r#"param(
+    [Parameter(Mandatory = $true)][int]$ParentPid,
+    [Parameter(Mandatory = $true)][string]$Installer,
+    [Parameter(Mandatory = $true)][string]$CurrentExe
+)
+$deadline = (Get-Date).AddSeconds(30)
+while ((Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) {
+    Start-Sleep -Milliseconds 200
+}
+Start-Sleep -Milliseconds 500
+$installerStart = [System.Diagnostics.ProcessStartInfo]::new()
+$installerStart.FileName = $Installer
+$installerStart.Arguments = '/S /UPDATE'
+$installerStart.UseShellExecute = $false
+$installerStart.CreateNoWindow = $true
+$installerStart.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+$installerProcess = [System.Diagnostics.Process]::Start($installerStart)
+if (-not $installerProcess.WaitForExit(300000)) {
+    Stop-Process -Id $installerProcess.Id -Force -ErrorAction SilentlyContinue
+}
+Start-Sleep -Seconds 2
+if (-not (Get-Process -Name 'deepclaw-desktop' -ErrorAction SilentlyContinue)) {
+    $appStart = [System.Diagnostics.ProcessStartInfo]::new()
+    $appStart.FileName = $CurrentExe
+    $appStart.WorkingDirectory = [System.IO.Path]::GetDirectoryName($CurrentExe)
+    $appStart.UseShellExecute = $false
+    $appStart.CreateNoWindow = $true
+    [System.Diagnostics.Process]::Start($appStart) | Out-Null
+}
+"#;
+    let helper = std::env::temp_dir().join(format!("deepclaw-update-{parent_pid}.ps1"));
+    std::fs::write(&helper, script).map_err(|_| "无法准备更新安装程序".to_string())?;
+    let parent = parent_pid.to_string();
+    let installer = installer.to_string_lossy().to_string();
+    let current_exe = current_exe.to_string_lossy().to_string();
+    let mut command = std::process::Command::new("powershell.exe");
+    command.args([
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        helper.to_string_lossy().as_ref(),
+        "-ParentPid",
+        parent.as_str(),
+        "-Installer",
+        installer.as_str(),
+        "-CurrentExe",
+        current_exe.as_str(),
+    ]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+        .spawn()
+        .map_err(|_| "无法启动更新安装程序，请检查安全软件或安装包权限".to_string())?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn launch_windows_update_helper(
+    _installer: &std::path::Path,
+    _current_exe: &std::path::Path,
+    _parent_pid: u32,
+) -> Result<(), String> {
+    Err("当前平台不支持 Windows 更新安装".to_string())
+}
 /// 配置 WebView2 独立数据目录，避免 Windows 更新后默认目录被旧进程锁定。
 /// Args:
 ///     无。
@@ -405,7 +485,7 @@ pub fn run() {
                                 .notification()
                                 .builder()
                                 .title(format!("DeepClaw {} 下载完成", version))
-                                .body("打开本机助手，点击“安装并重启”完成安装。")
+                                .body("打开本机助手，点击“安装并重启”自动安装并重启。")
                                 .show();
                         }
                     }
@@ -419,11 +499,11 @@ pub fn run() {
                 })
             });
             let launch_app = app.handle().clone();
+            let current_exe =
+                std::env::current_exe().map_err(|_| "无法读取本机助手安装路径".to_string())?;
+            let parent_pid = std::process::id();
             let launch_installer: LaunchInstaller = Arc::new(move |path: PathBuf| {
-                std::process::Command::new(&path)
-                    .args(windows_installer_arguments())
-                    .spawn()
-                    .map_err(|_| "无法启动更新安装程序，请检查安全软件或安装包权限".to_string())?;
+                launch_windows_update_helper(&path, &current_exe, parent_pid)?;
                 launch_app.exit(0);
                 Ok(())
             });

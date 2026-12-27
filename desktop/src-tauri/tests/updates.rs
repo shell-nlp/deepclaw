@@ -40,10 +40,10 @@ fn automatic_update_interval_is_one_minute() {
 }
 
 #[test]
-fn installer_arguments_restart_after_silent_update() {
+fn installer_arguments_use_silent_update_without_installer_restart_race() {
     let args = windows_installer_arguments();
     assert!(args.contains(&"/S"));
-    assert!(args.contains(&"/R"));
+    assert!(!args.contains(&"/R"));
     assert!(args.contains(&"/UPDATE"));
 }
 

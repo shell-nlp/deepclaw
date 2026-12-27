@@ -34,8 +34,8 @@ export function UpdatePanel({ state }: { state: DesktopUpdateState | null }) {
   return <section className="update-panel" id="version-updates" data-available={available || ready} aria-label="助手版本更新">
     <div className="update-heading"><div><h3>{state.latestVersion && available ? `新版本 ${state.latestVersion} 已发布` : state.latestVersion && ready ? `新版本 ${state.latestVersion} 已下载` : '助手更新'}</h3><p role="status">{error || state.message}</p></div><span className="update-version">{phase && <small>{phase}</small>}当前版本 {state.currentVersion}</span></div>
     {state.status === 'downloading' && <div className="update-progress"><progress max="100" value={state.percent || 0} aria-label="安装包下载进度"/><span>{state.percent || 0}%</span></div>}
-    <div className="update-actions"><span>{available ? '点击后只下载更新，下载完成再由你确认安装。' : ready ? '下载和校验已完成，点击后自动关闭助手并安装。' : '每分钟检查一次；未经点击，不下载、不安装。'}</span>
-      {available ? <button className="primary" disabled={busy} onClick={() => void act('download')}>下载更新</button> : ready ? <><span className="update-install-warning">点击后会关闭助手并自动安装</span><button className="primary" disabled={busy} onClick={() => void act('install')}>安装并重启</button></> : <button className="secondary" disabled={busy || state.status === 'unsupported'} onClick={() => void act('check')}>{state.status === 'checking' ? '检查中…' : state.status === 'downloading' ? '正在下载…' : state.status === 'installing' ? '正在安装…' : '检查更新'}</button>}
+    <div className="update-actions"><span>{available ? '点击后只下载更新，下载完成再由你确认安装。' : ready ? '下载和校验已完成，点击后自动关闭助手，安装完成后自动重启。' : '每分钟检查一次；未经点击，不下载、不安装。'}</span>
+      {available ? <button className="primary" disabled={busy} onClick={() => void act('download')}>下载更新</button> : ready ? <><span className="update-install-warning">点击后自动关闭助手，安装完成后自动重启</span><button className="primary" disabled={busy} onClick={() => void act('install')}>安装并重启</button></> : <button className="secondary" disabled={busy || state.status === 'unsupported'} onClick={() => void act('check')}>{state.status === 'checking' ? '检查中…' : state.status === 'downloading' ? '正在下载…' : state.status === 'installing' ? '正在安装…' : '检查更新'}</button>}
     </div>
   </section>
 }
