@@ -7,6 +7,7 @@ export type SidebarIconName =
   | 'knowledge'
   | 'skills'
   | 'mcp'
+  | 'agent'
   | 'channels'
   | 'users'
   | 'devices'
@@ -75,8 +76,13 @@ export function SidebarIcon({ name }: { name: SidebarIconName }) {
         <path d="m18.2 15.7.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7z" />
       </>
     ),
-    mcp: (
+    agent: (
       <>
+        <circle cx="12" cy="12" r="3.2" />
+        <path d="M12 3.8v2.1M12 18.1v2.1M3.8 12h2.1M18.1 12h2.1M6.2 6.2l1.5 1.5M16.3 16.3l1.5 1.5M17.8 6.2l-1.5 1.5M7.7 16.3l-1.5 1.5" />
+      </>
+    ),
+    mcp: (      <>
         <circle cx="6.5" cy="12" r="2" />
         <circle cx="17.5" cy="6.5" r="2" />
         <circle cx="17.5" cy="17.5" r="2" />

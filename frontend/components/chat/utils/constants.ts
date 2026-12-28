@@ -12,6 +12,7 @@ export const AGUI_THREAD_COMPACT_API_PATH = (threadId: string) =>
 export const AGUI_THREAD_DELETE_API_PATH = (threadId: string) =>
   `/api/agui/threads/${encodeURIComponent(threadId)}`
 export const RUNTIME_CONFIG_API_PATH = '/api/runtime-config'
+export const AGENT_CONFIG_API_PATH = '/api/agent/config'
 export const AUTH_LOGIN_API_PATH = '/api/auth/login'
 export const AUTH_REGISTER_API_PATH = '/api/auth/register'
 export const AUTH_LOGOUT_API_PATH = '/api/auth/logout'

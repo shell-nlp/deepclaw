@@ -59,6 +59,8 @@ def test_permission_catalog_codes_and_rules_are_consistent():
         for rule in definition.rules:
             if rule.path.startswith("/agent/tools/"):
                 assert rule.action in {"use", "manage"}
+            elif rule.path == "/api/agent/config":
+                assert rule.action == "manage"
             else:
                 assert rule.path.startswith("/api/")
                 assert rule.action in {"read", "write"}

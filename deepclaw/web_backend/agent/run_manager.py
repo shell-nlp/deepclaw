@@ -224,6 +224,7 @@ class AgentRunManager:
         store: RunStore | None = None,
         agent_id: str = "agent",
         runtime_mode: str = "standard",
+        backend_type: str | None = None,
         langgraph_store: Any | None = None,
     ) -> None:
         """初始化 Run 管理器。
@@ -234,6 +235,7 @@ class AgentRunManager:
             store: 可选 Run 存储。
             agent_id: 当前 Run 管理器绑定的智能体 ID。
             runtime_mode: 当前 Thread 固定的运行模式。
+            backend_type: 当前智能体使用的执行后端。
             langgraph_store: 可选 LangGraph 长期存储，区别于 Run 存储。
         """
         self.graph = install_reasoning_text_split(graph)
@@ -241,6 +243,7 @@ class AgentRunManager:
         self.store = store or get_run_store()
         self.agent_id = agent_id
         self.runtime_mode = runtime_mode
+        self.backend_type = backend_type or settings.BACKEND_TYPE
         self.langgraph_store = langgraph_store
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._watchers: dict[str, asyncio.Task[None]] = {}
@@ -426,7 +429,7 @@ class AgentRunManager:
         from deepclaw.web_backend.skills.service import skill_manager
 
         effective_skills = await skill_manager.materialize_skills(user_id)
-        if settings.BACKEND_TYPE != "store" or self.langgraph_store is None:
+        if self.backend_type != "store" or self.langgraph_store is None:
             return
 
         from deepclaw.agents.general.utils import sync_skills_store

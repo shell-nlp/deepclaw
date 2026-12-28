@@ -82,6 +82,8 @@ def business_module_for_path(path: str) -> BusinessModule:
         return "schedules"
     if path.startswith("/api/mcp"):
         return "mcp"
+    if path.startswith("/api/agent/config"):
+        return "agent_config"
     if path.startswith("/api/models"):
         return "models"
     if path.startswith("/api/channels"):

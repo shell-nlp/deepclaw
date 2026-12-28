@@ -120,6 +120,7 @@ class GeneralAgent(Agent):
         checkpointer: Any | None = None,
         store: Any | None = None,
         runtime_mode: str | None = None,
+        backend_type: str | None = None,
     ) -> CompiledStateGraph:
         """构建通用 Agent 图。
 
@@ -127,6 +128,7 @@ class GeneralAgent(Agent):
             checkpointer: LangGraph 检查点存储。
             store: LangGraph 长期存储。
             runtime_mode: Thread 固定的运行模式，取值为 standard 或 deep。
+            backend_type: 执行后端类型；为空时使用部署环境配置。
 
         Returns:
             已装配的通用 Agent 图。
@@ -138,6 +140,7 @@ class GeneralAgent(Agent):
         if resolved_runtime_mode not in cls.runtime_modes:
             raise ValueError(f"不支持的 Agent 运行模式: {resolved_runtime_mode}")
         deep_agent = resolved_runtime_mode == "deep"
+        resolved_backend_type = backend_type or settings.BACKEND_TYPE
         middleware = cls.get_common_middleware()
         from deepclaw.middleware.files import FileMiddleware
 
@@ -153,7 +156,7 @@ class GeneralAgent(Agent):
 
         if not WORKSPACE_PATH.exists():
             WORKSPACE_PATH.mkdir(parents=True, exist_ok=True)
-        if settings.BACKEND_TYPE == "opensandbox":
+        if resolved_backend_type == "opensandbox":
             from deepclaw.sandbox.open_sandbox import OpenSandbox
             from deepclaw.middleware.sandbox.opensandbox_kill import (
                 OpenSandboxKillMiddleware,
@@ -167,7 +170,7 @@ class GeneralAgent(Agent):
             middleware.append(OpenSandboxKillMiddleware())
             backend = OpenSandbox()
             logger.info("使用 OpenSandbox 作为后端")
-        elif settings.BACKEND_TYPE == "cube_sandbox":
+        elif resolved_backend_type == "cube_sandbox":
             from deepclaw.middleware.sandbox.cube_sandbox_kill import (
                 CubeSandboxKillMiddleware,
             )
@@ -178,7 +181,7 @@ class GeneralAgent(Agent):
             middleware.append(CubeSandboxKillMiddleware())
             backend = CubeSandbox()
             logger.info("使用 CubeSandbox 作为后端")
-        elif settings.BACKEND_TYPE == "local_shell":
+        elif resolved_backend_type == "local_shell":
             from deepagents.backends.local_shell import LocalShellBackend
 
             # 实际目录按运行用户动态解析，见下方 UserSkillsMiddleware。
@@ -190,14 +193,14 @@ class GeneralAgent(Agent):
                 inherit_env=True,
             )
             logger.info("使用 LocalShellBackend 作为后端")
-        elif settings.BACKEND_TYPE == "store":
+        elif resolved_backend_type == "store":
             # 技能由运行前同步写入 store（见 AgentRunManager），这里只声明 SkillsMiddleware 的读取源。
             skills = [SKILLS_VIRTUAL_ROOT]
             logger.info("使用 StoreBackend 作为后端")
 
         from deepagents.backends import CompositeBackend, StoreBackend
 
-        if settings.BACKEND_TYPE == "store":
+        if resolved_backend_type == "store":
             backend = StoreBackend(namespace=user_namespace_factory)
 
         composite_backend = CompositeBackend(
@@ -223,7 +226,7 @@ class GeneralAgent(Agent):
                     DeepAgentPromptMiddleware(),
                 ]
             )
-            if settings.BACKEND_TYPE == "local_shell":
+            if resolved_backend_type == "local_shell":
                 from deepclaw.middleware.user_skills import UserSkillsMiddleware
 
                 middleware.append(
@@ -236,7 +239,7 @@ class GeneralAgent(Agent):
             from deepagents import FilesystemPermission, create_deep_agent
 
             permissions = None
-            if settings.BACKEND_TYPE == "store":
+            if resolved_backend_type == "store":
                 permissions = [
                     FilesystemPermission(
                         operations=["read", "write"],

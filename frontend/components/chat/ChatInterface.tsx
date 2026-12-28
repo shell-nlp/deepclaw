@@ -19,6 +19,7 @@ import { UserManagementView } from './management/UserManagementView'
 import { useChatPageController } from './hooks/useChatPageController'
 import { useRoleCatalog } from './hooks/useRoleCatalog'
 import { DeviceManagementView } from './management/DeviceManagementView'
+import { AgentConfigView } from './management/AgentConfigView'
 import { ModelManagementView } from './management/ModelManagementView'
 import { UsageOverviewView } from './management/UsageOverviewView'
 import { ChatFeedbackView } from './management/ChatFeedbackView'
@@ -50,8 +51,7 @@ export default function ChatInterface() {
     setReasoningChoice,
     sessionId,
     runtimeMode,
-    runtimeModes,
-    onRuntimeModeChange,
+    onAgentConfigSaved,
     historySessions,
     historyExpanded,
     setHistoryExpanded,
@@ -207,6 +207,7 @@ export default function ChatInterface() {
     (viewMode === 'schedules' && !actorCapabilities.canViewSchedules) ||
     (viewMode === 'skills' && !actorCapabilities.canManageSkills) ||
     (viewMode === 'mcp' && !actorCapabilities.canManageMcp) ||
+    (viewMode === 'agent-config' && !actorCapabilities.canManageAgentConfig) ||
     (viewMode === 'models' && !actorCapabilities.canViewModels) ||
     (viewMode === 'usage-overview' && !actorCapabilities.canViewUsageOverview) ||
     (viewMode === 'chat-feedback' && !actorCapabilities.canViewFeedback) ||
@@ -265,6 +266,7 @@ export default function ChatInterface() {
           canManageUsers={actorCapabilities.canManageUsers}
           canManageRoles={actorCapabilities.canManageRoles}
           canManageMcp={actorCapabilities.canManageMcp}
+          canManageAgentConfig={actorCapabilities.canManageAgentConfig}
           canViewUsageOverview={actorCapabilities.canViewUsageOverview}
           canViewFeedback={actorCapabilities.canViewFeedback}
           canViewLogs={actorCapabilities.canViewLogs}
@@ -297,8 +299,6 @@ export default function ChatInterface() {
               isProcessing={isProcessing}
               sessionId={sessionId}
               runtimeMode={runtimeMode}
-              runtimeModes={runtimeModes}
-              onRuntimeModeChange={onRuntimeModeChange}
               knowledgeEnabled={knowledgeEnabled}
               knowledgeBaseOptions={knowledgeBaseOptions}
               selectedKnowledgeBaseIds={selectedKnowledgeBaseIds}
@@ -358,6 +358,14 @@ export default function ChatInterface() {
           ) : viewMode === 'devices' ? (
             <div className={styles.managementViewport}>
               <DeviceManagementView key={actor.userId} actor={actor} state={deviceState} requestJson={requestJson} onLogin={openLoginPage}/>
+            </div>
+          ) : viewMode === 'agent-config' ? (
+            <div className={styles.managementViewport}>
+              <AgentConfigView
+                request_json={requestJson}
+                can_manage={actorCapabilities.canManageAgentConfig}
+                on_saved={onAgentConfigSaved}
+              />
             </div>
           ) : viewMode === 'skills' ? (
             <div className={styles.managementViewport}>

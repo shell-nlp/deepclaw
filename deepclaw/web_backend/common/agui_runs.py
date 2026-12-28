@@ -81,16 +81,22 @@ def get_channel_agent_api_url(
     return f"http://{host}:{resolved_port}{get_agui_runs_path()}"
 
 
-def get_runtime_api_config() -> dict[str, str]:
+def get_runtime_api_config(agent_config: dict[str, Any] | None = None) -> dict[str, Any]:
     """构造前端 runtime-config 响应体。
 
+    Args:
+        agent_config: 可选的全局智能体配置快照。
+
     Returns:
-        包含统一 AG-UI Runs 与 Agents 路径的配置字典。
+        包含统一 AG-UI 路径和必要运行配置的字典。
     """
-    return {
+    configuration: dict[str, Any] = {
         "agui_runs_path": get_agui_runs_path(),
         "agents_path": get_agui_agents_path(),
     }
+    if agent_config is not None:
+        configuration["agent_config"] = agent_config
+    return configuration
 
 
 runtime_router = APIRouter(tags=["runtime"])
@@ -102,9 +108,12 @@ runtime_router = APIRouter(tags=["runtime"])
     description="返回前端需要使用的统一 AG-UI Runs 与智能体列表路径。",
     dependencies=[Depends(get_current_actor)],
 )
-async def runtime_config() -> dict[str, str]:
-    """返回前端运行时 AG-UI 路径配置。"""
-    return get_runtime_api_config()
+async def runtime_config() -> dict[str, Any]:
+    """返回前端运行时 AG-UI 路径和智能体默认配置。"""
+    from deepclaw.web_backend.agent_config_store import get_agent_config_store
+
+    agent_config = await get_agent_config_store().load()
+    return get_runtime_api_config(agent_config)
 
 
 def _event_cursor(run_id: str, value: str | None) -> int:

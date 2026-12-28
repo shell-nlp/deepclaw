@@ -117,7 +117,7 @@ def test_generate_mode_runs_full_agent_graph(tmp_path, monkeypatch):
     class FakeRuntime:
         """返回测试图的运行时缓存。"""
 
-        async def get_graph(self, app, agent, checkpointer, store, runtime_mode="standard"):
+        async def get_graph(self, app, agent, checkpointer, store, runtime_mode="standard", backend_type="local_shell"):
             """返回测试图并记录解析出的智能体。
 
             Args:

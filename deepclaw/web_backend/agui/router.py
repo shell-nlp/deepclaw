@@ -17,6 +17,7 @@ from deepclaw.web_backend.agent.run_store import (
     get_or_backfill_thread,
     get_run_store,
 )
+from deepclaw.web_backend.agent_config_store import get_agent_config_store
 from deepclaw.web_backend.agui.runtime import AgentRuntimeCache
 from deepclaw.web_backend.auth.dependencies import CurrentActor, get_current_actor
 from deepclaw.web_backend.auth.rbac.dependencies import require_permission
@@ -166,6 +167,7 @@ async def _resolve_payload_runtime_mode(
     payload: AgUiRunRequest,
     agent: type,
     user_id: str,
+    configured_runtime_mode: str,
 ) -> str:
     """计算本次 Run 应使用的 Thread 运行模式。
 
@@ -174,9 +176,19 @@ async def _resolve_payload_runtime_mode(
         payload: 当前 AG-UI 输入。
         agent: 目标智能体类。
         user_id: 当前用户 ID。
+        configured_runtime_mode: 全局配置中的新对话默认运行模式。
     """
     existing = await get_or_backfill_thread(run_store, payload.thread_id, user_id=user_id)
-    requested = payload.runtime_mode or (existing.runtime_mode if existing else "standard")
+    if existing is not None:
+        requested = payload.runtime_mode or existing.runtime_mode
+    else:
+        requested = payload.runtime_mode or configured_runtime_mode
+        if (
+            payload.runtime_mode is None
+            and requested not in agent.runtime_modes
+            and "standard" in agent.runtime_modes
+        ):
+            requested = "standard"
     _validate_runtime_mode(agent, requested)
     if existing is not None and existing.runtime_mode != requested:
         raise HTTPException(status_code=409, detail="已有 Thread 不能切换运行模式")
@@ -227,12 +239,14 @@ async def _resolve_run_manager(
     if thread is None:
         raise HTTPException(status_code=404, detail="Thread 不存在")
     runtime_mode = _validate_runtime_mode(agent, thread.runtime_mode)
+    backend_type, _ = await get_agent_config_store().load_runtime()
     graph = await runtime_registry.get_graph(
         request.app,
         agent,
         checkpointer,
         store,
         runtime_mode=runtime_mode,
+        backend_type=backend_type,
     )
     manager = await runtime_registry.get_manager(
         request.app,
@@ -240,6 +254,7 @@ async def _resolve_run_manager(
         graph,
         run_store,
         runtime_mode=runtime_mode,
+        backend_type=backend_type,
     )
     return state, agent, manager
 
@@ -317,6 +332,7 @@ async def create_run(
     run_store: RunStore = Depends(get_agui_run_store),
 ):
     """创建统一 AG-UI Run。"""
+    backend_type, configured_runtime_mode = await get_agent_config_store().load_runtime()
     _validate_chat_images(payload)
     if payload.model_id and await find_chat_model(payload.model_id) is None:
         raise HTTPException(422, "所选模型已不可用，请重新选择。")
@@ -331,6 +347,7 @@ async def create_run(
         payload,
         agent,
         _actor_user_id(actor),
+        configured_runtime_mode,
     )
     graph = await runtime_registry.get_graph(
         request.app,
@@ -338,6 +355,7 @@ async def create_run(
         checkpointer,
         store,
         runtime_mode=runtime_mode,
+        backend_type=backend_type,
     )
     manager = await runtime_registry.get_manager(
         request.app,
@@ -345,6 +363,7 @@ async def create_run(
         graph,
         run_store,
         runtime_mode=runtime_mode,
+        backend_type=backend_type,
     )
     return await create_agui_run(
         manager,

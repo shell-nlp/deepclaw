@@ -17,6 +17,7 @@ from deepclaw.middleware.cron.schedule_store import get_schedule_store
 from deepclaw.middleware.files.service import close_file_service, file_retention_worker
 from deepclaw.settings import settings
 from deepclaw.utils import prewarm_token_counter
+from deepclaw.web_backend.agent_config_store import get_agent_config_store
 from deepclaw.web_backend.mcp_store import get_mcp_config_store
 from deepclaw.web_backend.model_store import get_model_catalog_store
 from deepclaw.web_backend.agui.runtime import AgentRuntimeCache
@@ -324,12 +325,14 @@ async def _business_lifespan(app: FastAPI):
     if runtime_cache is None:
         runtime_cache = AgentRuntimeCache()
         app.state.agent_runtime_cache = runtime_cache
+    backend_type, _ = await get_agent_config_store().load_runtime()
     await runtime_cache.preload(
         app=app,
         agents=app.state.agent_registry.list_agents(),
         checkpointer=app.state.checkpointer,
         store=app.state.store,
         run_store=run_store,
+        backend_type=backend_type,
     )
     logger.info(
         "AG-UI runs={} | agents={}",

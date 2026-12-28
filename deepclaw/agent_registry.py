@@ -34,6 +34,7 @@ class Agent(ABC):
         checkpointer: Any | None = None,
         store: Any | None = None,
         runtime_mode: str | None = None,
+        backend_type: str | None = None,
     ) -> Any:
         """构建当前智能体的 LangGraph 图。
 
@@ -41,6 +42,7 @@ class Agent(ABC):
             checkpointer: LangGraph 检查点存储。
             store: LangGraph 长期存储。
             runtime_mode: 当前 Thread 使用的运行模式。
+            backend_type: 当前智能体使用的执行后端。
         """
         raise NotImplementedError
 

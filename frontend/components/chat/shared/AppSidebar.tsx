@@ -47,6 +47,7 @@ interface AppSidebarProps {
   canManageUsers?: boolean
   canManageRoles?: boolean
   canManageMcp?: boolean
+  canManageAgentConfig?: boolean
   canViewUsageOverview?: boolean
   canViewFeedback?: boolean
   canViewLogs?: boolean
@@ -110,6 +111,7 @@ export function AppSidebar({
   canManageUsers = actor.role === 'admin',
   canManageRoles = actor.role === 'admin',
   canManageMcp = actor.role === 'admin',
+  canManageAgentConfig = actor.role === 'admin',
   canViewUsageOverview = actor.role === 'admin',
   canViewFeedback = actor.role === 'admin',
   canViewLogs = actor.role === 'admin',
@@ -303,6 +305,19 @@ const hasSystemNavItems =
             <SidebarIcon name="devices" />
             <span className={styles.sidebarButtonLabel}>我的设备</span>
           </button>
+          {canManageAgentConfig ? (
+            <button
+              className={`${styles.sidebarButton} ${
+                viewMode === 'agent-config' ? styles.sidebarButtonActive : ''
+              }`}
+              onClick={() => onNavigate('agent-config')}
+              title="智能体管理"
+              aria-current={viewMode === 'agent-config' ? 'page' : undefined}
+            >
+              <SidebarIcon name="agent" />
+              <span className={styles.sidebarButtonLabel}>智能体管理</span>
+            </button>
+          ) : null}
           <button
             className={`${styles.sidebarButton} ${
               viewMode === 'skills' ? styles.sidebarButtonActive : ''

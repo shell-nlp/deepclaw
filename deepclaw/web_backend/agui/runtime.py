@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from typing import Any, Iterable
 
 from fastapi import FastAPI
 
 from deepclaw.agent_registry import Agent
+from deepclaw.settings import settings
 from deepclaw.web_backend.agent.run_manager import AgentRunManager
 from deepclaw.web_backend.agent.run_store import RunStore
 
@@ -19,22 +21,23 @@ class AgentRuntimeCache:
         Args:
             无。
         """
-        self._graphs: dict[tuple[int, str, str, int, int], Any] = {}
-        self._managers: dict[tuple[int, str, str, int, int], AgentRunManager] = {}
-        self._locks: dict[tuple[int, str, str], asyncio.Lock] = {}
+        self._graphs: dict[tuple[int, str, str, str, int, int], Any] = {}
+        self._managers: dict[tuple[int, str, str, str, int, int], AgentRunManager] = {}
+        self._locks: dict[tuple[int, str, str, str], asyncio.Lock] = {}
 
-    def _lock_for(self, app_id: int, agent_id: str, runtime_mode: str) -> asyncio.Lock:
+    def _lock_for(self, app_id: int, agent_id: str, runtime_mode: str, backend_type: str) -> asyncio.Lock:
         """获取指定应用、智能体和运行模式的运行时锁。
 
         Args:
             app_id: FastAPI 应用 ID。
             agent_id: 智能体 ID。
             runtime_mode: 当前 Thread 的运行模式。
+            backend_type: 当前智能体使用的执行后端。
 
         Returns:
             对应运行时锁。
         """
-        key = (app_id, agent_id, runtime_mode)
+        key = (app_id, agent_id, runtime_mode, backend_type)
         lock = self._locks.get(key)
         if lock is None:
             lock = asyncio.Lock()
@@ -48,6 +51,7 @@ class AgentRuntimeCache:
         checkpointer: Any | None,
         store: Any | None,
         runtime_mode: str = "standard",
+        backend_type: str | None = None,
     ) -> Any:
         """获取并缓存指定智能体和运行模式的图。
 
@@ -57,15 +61,18 @@ class AgentRuntimeCache:
             checkpointer: LangGraph 检查点存储。
             store: LangGraph 长期存储。
             runtime_mode: 当前 Thread 的运行模式。
+            backend_type: 当前智能体使用的执行后端。
 
         Returns:
             已装配的 LangGraph 图。
         """
         app_id = id(app)
+        resolved_backend_type = backend_type or settings.BACKEND_TYPE
         cache_key = (
             app_id,
             agent.agent_id,
             runtime_mode,
+            resolved_backend_type,
             id(checkpointer),
             id(store),
         )
@@ -73,14 +80,17 @@ class AgentRuntimeCache:
         if cached is not None:
             return cached
 
-        async with self._lock_for(app_id, agent.agent_id, runtime_mode):
+        async with self._lock_for(app_id, agent.agent_id, runtime_mode, resolved_backend_type):
             cached = self._graphs.get(cache_key)
             if cached is None:
-                cached = agent.build_agent(
-                    checkpointer=checkpointer,
-                    store=store,
-                    runtime_mode=runtime_mode,
-                )
+                build_kwargs = {
+                    "checkpointer": checkpointer,
+                    "store": store,
+                    "runtime_mode": runtime_mode,
+                }
+                if "backend_type" in inspect.signature(agent.build_agent).parameters:
+                    build_kwargs["backend_type"] = resolved_backend_type
+                cached = agent.build_agent(**build_kwargs)
                 self._graphs[cache_key] = cached
         return cached
 
@@ -91,6 +101,7 @@ class AgentRuntimeCache:
         graph: Any,
         run_store: RunStore,
         runtime_mode: str = "standard",
+        backend_type: str | None = None,
     ) -> AgentRunManager:
         """获取并缓存指定智能体和运行模式的 Run 管理器。
 
@@ -100,15 +111,18 @@ class AgentRuntimeCache:
             graph: 已装配的 LangGraph 图。
             run_store: AG-UI Run 存储。
             runtime_mode: 当前 Thread 的运行模式。
+            backend_type: 当前智能体使用的执行后端。
 
         Returns:
             指定智能体和运行模式的 Run 管理器。
         """
         app_id = id(app)
+        resolved_backend_type = backend_type or settings.BACKEND_TYPE
         cache_key = (
             app_id,
             agent.agent_id,
             runtime_mode,
+            resolved_backend_type,
             id(graph),
             id(run_store),
         )
@@ -116,16 +130,18 @@ class AgentRuntimeCache:
         if cached is not None:
             return cached
 
-        async with self._lock_for(app_id, agent.agent_id, runtime_mode):
+        async with self._lock_for(app_id, agent.agent_id, runtime_mode, resolved_backend_type):
             cached = self._managers.get(cache_key)
             if cached is None:
-                cached = AgentRunManager(
-                    graph,
-                    store=run_store,
-                    agent_id=agent.agent_id,
-                    runtime_mode=runtime_mode,
-                    langgraph_store=getattr(app.state, "store", None),
-                )
+                manager_kwargs = {
+                    "store": run_store,
+                    "agent_id": agent.agent_id,
+                    "runtime_mode": runtime_mode,
+                    "langgraph_store": getattr(app.state, "store", None),
+                }
+                if "backend_type" in inspect.signature(AgentRunManager).parameters:
+                    manager_kwargs["backend_type"] = resolved_backend_type
+                cached = AgentRunManager(graph, **manager_kwargs)
                 self._managers[cache_key] = cached
         return cached
 
@@ -137,6 +153,7 @@ class AgentRuntimeCache:
         checkpointer: Any | None,
         store: Any | None,
         run_store: RunStore,
+        backend_type: str | None = None,
     ) -> None:
         """预热全部智能体支持的全部运行模式。
 
@@ -146,6 +163,7 @@ class AgentRuntimeCache:
             checkpointer: LangGraph 检查点存储。
             store: LangGraph 长期存储。
             run_store: AG-UI Run 存储。
+            backend_type: 当前智能体使用的执行后端。
         """
         for agent in agents:
             for runtime_mode in sorted(agent.runtime_modes):
@@ -155,6 +173,7 @@ class AgentRuntimeCache:
                     checkpointer,
                     store,
                     runtime_mode=runtime_mode,
+                    backend_type=backend_type,
                 )
                 await self.get_manager(
                     app,
@@ -162,6 +181,7 @@ class AgentRuntimeCache:
                     graph,
                     run_store,
                     runtime_mode=runtime_mode,
+                    backend_type=backend_type,
                 )
 
     async def close(self) -> None:

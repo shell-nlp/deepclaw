@@ -25,6 +25,7 @@ import {
   type ThreadRuntime,
 } from '../utils/chatRuntime'
 import type {
+  AgentGlobalConfig,
   AgentListResponse,
   AgentRuntimeMode,
   AgentSummary,
@@ -85,15 +86,12 @@ export function useChatPageController() {
   const reasoningChoice: ReasoningChoice = effectiveReasoningEffort || (deepThinking ? 'on' : 'off')
   const [sessionId, setSessionId] = useState('')
   const [runtimeMode, setRuntimeMode] = useState<AgentRuntimeMode>('standard')
-  const changeRuntimeMode = useCallback((mode: AgentRuntimeMode) => {
-    setRuntimeMode(mode)
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('rag_agent_runtime_mode', mode)
+  const [defaultRuntimeMode, setDefaultRuntimeMode] = useState<AgentRuntimeMode>('standard')
+  const applyAgentConfig = useCallback((config: AgentGlobalConfig) => {
+    setDefaultRuntimeMode(config.runtime_mode)
+    if (messagesRef.current.length === 0) {
+      setRuntimeMode(config.runtime_mode)
     }
-  }, [])
-  useEffect(() => {
-    const stored = localStorage.getItem('rag_agent_runtime_mode')
-    if (stored === 'standard' || stored === 'deep') setRuntimeMode(stored)
   }, [])
   const draftImages = imageDraft?.threadId === sessionId ? imageDraft.images : []
   const [status, setStatus] = useState<'ready' | 'connecting' | 'error'>('ready')
@@ -313,6 +311,7 @@ export function useChatPageController() {
       setShowInterrupt(false)
       setInterruptData(null)
       setToolCallDurations({})
+      setRuntimeMode(defaultRuntimeMode)
       setStatus('ready')
       setIsProcessing(false)
       currentRunIdRef.current = null
@@ -335,7 +334,7 @@ export function useChatPageController() {
         localStorage.setItem('rag_chat_session_id', nextSessionId)
       }
     },
-    [setMessagesAndRef]
+    [defaultRuntimeMode, setMessagesAndRef]
   )
 
 
@@ -533,11 +532,15 @@ export function useChatPageController() {
         }
         return (await response.json()) as {
           agui_runs_path?: string
+          agent_config?: AgentGlobalConfig
         }
       })
       .then((config) => {
         if (config.agui_runs_path) {
           setAguiApiPath(config.agui_runs_path)
+        }
+        if (config.agent_config) {
+          applyAgentConfig(config.agent_config)
         }
       })
       .catch(() => {
@@ -569,7 +572,7 @@ export function useChatPageController() {
         clearAuthState('登录状态已失效，请重新登录。')
         redirectToLogin()
       })
-  }, [applyActorState, clearAuthState, getThreadRuntime])
+  }, [applyActorState, applyAgentConfig, clearAuthState, getThreadRuntime])
 
   useEffect(() => {
     messagesRef.current = messages
@@ -602,7 +605,7 @@ export function useChatPageController() {
     abortControllerRef,
     resetActiveChatView,
     getThreadRuntime,
-    onRuntimeModeChange: changeRuntimeMode,
+    onRuntimeModeChange: setRuntimeMode,
   })
   const {
     historySessions,
@@ -730,7 +733,7 @@ export function useChatPageController() {
     selectedModelId,
     reasoningEffort: effectiveReasoningEffort,
     runtimeMode,
-    onRuntimeModeResolved: changeRuntimeMode,
+    onRuntimeModeResolved: setRuntimeMode,
     setInputValue,
     sessionId,
     setSessionId,
@@ -865,8 +868,7 @@ export function useChatPageController() {
     },
     sessionId,
     runtimeMode,
-    runtimeModes: (availableAgents.find((agent) => agent.id === activeChatModeId)?.runtimeModes ?? ['standard']) as AgentRuntimeMode[],
-    onRuntimeModeChange: changeRuntimeMode,
+    onAgentConfigSaved: applyAgentConfig,
     historySessions,
     historyExpanded,
     setHistoryExpanded,

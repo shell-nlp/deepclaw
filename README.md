@@ -841,6 +841,10 @@ BACKEND_TYPE=local_shell
 
 > 想保留会话历史但不装 PostgreSQL 时，可以把 `PG_DATABASE_URL` 指向任意一个 PostgreSQL 实例；
 > 只要它是 PG，检查点、Run/Thread 与元数据都会自动落库，不需要额外服务。
+### 智能体管理
+
+管理员可从侧边栏进入「智能体管理」，选择所有新会话默认使用的轻量或深度模式，并配置 `BACKEND_TYPE` 执行后端。配置保存在统一元数据数据库；已有会话保持创建时固定的模式，后续智能体运行使用新的执行后端。
+
 ### 模型管理
 
 管理员登录后可从侧边栏进入「模型管理」，修改 OpenAI 兼容网关地址、API Key、聊天模型、向量模型和上下文窗口。配置保存到运行期数据目录，API Key 只返回脱敏值；保存后会清理智能体运行时缓存，新的请求立即使用新配置。
@@ -850,7 +854,8 @@ BACKEND_TYPE=local_shell
 | 变量 | 说明 |
 |------|------|
 | `HOST` / `PORT` | 监听地址与端口，默认 `0.0.0.0:7869` |
-| `BACKEND_TYPE` | 执行后端：`local_shell`（默认）/ `store` / `opensandbox` / `cube_sandbox` |
+| `BACKEND_TYPE` | 首次初始化时的执行后端：`local_shell`（默认）/ `store` / `opensandbox` / `cube_sandbox`；之后由「智能体管理」维护 |
+| `AGENT_RUNTIME_MODE` | 首次初始化时新对话的默认模式：`standard`（轻量，默认）/ `deep`（深度）；之后由「智能体管理」维护 |
 | `OPEN_SANDBOX_CODE_INTERPRETER_IMAGE` | Sandbox 代码解释器镜像地址（默认：`sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.1.0`） |
 | `TAVILY_API_KEY` | 启用联网搜索工具 |
 | `USE_TOOL_SEARCH` | 启用延迟工具搜索 |
@@ -905,7 +910,7 @@ BACKEND_TYPE=local_shell
 
 ### 执行流程
 
-1. Agent 启动时检查 `BACKEND_TYPE`，若为 `opensandbox` 则加载 `OpenSandbox` 后端
+1. 智能体读取数据库中的全局执行后端配置；首次初始化时沿用部署环境 `BACKEND_TYPE`，若为 `opensandbox` 则加载 `OpenSandbox` 后端
 2. 首次执行时，`get_sandbox()` 为当前 `user_id` 创建新沙箱，在 runtime store 中持久化 `sandbox_id`
 3. 后续执行复用已有沙箱（通过 `sandbox_id` 重连）
 4. 沙箱内支持：命令执行（`execute`）、文件读写（`write`/`read`）、文件编辑（`edit`）、文件上传下载（`upload_files`/`download_files`）

@@ -73,7 +73,7 @@ class FakeRuntimeRegistry:
     def __init__(self, manager):
         self.manager = manager
 
-    async def get_graph(self, request, agent, checkpointer, store, runtime_mode="standard"):
+    async def get_graph(self, request, agent, checkpointer, store, runtime_mode="standard", backend_type="local_shell"):
         """返回空图占位对象。
 
         Args:
@@ -84,7 +84,7 @@ class FakeRuntimeRegistry:
         """
         return object()
 
-    async def get_manager(self, request, agent, graph, run_store, runtime_mode="standard"):
+    async def get_manager(self, request, agent, graph, run_store, runtime_mode="standard", backend_type="local_shell"):
         """返回测试 Run 管理器。
 
         Args:
@@ -94,6 +94,7 @@ class FakeRuntimeRegistry:
             run_store: Run 存储。
         """
         self.manager.runtime_mode = runtime_mode
+        self.manager.backend_type = backend_type
         return self.manager
 
 

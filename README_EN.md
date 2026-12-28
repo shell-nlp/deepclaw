@@ -867,6 +867,8 @@ BACKEND_TYPE=local_shell
 > PostgreSQL instance you already have; checkpoints, runs/threads and metadata all move there.
 ### Model management
 
+Administrators can open Agent management from the sidebar to choose the default light or deep mode for new conversations and configure the `BACKEND_TYPE` execution backend. Settings are stored in the shared metadata database; existing conversations keep their creation-time mode, while later agent runs use the new backend.
+
 After signing in as an administrator, open Model management from the sidebar to change the OpenAI-compatible gateway, API key, chat model, embedding model and context window. The configuration is saved under the runtime data directory; API keys are only returned in masked form. Saving clears the agent runtime cache so new requests use the updated configuration.
 
 ### Common optional environment variables
@@ -874,7 +876,8 @@ After signing in as an administrator, open Model management from the sidebar to 
 | Variable | Description |
 |----------|-------------|
 | `HOST` / `PORT` | Listen address and port, defaults to `0.0.0.0:7869` |
-| `BACKEND_TYPE` | Execution backend: `local_shell` (default) / `store` / `opensandbox` / `cube_sandbox` |
+| `BACKEND_TYPE` | Initial execution backend: `local_shell` (default) / `store` / `opensandbox` / `cube_sandbox`; maintained in Agent management after initialization |
+| `AGENT_RUNTIME_MODE` | Initial default mode for new conversations: `standard` (light, default) / `deep`; maintained in Agent management after initialization |
 | `OPEN_SANDBOX_CODE_INTERPRETER_IMAGE` | Sandbox code interpreter image (default `sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.1.0`) |
 | `TAVILY_API_KEY` | Enables the web search tool |
 | `USE_TOOL_SEARCH` | Enables deferred tool search |
@@ -925,7 +928,7 @@ each user a dedicated Docker container as the execution environment.
 
 ### Execution flow
 
-1. On startup the agent checks `BACKEND_TYPE` and loads the `OpenSandbox` backend when it is `opensandbox`.
+1. The agent reads the global execution backend from the metadata database. Initial startup falls back to `BACKEND_TYPE` and loads the `OpenSandbox` backend when it is `opensandbox`.
 2. On first execution `get_sandbox()` creates a sandbox for the current `user_id` and persists `sandbox_id` in the runtime store.
 3. Later executions reuse the existing sandbox by reconnecting with `sandbox_id`.
 4. Inside the sandbox the agent can execute commands (`execute`), read/write files (`write`/`read`), edit files (`edit`) and upload/download files (`upload_files`/`download_files`).

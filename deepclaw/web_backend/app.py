@@ -14,6 +14,7 @@ from deepclaw.web_backend.agui.router import router as agui_router
 from deepclaw.web_backend.auth.rbac.router import router as rbac_router
 from deepclaw.web_backend.auth.router import router as auth_router
 from deepclaw.web_backend.auth.sso.router import router as sso_router
+from deepclaw.web_backend.agent_config_router import router as agent_config_router
 from deepclaw.web_backend.channels.router import router as channels_router
 from deepclaw.web_backend.chat_feedback.router import router as chat_feedback_router
 from deepclaw.web_backend.common.agui_runs import runtime_router
@@ -211,6 +212,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(rbac_router)
     app.include_router(agui_router)
+    app.include_router(agent_config_router)
     app.include_router(channels_router)
     app.include_router(skills_router)
     app.include_router(knowledge_bases_router)

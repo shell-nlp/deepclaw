@@ -23,6 +23,7 @@ class RagAgent(Agent):
         checkpointer: Any | None = None,
         store: Any | None = None,
         runtime_mode: str | None = None,
+        backend_type: str | None = None,
     ) -> Any:
         """构建 RAG Agent 图。
 
@@ -30,6 +31,7 @@ class RagAgent(Agent):
             checkpointer: LangGraph 检查点存储。
             store: LangGraph 长期存储。
             runtime_mode: RAG Agent 仅支持 standard。
+            backend_type: 执行后端；RAG Agent 不使用该参数。
 
         Returns:
             已装配的 RAG Agent 图。

@@ -57,6 +57,13 @@ export interface ChatError {
 }
 
 export type AgentRuntimeMode = 'standard' | 'deep'
+export type AgentBackendType = 'local_shell' | 'store' | 'opensandbox' | 'cube_sandbox'
+
+export interface AgentGlobalConfig {
+  backend_type: AgentBackendType
+  runtime_mode: AgentRuntimeMode
+  revision: number
+}
 
 export interface ChatHistorySession {
   session_id: string
@@ -274,7 +281,7 @@ export interface BulkDeleteDocumentResponse {
   knowledge_base?: KnowledgeBase | null
 }
 
-export type ViewMode = 'chat' | 'knowledge' | 'mcp' | 'skills' | 'channels' | 'devices' | 'models' | 'schedules' | 'usage-overview' | 'chat-feedback' | 'system-logs' | 'sso-settings'
+export type ViewMode = 'chat' | 'knowledge' | 'mcp' | 'agent-config' | 'skills' | 'channels' | 'devices' | 'models' | 'schedules' | 'usage-overview' | 'chat-feedback' | 'system-logs' | 'sso-settings'
 export type ChannelManagementPage = 'weixin' | 'feishu' | 'wecom'
 export type KnowledgePage =
   | 'libraries'

@@ -51,10 +51,11 @@ def test_general_agent_build_agent_uses_class_level_tools() -> None:
     """
     signature = __import__("inspect").signature(GeneralAgent.build_agent)
 
-    assert set(signature.parameters) == {"checkpointer", "store", "runtime_mode"}
+    assert set(signature.parameters) == {"checkpointer", "store", "runtime_mode", "backend_type"}
     assert signature.parameters["checkpointer"].default is None
     assert signature.parameters["store"].default is None
     assert signature.parameters["runtime_mode"].default is None
+    assert signature.parameters["backend_type"].default is None
     assert not hasattr(GeneralAgent, "get_agent_tools")
 
 

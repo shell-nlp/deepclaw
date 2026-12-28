@@ -44,10 +44,11 @@ const { InterruptArgFields } = await import('../components/chat/interrupt/Interr
 const { ChannelJobList } = await import('../components/chat/management/ChannelJobPanel.tsx')
 const { DevicePicker } = await import('../components/chat/shared/DevicePicker.tsx')
 const { SlashCommandMenu, filterSlashCommands } = await import('../components/chat/shared/SlashCommandMenu.tsx')
-const { RuntimeModePicker } = await import('../components/chat/shared/RuntimeModePicker.tsx')
 const { MessageActions } = await import('../components/chat/cards/MessageActions.tsx')
 const { ContextCompressionNotice, formatCompressionTokens } = await import('../components/chat/cards/ContextCompressionNotice.tsx')
 const { getContextCompression } = await import('../components/chat/utils/agui.ts')
+const { getRouteHash, parseRouteHash } = await import('../components/chat/utils/index.ts')
+const { AgentConfigView } = await import('../components/chat/management/AgentConfigView.tsx')
 const { DeviceDetail } = await import('../components/chat/management/devices/DeviceDetail.tsx')
 const { DeviceDownload } = await import('../components/chat/management/devices/DeviceDownload.tsx')
 const { DeviceConnectionPanel } = await import('../components/chat/management/devices/DeviceConnectionPanel.tsx')
@@ -136,24 +137,25 @@ test('安装包发布后提供真实附件链接，未发布或加载失败时�
   assert.match(linux, /Linux x64 · 10\.0 MB/)
 })
 
-test('运行模式选择器提供轻量和深度两种模式', () => {
-  const markup = renderToStaticMarkup(React.createElement(RuntimeModePicker, {
-    value: 'standard',
-    locked: true,
-    onChange() {},
-  }))
-  assert.match(markup, /轻量/)
-  assert.match(markup, /深度/)
-  assert.match(markup, /aria-checked="true"/)
-  assert.match(markup, /深度模式包含文件系统/)
-  assert.match(markup, /开启新对话后可切换/)
+test('智能体管理拥有独立路由和权限提示', () => {
+  assert.equal(getRouteHash('agent-config'), '#/agent-config')
+  assert.equal(parseRouteHash('#/agent-config').viewMode, 'agent-config')
 
-  const unlockedMarkup = renderToStaticMarkup(React.createElement(RuntimeModePicker, {
-    value: 'standard',
-    onChange() {},
+  const markup = renderToStaticMarkup(React.createElement(AgentConfigView, {
+    request_json: async () => ({}),
+    can_manage: false,
   }))
-  assert.doesNotMatch(unlockedMarkup, /role="tooltip"/)
-  assert.doesNotMatch(unlockedMarkup, /发送第一条消息前选择/)
+  assert.match(markup, /智能体管理/)
+  assert.match(markup, /当前账号没有智能体管理的权限/)
+})
+
+test('聊天界面不再渲染运行模式选择器', () => {
+  const source = readFileSync(
+    new URL('../components/chat/ChatView.tsx', import.meta.url),
+    'utf8'
+  )
+  assert.doesNotMatch(source, /RuntimeModePicker/)
+  assert.doesNotMatch(source, /runtimeModes/)
 })
 
 test('斜杠命令支持压缩和新聊天', () => {

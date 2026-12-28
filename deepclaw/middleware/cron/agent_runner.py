@@ -17,6 +17,7 @@ from deepclaw.utils.model_factory import (
     get_chat_model,
 )
 from deepclaw.web_backend.agent.run_manager import AgentAuthUser, LANGGRAPH_AUTH_USER_KEY
+from deepclaw.web_backend.agent_config_store import get_agent_config_store
 from deepclaw.web_backend.model_store import find_chat_model
 
 
@@ -138,8 +139,9 @@ class AppScheduleAgentRunner:
         from deepclaw.web_backend.skills.service import skill_manager
 
         effective_skills = await skill_manager.materialize_skills(user_id)
+        backend_type, _ = await get_agent_config_store().load_runtime()
         langgraph_store = getattr(self.app.state, "store", None)
-        if settings.BACKEND_TYPE != "store" or langgraph_store is None:
+        if backend_type != "store" or langgraph_store is None:
             return
         await sync_skills_store(effective_skills, langgraph_store, user_id)
 
@@ -158,11 +160,20 @@ class AppScheduleAgentRunner:
         registry = self.app.state.agent_registry
         runtime_cache = self.app.state.agent_runtime_cache
         agent = registry.resolve(None)
+        backend_type, configured_runtime_mode = await get_agent_config_store().load_runtime()
+        supported_runtime_modes = getattr(agent, "runtime_modes", frozenset({"standard"}))
+        runtime_mode = (
+            configured_runtime_mode
+            if configured_runtime_mode in supported_runtime_modes
+            else "standard"
+        )
         graph = await runtime_cache.get_graph(
             self.app,
             agent,
             self.app.state.checkpointer,
             self.app.state.store,
+            runtime_mode=runtime_mode,
+            backend_type=backend_type,
         )
         await self._prepare_user_store(run.owner)
         thread_id = f"scheduled-task-{run.id}"

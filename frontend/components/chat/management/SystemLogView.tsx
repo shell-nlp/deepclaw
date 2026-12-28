@@ -29,6 +29,7 @@ const business_module_labels: Record<string, string> = {
   files: '文件与分发',
   schedules: '自动化任务',
   mcp: 'MCP 管理',
+  agent_config: '智能体管理',
   models: '模型管理',
   system: '系统管理',
   channels: '渠道',

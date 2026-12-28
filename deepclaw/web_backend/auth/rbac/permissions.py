@@ -103,6 +103,13 @@ PERMISSION_DEFINITIONS = (
         rules=[RbacPermissionRuleResponse(path="/api/schedules", action="write")],
     ),
     RbacPermissionDefinitionResponse(
+        code="agent.config.manage",
+        group="能力与连接",
+        name="配置智能体",
+        description="配置全局执行后端和新对话默认运行模式。",
+        rules=[RbacPermissionRuleResponse(path="/api/agent/config", action="manage")],
+    ),
+    RbacPermissionDefinitionResponse(
         code="mcp.use",
         group="能力与连接",
         name="使用 MCP",

@@ -40,6 +40,8 @@ class Settings(BaseSettings):
 
     # 使用沙盒配置
     BACKEND_TYPE: Literal["local_shell", "store", "opensandbox", "cube_sandbox"] = "local_shell"
+    # 新对话默认运行模式；已创建会话仍固定使用创建时的模式。
+    AGENT_RUNTIME_MODE: Literal["standard", "deep"] = "standard"
 
     # postgres数据库配置
     PG_DATABASE_URL: str | None = None

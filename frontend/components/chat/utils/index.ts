@@ -44,6 +44,7 @@ export function getRouteHash(
 ): string {
   if (viewMode === 'chat') return '#/chat'
   if (viewMode === 'mcp') return '#/mcp'
+  if (viewMode === 'agent-config') return '#/agent-config'
   if (viewMode === 'skills') return '#/skills'
   if (viewMode === 'devices') return '#/devices'
   if (viewMode === 'schedules') return '#/schedules'
@@ -63,6 +64,14 @@ export function parseRouteHash(hash: string): {
 } {
   const normalized = hash.replace(/^#/, '').replace(/^\/+/, '')
   const parts = normalized.split('/').filter(Boolean)
+
+  if (parts[0] === 'agent-config') {
+    return {
+      viewMode: 'agent-config',
+      knowledgePage: DEFAULT_KNOWLEDGE_PAGE,
+      channelPage: DEFAULT_CHANNEL_PAGE,
+    }
+  }
 
   if (parts[0] === 'models') {
     return { viewMode: 'models', knowledgePage: DEFAULT_KNOWLEDGE_PAGE, channelPage: DEFAULT_CHANNEL_PAGE }

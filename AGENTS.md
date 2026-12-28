@@ -135,16 +135,17 @@
 - `deepclaw/web_backend/common/agui_schemas.py`
   AG-UI HTTP 协议模型，当前包含 `AgUiRunRequest`、`RunSnapshotResponse` 与 Thread/Agent 响应模型。
 - `deepclaw/web_backend/mcp_router.py` / `mcp_store.py` 提供全局 MCP 配置与工具清单预览。服务配置和总开关保存在统一元数据数据库的 `mcp_global_config` 单行表中，首次启动用 `MCP_CONFIG` 播种；`GET/PUT /api/mcp/config` 和工具预览要求 `/agent/tools/mcp` 的 `manage` 权限，只有管理员可读写。聊天调用要求 `use` 权限，所有具备该权限的账号由 `MCPMiddleware` 直接读取服务端全局配置，浏览器不再提交或持久化 MCP 配置；旧 localStorage 配置仅由管理员页面提示迁移一次。MCP 管理页通过 `McpServerEditor.tsx` 新增、编辑和测试服务，支持表单、单服务 JSON 和批量编辑。工具预览保留内网和回环 MCP，但在连接前阻断链路本地、常见云元数据地址、组播和未指定地址，并固定解析 IP、禁止重定向。智能体每轮按全局配置校验会话工具缓存。MCP 客户端统一经 `mcp2tool` 使用 FastMCP 4.2，底层依赖官方 `mcp 2.x`；不要直接使用已归档的 `langchain-mcp-adapters` 或 `langchain.mcp.MCPAdapter`，工具调用仍需保留 `_meta` 和按 `tool_call_id` 绑定的进度回调。
+- `deepclaw/web_backend/agent_config_store.py` / `agent_config_router.py` / `agent_config_schemas.py` 提供全局智能体配置。`agent_global_config` 单行表保存 `backend_type`、新对话默认 `runtime_mode` 和并发版本；首次初始化沿用部署环境 `BACKEND_TYPE` 与 `AGENT_RUNTIME_MODE`，之后以数据库为准。`GET/PUT /api/agent/config` 要求 `/api/agent/config` 的 `manage` 权限；前端「智能体管理」页面维护这两项设置。`/api/runtime-config` 同时返回当前配置，供聊天页决定新会话默认模式。已有 Thread 固定创建时模式，新 Thread 使用全局默认；RAG 等仅支持轻量的智能体自动回退 `standard`。
 - `deepclaw/agent_registry.py`
   统一 Agent 基类与自动发现入口。定义 `Agent` 与 `AgentRegistry`，扫描 `deepclaw.agents.*.agent` 模块并校验 `agent_id`、默认智能体和 `build_agent` 构建入口。
 - `deepclaw/web_backend/agui/runtime.py`
-  AG-UI 智能体运行时缓存，按应用和智能体缓存图与 Run 管理器。
+  AG-UI 智能体运行时缓存，按应用、智能体、运行模式和 `backend_type` 缓存图与 Run 管理器；后端切换后后续运行使用对应图。
 - `deepclaw/web_backend/agui/router.py`
   模块级统一 AG-UI 路由器，提供 `/api/agui/agents`、`/api/agui/runs/*`、`/api/agui/threads/*`。
   `GET /api/agui/models` 返回聊天模型选项和默认项，聊天请求可通过 `model_id` 选择本轮回答模型。`/api/agui/agents`、`/api/agui/models` 和 `/api/runtime-config` 必须经过 `get_current_actor`：系统不提供游客访问，未携带有效令牌时返回 401。图片随 AG-UI 用户消息提交，支持 PNG、JPEG、WebP，单张最多 5 MB，每轮最多 4 张且合计最多 10 MB。图片保留在会话记录中，供后续追问使用。
 
 - `deepclaw/web_backend/agent/run_manager.py`
-  基于 `RunStore` 的 Run 管理器，负责 Run 执行、`Last-Event-ID` 重放、恢复、取消与事件流编排。每次执行前会把当前用户身份写入 LangGraph config 的 `configurable["langgraph_auth_user"]`：LangGraph 只有在该键存在时才构造 `Runtime.server_info`，Store 的 `filesystem` 命名空间才能按用户隔离；同时（`BACKEND_TYPE=store` 时）在启动图之前调用 `sync_skills_store()` 把本地技能同步进该用户命名空间，避免依赖中间件顺序。
+  基于 `RunStore` 的 Run 管理器，负责 Run 执行、`Last-Event-ID` 重放、恢复、取消与事件流编排。每次执行前会把当前用户身份写入 LangGraph config 的 `configurable["langgraph_auth_user"]`：LangGraph 只有在该键存在时才构造 `Runtime.server_info`，Store 的 `filesystem` 命名空间才能按用户隔离；同时（全局智能体配置的 `backend_type=store` 时）在启动图之前调用 `sync_skills_store()` 把本地技能同步进该用户命名空间，避免依赖中间件顺序。
 - `deepclaw/web_backend/agent/run_store.py`
   Run/Thread 存储抽象层，定义 Thread owner、按 Thread 查询 Run、Run 状态、事件追加/重放、过期清理和订阅接口；Run/事件按 `AGUI_RUN_RETENTION_SECONDS` 清理，Thread 索引默认不自动过期。启动时会从 LangGraph checkpoint 回填缺失的 Thread 索引；当前提供 `InMemoryRunStore` 与 PostgreSQL/SQLite `SqlRunStore`，后续可新增 Redis 实现。
   `SqlRunStore.append_events()` 用单条 `UPDATE ... RETURNING` 分配事件序号后批量插入，并在同一事务内 `pg_notify`：提交才投递、回滚不投递。`_RunNotifyBus` 用独立于连接池的专用 asyncpg 连接 `LISTEN`，把唤醒事件分发到订阅等待者，因此多实例部署下订阅端不再等轮询；`AGUI_RUN_POLL_INTERVAL_SECONDS` 只是通知丢失或 `SqlRunStore` 的 SQLite 模式（无跨进程通知通道）下的兜底；`InMemoryRunStore` 直接推送到订阅队列，不经过轮询。`subscribe()` 每轮在同一个会话内同时读取 Run 状态与新事件，避免终态与事件可见性错位。
@@ -219,7 +220,7 @@
   通用 Agent 组装、上下文、状态与运行时相关逻辑；`general/agent.py` 的 `GeneralAgent.build_agent` 直接承载构建实现。
   通用 Agent 不带业务默认系统提示词：默认提示词由接入方在自身 Agent 或中间件里给出，本仓库不内置知识网络、数据查询口径等业务文案。
   摘要压缩使用 `SummarizationMiddleware(trigger=("fraction", 0.8))`：优先读取上一条 `AIMessage.usage_metadata.total_tokens`，缺失时回退本地 `count_message_tokens`；阈值基于 `MODEL_CONTEXT_WINDOW`。
-  `general/utils.py` 承载 Store 用户命名空间与技能同步：`user_namespace()` / `user_namespace_factory()` 按运行时身份（`runtime.server_info.user.identity`，取不到时回退 `default`）计算 `filesystem` 命名空间，`sync_skills_store()` 用 `StoreBackend` + `await aupload_files()` 把本地技能目录写进指定用户的命名空间，并用"比较一级技能目录集合"判断是否需要同步（未变化时只做一次查询、不写入）；`BACKEND_TYPE=store` 时 `agent.py` 只声明 `skills=[SKILLS_VIRTUAL_ROOT]`，技能实际读写都落在该用户命名空间里。
+  `general/utils.py` 承载 Store 用户命名空间与技能同步：`user_namespace()` / `user_namespace_factory()` 按运行时身份（`runtime.server_info.user.identity`，取不到时回退 `default`）计算 `filesystem` 命名空间，`sync_skills_store()` 用 `StoreBackend` + `await aupload_files()` 把本地技能目录写进指定用户的命名空间，并用"比较一级技能目录集合"判断是否需要同步（未变化时只做一次查询、不写入）；全局配置 `backend_type=store` 时 `agent.py` 只声明 `skills=[SKILLS_VIRTUAL_ROOT]`，技能实际读写都落在该用户命名空间里；`GeneralAgent.build_agent` 接收运行期 `backend_type`，不再直接依赖进程环境值。
 
 - `deepclaw/agents/rag/`
   RAG Agent 组装、上下文与状态定义；`rag/agent.py` 的 `RagAgent.build_agent` 直接承载构建实现。
@@ -382,7 +383,8 @@ uv venv .tmpvenv && uv pip install --python .tmpvenv/Scripts/python.exe .
 - `KNOWLEDGE_UPLOAD_WORKERS`
 - `RAG_TOP_K`
 - `TAVILY_API_KEY`
-- `BACKEND_TYPE`
+- `BACKEND_TYPE`（首次初始化默认，之后由「智能体管理」维护）
+- `AGENT_RUNTIME_MODE`（首次初始化时新对话默认模式，`standard` / `deep`）
 - `PG_DATABASE_URL`
 - `PG_DATABASE_SCHEMA`（可选，应用 PostgreSQL schema，使用小写字母、数字和下划线，以字母或下划线开头）
 - `PG_DATABASE_MANAGED_MIGRATIONS`（生产发布为 true。开发默认 false，启动时自动建表）

@@ -11,11 +11,11 @@ from pydantic import BaseModel, Field
 LOG_PATH = "/api/system/logs"
 LogCategory = Literal["app", "error", "access", "agent"]
 BUSINESS_MODULES = (
-    "chat", "files", "schedules", "mcp", "models", "system",
+    "chat", "files", "schedules", "mcp", "agent_config", "models", "system",
     "channels", "devices", "frontend", "other",
 )
 BusinessModule = Literal[
-    "chat", "files", "schedules", "mcp", "models", "system",
+    "chat", "files", "schedules", "mcp", "agent_config", "models", "system",
     "channels", "devices", "frontend", "other",
 ]
 
