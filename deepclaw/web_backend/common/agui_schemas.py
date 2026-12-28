@@ -16,6 +16,7 @@ class AgUiRunRequest(RunAgentInput):
     agent_id: str | None = Field(default=None, description="智能体 ID")
     model_id: str | None = Field(default=None, max_length=64, description="本轮聊天模型 ID")
     reasoning_effort: str | None = Field(default=None, max_length=32)
+    runtime_mode: str | None = Field(default=None, max_length=32)
 
 
 class ChatModelOptionResponse(BaseModel):
@@ -76,6 +77,7 @@ class ThreadSummaryResponse(BaseModel):
 
     thread_id: str = Field(alias="threadId")
     agent_id: str = Field(default="agent", alias="agentId")
+    runtime_mode: str = Field(default="standard", alias="runtimeMode")
     title: str | None = None
     created_at: float = Field(alias="createdAt")
     updated_at: float = Field(alias="updatedAt")
@@ -98,6 +100,7 @@ class AgentSummaryResponse(BaseModel):
     description: str
     is_default: bool = Field(default=False, alias="default")
     capabilities: list[str] = Field(default_factory=list)
+    runtime_modes: list[str] = Field(default_factory=list, alias="runtimeModes")
 
 
 class AgentListResponse(BaseModel):

@@ -10,6 +10,7 @@ import {
 import { generateSessionId } from '../utils'
 import type { ThreadRuntime } from '../utils/chatRuntime'
 import type {
+  AgentRuntimeMode,
   ChatHistorySession,
   KnowledgePage,
   ThreadListResponse,
@@ -29,6 +30,7 @@ type UseHistorySessionsOptions = {
   abortControllerRef: MutableRefObject<AbortController | null>
   resetActiveChatView: (sessionId: string) => void
   getThreadRuntime: (threadId: string) => ThreadRuntime
+  onRuntimeModeChange: (mode: AgentRuntimeMode) => void
 }
 
 /**
@@ -50,6 +52,7 @@ export function useHistorySessions({
   abortControllerRef,
   resetActiveChatView,
   getThreadRuntime,
+  onRuntimeModeChange,
 }: UseHistorySessionsOptions) {
   const [historySessions, setHistorySessions] = useState<ChatHistorySession[]>([])
   const [historyExpanded, setHistoryExpanded] = useState(true)
@@ -65,6 +68,7 @@ export function useHistorySessions({
       const serverSessions = response.items.map((thread) => ({
         session_id: thread.threadId,
         agent_id: thread.agentId,
+        runtime_mode: thread.runtimeMode,
         updated_at: new Date(thread.updatedAt * 1000).toISOString(),
         title: thread.title,
       }))
@@ -102,6 +106,8 @@ export function useHistorySessions({
       setHistoryLoadingSessionId(targetSessionId)
       setHistoryError('')
       try {
+        const targetSession = historySessions.find((session) => session.session_id === targetSessionId)
+        if (targetSession) onRuntimeModeChange(targetSession.runtime_mode)
         await switchToThreadRef.current(targetSessionId)
         navigateTo('chat')
         requestAnimationFrame(scrollToBottom)
@@ -111,7 +117,7 @@ export function useHistorySessions({
         setHistoryLoadingSessionId(null)
       }
     },
-    [navigateTo, scrollToBottom, sessionId, switchToThreadRef]
+    [historySessions, navigateTo, onRuntimeModeChange, scrollToBottom, sessionId, switchToThreadRef]
   )
 
   const deleteHistorySession = useCallback(

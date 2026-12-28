@@ -22,16 +22,21 @@ class RagAgent(Agent):
         *,
         checkpointer: Any | None = None,
         store: Any | None = None,
+        runtime_mode: str | None = None,
     ) -> Any:
         """构建 RAG Agent 图。
 
         Args:
             checkpointer: LangGraph 检查点存储。
             store: LangGraph 长期存储。
+            runtime_mode: RAG Agent 仅支持 standard。
 
         Returns:
             已装配的 RAG Agent 图。
         """
+        if runtime_mode not in {None, "standard"}:
+            raise ValueError("RAG Agent 仅支持 standard 运行模式")
+
         from langchain.agents import create_agent
 
         from deepclaw.agents.rag.state import StateSchema

@@ -23,6 +23,8 @@ class Agent(ABC):
     allowed_state_keys: ClassVar[frozenset[str]] = frozenset()
     # 未显式指定 agentId 时是否作为默认智能体。
     is_default: ClassVar[bool] = False
+    # 当前智能体支持的运行模式。
+    runtime_modes: ClassVar[frozenset[str]] = frozenset({"standard"})
 
     @classmethod
     @abstractmethod
@@ -31,12 +33,14 @@ class Agent(ABC):
         *,
         checkpointer: Any | None = None,
         store: Any | None = None,
+        runtime_mode: str | None = None,
     ) -> Any:
         """构建当前智能体的 LangGraph 图。
 
         Args:
             checkpointer: LangGraph 检查点存储。
             store: LangGraph 长期存储。
+            runtime_mode: 当前 Thread 使用的运行模式。
         """
         raise NotImplementedError
 

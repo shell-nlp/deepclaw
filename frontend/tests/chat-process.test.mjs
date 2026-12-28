@@ -44,6 +44,7 @@ const { InterruptArgFields } = await import('../components/chat/interrupt/Interr
 const { ChannelJobList } = await import('../components/chat/management/ChannelJobPanel.tsx')
 const { DevicePicker } = await import('../components/chat/shared/DevicePicker.tsx')
 const { SlashCommandMenu, filterSlashCommands } = await import('../components/chat/shared/SlashCommandMenu.tsx')
+const { RuntimeModePicker } = await import('../components/chat/shared/RuntimeModePicker.tsx')
 const { MessageActions } = await import('../components/chat/cards/MessageActions.tsx')
 const { ContextCompressionNotice, formatCompressionTokens } = await import('../components/chat/cards/ContextCompressionNotice.tsx')
 const { getContextCompression } = await import('../components/chat/utils/agui.ts')
@@ -133,6 +134,26 @@ test('安装包发布后提供真实附件链接，未发布或加载失败时�
   assert.match(linux, /href="\/api\/devices\/installer\/linux-x64"/)
   assert.match(linux, /download="DeepClaw-linux-x64.AppImage"/)
   assert.match(linux, /Linux x64 · 10\.0 MB/)
+})
+
+test('运行模式选择器提供轻量和深度两种模式', () => {
+  const markup = renderToStaticMarkup(React.createElement(RuntimeModePicker, {
+    value: 'standard',
+    locked: true,
+    onChange() {},
+  }))
+  assert.match(markup, /轻量/)
+  assert.match(markup, /深度/)
+  assert.match(markup, /aria-checked="true"/)
+  assert.match(markup, /深度模式包含文件系统/)
+  assert.match(markup, /开启新对话后可切换/)
+
+  const unlockedMarkup = renderToStaticMarkup(React.createElement(RuntimeModePicker, {
+    value: 'standard',
+    onChange() {},
+  }))
+  assert.doesNotMatch(unlockedMarkup, /role="tooltip"/)
+  assert.doesNotMatch(unlockedMarkup, /发送第一条消息前选择/)
 })
 
 test('斜杠命令支持压缩和新聊天', () => {

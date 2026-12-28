@@ -56,7 +56,7 @@ def test_runtime_cache_preload_builds_agents(monkeypatch):
     class FakeRunManager:
         """测试用 Run 管理器。"""
 
-        def __init__(self, graph, store=None, agent_id=None, langgraph_store=None):
+        def __init__(self, graph, store=None, agent_id=None, runtime_mode="standard", langgraph_store=None):
             """初始化测试用 Run 管理器。
 
             Args:
@@ -68,6 +68,7 @@ def test_runtime_cache_preload_builds_agents(monkeypatch):
             self.graph = graph
             self.store = store
             self.agent_id = agent_id
+            self.runtime_mode = runtime_mode
             self.langgraph_store = langgraph_store
 
     class CountingAgent(Agent):
@@ -77,9 +78,10 @@ def test_runtime_cache_preload_builds_agents(monkeypatch):
         name = "计数智能体"
         description = "用于验证运行时缓存预热"
         build_calls = 0
+        runtime_modes = frozenset({"standard"})
 
         @classmethod
-        def build_agent(cls, *, checkpointer=None, store=None):
+        def build_agent(cls, *, checkpointer=None, store=None, runtime_mode=None):
             """返回带构建次数的测试图。
 
             Args:

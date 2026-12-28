@@ -26,6 +26,7 @@ import {
 } from '../utils/chatRuntime'
 import type {
   AgentListResponse,
+  AgentRuntimeMode,
   AgentSummary,
   ContextCompressionResult,
   ContextCompressionState,
@@ -83,6 +84,17 @@ export function useChatPageController() {
   const effectiveReasoningEffort: ReasoningEffort | '' = reasoningEffort || (deepThinking ? defaultEffort : '')
   const reasoningChoice: ReasoningChoice = effectiveReasoningEffort || (deepThinking ? 'on' : 'off')
   const [sessionId, setSessionId] = useState('')
+  const [runtimeMode, setRuntimeMode] = useState<AgentRuntimeMode>('standard')
+  const changeRuntimeMode = useCallback((mode: AgentRuntimeMode) => {
+    setRuntimeMode(mode)
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('rag_agent_runtime_mode', mode)
+    }
+  }, [])
+  useEffect(() => {
+    const stored = localStorage.getItem('rag_agent_runtime_mode')
+    if (stored === 'standard' || stored === 'deep') setRuntimeMode(stored)
+  }, [])
   const draftImages = imageDraft?.threadId === sessionId ? imageDraft.images : []
   const [status, setStatus] = useState<'ready' | 'connecting' | 'error'>('ready')
   const [aguiApiPath, setAguiApiPath] = useState(DEFAULT_AGUI_API_PATH)
@@ -590,6 +602,7 @@ export function useChatPageController() {
     abortControllerRef,
     resetActiveChatView,
     getThreadRuntime,
+    onRuntimeModeChange: changeRuntimeMode,
   })
   const {
     historySessions,
@@ -716,6 +729,8 @@ export function useChatPageController() {
     },
     selectedModelId,
     reasoningEffort: effectiveReasoningEffort,
+    runtimeMode,
+    onRuntimeModeResolved: changeRuntimeMode,
     setInputValue,
     sessionId,
     setSessionId,
@@ -849,6 +864,9 @@ export function useChatPageController() {
       setEffortSelection({ modelId: currentModelId, effort })
     },
     sessionId,
+    runtimeMode,
+    runtimeModes: (availableAgents.find((agent) => agent.id === activeChatModeId)?.runtimeModes ?? ['standard']) as AgentRuntimeMode[],
+    onRuntimeModeChange: changeRuntimeMode,
     historySessions,
     historyExpanded,
     setHistoryExpanded,

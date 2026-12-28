@@ -49,6 +49,9 @@ export default function ChatInterface() {
     reasoningChoice,
     setReasoningChoice,
     sessionId,
+    runtimeMode,
+    runtimeModes,
+    onRuntimeModeChange,
     historySessions,
     historyExpanded,
     setHistoryExpanded,
@@ -293,6 +296,9 @@ export default function ChatInterface() {
               status={status}
               isProcessing={isProcessing}
               sessionId={sessionId}
+              runtimeMode={runtimeMode}
+              runtimeModes={runtimeModes}
+              onRuntimeModeChange={onRuntimeModeChange}
               knowledgeEnabled={knowledgeEnabled}
               knowledgeBaseOptions={knowledgeBaseOptions}
               selectedKnowledgeBaseIds={selectedKnowledgeBaseIds}

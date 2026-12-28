@@ -73,7 +73,7 @@ class FakeRuntimeRegistry:
     def __init__(self, manager):
         self.manager = manager
 
-    async def get_graph(self, request, agent, checkpointer, store):
+    async def get_graph(self, request, agent, checkpointer, store, runtime_mode="standard"):
         """返回空图占位对象。
 
         Args:
@@ -84,7 +84,7 @@ class FakeRuntimeRegistry:
         """
         return object()
 
-    async def get_manager(self, request, agent, graph, run_store):
+    async def get_manager(self, request, agent, graph, run_store, runtime_mode="standard"):
         """返回测试 Run 管理器。
 
         Args:
@@ -93,6 +93,7 @@ class FakeRuntimeRegistry:
             graph: 图对象。
             run_store: Run 存储。
         """
+        self.manager.runtime_mode = runtime_mode
         return self.manager
 
 
@@ -123,14 +124,14 @@ def build_client(*, manager=None, store=None):
     return TestClient(app), fake_manager, run_store
 
 
-def payload(run_id="run-1", agent_id="rag"):
+def payload(run_id="run-1", agent_id="rag", runtime_mode=None):
     """构造最小 AgUiRunRequest。
 
     Args:
         run_id: Run ID。
         agent_id: 智能体 ID。
     """
-    return {
+    body = {
         "agentId": agent_id,
         "threadId": "thread-1",
         "runId": run_id,
@@ -140,6 +141,9 @@ def payload(run_id="run-1", agent_id="rag"):
         "context": [],
         "forwardedProps": {},
     }
+    if runtime_mode:
+        body["runtimeMode"] = runtime_mode
+    return body
 
 
 def create_run_state(*, agent_id="rag", status="finished"):
@@ -185,6 +189,39 @@ def test_create_run_uses_top_level_agent_id_and_trusted_actor():
     assert manager.created.agent_id == "rag"
     assert manager.created.state["user_id"] == "test-user"
     assert manager.created.state["deep_thinking"] is True
+
+
+def test_create_run_binds_requested_runtime_mode():
+    """验证新 Thread 使用请求中的运行模式。
+
+    Args:
+        无。
+    """
+    client, manager, _ = build_client()
+
+    response = client.post(
+        "/api/agui/runs",
+        json=payload(agent_id="agent", runtime_mode="deep"),
+    )
+
+    assert response.status_code == 202
+    assert manager.runtime_mode == "deep"
+
+
+def test_rag_run_rejects_deep_runtime_mode():
+    """验证 RAG Agent 不接受 deep 运行模式。
+
+    Args:
+        无。
+    """
+    client, _, _ = build_client()
+
+    response = client.post(
+        "/api/agui/runs",
+        json=payload(agent_id="rag", runtime_mode="deep"),
+    )
+
+    assert response.status_code == 422
 
 
 def test_create_run_keeps_index_names_and_drops_legacy_index_name():

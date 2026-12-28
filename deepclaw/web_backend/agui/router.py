@@ -149,6 +149,40 @@ def _validate_chat_images(payload: AgUiRunRequest) -> None:
                 raise HTTPException(422, "请选择有效的 PNG、JPEG 或 WebP 图片。")
 
 
+def _validate_runtime_mode(agent: type, runtime_mode: str) -> str:
+    """校验智能体是否支持指定运行模式。
+
+    Args:
+        agent: 目标智能体类。
+        runtime_mode: 待校验的运行模式。
+    """
+    if runtime_mode not in agent.runtime_modes:
+        raise HTTPException(status_code=422, detail=f"智能体 {agent.agent_id} 不支持运行模式 {runtime_mode}")
+    return runtime_mode
+
+
+async def _resolve_payload_runtime_mode(
+    run_store: RunStore,
+    payload: AgUiRunRequest,
+    agent: type,
+    user_id: str,
+) -> str:
+    """计算本次 Run 应使用的 Thread 运行模式。
+
+    Args:
+        run_store: Run/Thread 存储。
+        payload: 当前 AG-UI 输入。
+        agent: 目标智能体类。
+        user_id: 当前用户 ID。
+    """
+    existing = await get_or_backfill_thread(run_store, payload.thread_id, user_id=user_id)
+    requested = payload.runtime_mode or (existing.runtime_mode if existing else "standard")
+    _validate_runtime_mode(agent, requested)
+    if existing is not None and existing.runtime_mode != requested:
+        raise HTTPException(status_code=409, detail="已有 Thread 不能切换运行模式")
+    return requested
+
+
 async def _resolve_run_manager(
     *,
     request: Request,
@@ -185,17 +219,27 @@ async def _resolve_run_manager(
         agent = registry.get(state.agent_id)
     except KeyError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    thread = await get_or_backfill_thread(
+        run_store,
+        state.thread_id,
+        user_id=_actor_user_id(actor),
+    )
+    if thread is None:
+        raise HTTPException(status_code=404, detail="Thread 不存在")
+    runtime_mode = _validate_runtime_mode(agent, thread.runtime_mode)
     graph = await runtime_registry.get_graph(
         request.app,
         agent,
         checkpointer,
         store,
+        runtime_mode=runtime_mode,
     )
     manager = await runtime_registry.get_manager(
         request.app,
         agent,
         graph,
         run_store,
+        runtime_mode=runtime_mode,
     )
     return state, agent, manager
 
@@ -248,6 +292,7 @@ async def list_agents(
             description=agent.description,
             is_default=agent.is_default,
             capabilities=list(agent.capabilities),
+            runtime_modes=sorted(agent.runtime_modes),
         )
         for agent in registry.list_agents()
     ]
@@ -281,17 +326,25 @@ async def create_run(
         agent = registry.resolve(payload.agent_id)
     except KeyError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    runtime_mode = await _resolve_payload_runtime_mode(
+        run_store,
+        payload,
+        agent,
+        _actor_user_id(actor),
+    )
     graph = await runtime_registry.get_graph(
         request.app,
         agent,
         checkpointer,
         store,
+        runtime_mode=runtime_mode,
     )
     manager = await runtime_registry.get_manager(
         request.app,
         agent,
         graph,
         run_store,
+        runtime_mode=runtime_mode,
     )
     return await create_agui_run(
         manager,
@@ -480,6 +533,7 @@ async def get_thread_state(
         agent,
         checkpointer,
         store,
+        runtime_mode=_validate_runtime_mode(agent, thread.runtime_mode),
     )
     return await get_agui_thread_state(
         run_store,
@@ -531,6 +585,7 @@ async def compact_thread(
             agent,
             checkpointer,
             store,
+            runtime_mode=_validate_runtime_mode(agent, thread.runtime_mode),
         )
         return await compact_agui_thread(
             run_store,

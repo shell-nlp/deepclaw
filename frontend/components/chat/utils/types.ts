@@ -56,9 +56,12 @@ export interface ChatError {
   retryable: boolean
 }
 
+export type AgentRuntimeMode = 'standard' | 'deep'
+
 export interface ChatHistorySession {
   session_id: string
   agent_id: string
+  runtime_mode: AgentRuntimeMode
   updated_at: string | null
   title: string | null
 }
@@ -66,6 +69,7 @@ export interface ChatHistorySession {
 export interface ThreadSummary {
   threadId: string
   agentId: string
+  runtimeMode: AgentRuntimeMode
   title: string | null
   createdAt: number
   updatedAt: number
@@ -100,6 +104,7 @@ export interface AgentSummary {
   description: string
   default: boolean
   capabilities: string[]
+  runtimeModes: AgentRuntimeMode[]
 }
 
 export interface AgentListResponse {
@@ -112,6 +117,7 @@ export interface ChatModeOption {
   label: string
   description?: string
   isKnowledge: boolean
+  runtimeModes: AgentRuntimeMode[]
 }
 
 export interface ReasoningBlock {

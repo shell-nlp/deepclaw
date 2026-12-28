@@ -56,16 +56,18 @@ export function SlashCommandMenu({
   inputValue,
   activeIndex,
   isProcessing,
+  canCompact = true,
   onActiveIndexChange,
   onSelect,
 }: {
   inputValue: string
   activeIndex: number
   isProcessing: boolean
+  canCompact?: boolean
   onActiveIndexChange: (index: number) => void
   onSelect: (command: SlashCommand) => void
 }) {
-  const commands = filterSlashCommands(inputValue)
+  const commands = filterSlashCommands(inputValue).filter((command) => command.id !== 'compact' || canCompact)
   if (!commands.length) return null
 
   return (

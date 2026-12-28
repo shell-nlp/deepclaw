@@ -11,7 +11,7 @@ from deepclaw.web_backend.agent.run_store import RunStore
 
 
 class AgentRuntimeCache:
-    """按应用和智能体缓存图与 Run 管理器。"""
+    """按应用、智能体和运行模式缓存图与 Run 管理器。"""
 
     def __init__(self) -> None:
         """初始化运行时注册表。
@@ -19,21 +19,22 @@ class AgentRuntimeCache:
         Args:
             无。
         """
-        self._graphs: dict[tuple[int, str, int, int], Any] = {}
-        self._managers: dict[tuple[int, str, int, int], AgentRunManager] = {}
-        self._locks: dict[tuple[int, str], asyncio.Lock] = {}
+        self._graphs: dict[tuple[int, str, str, int, int], Any] = {}
+        self._managers: dict[tuple[int, str, str, int, int], AgentRunManager] = {}
+        self._locks: dict[tuple[int, str, str], asyncio.Lock] = {}
 
-    def _lock_for(self, app_id: int, agent_id: str) -> asyncio.Lock:
-        """获取指定应用和智能体的运行时锁。
+    def _lock_for(self, app_id: int, agent_id: str, runtime_mode: str) -> asyncio.Lock:
+        """获取指定应用、智能体和运行模式的运行时锁。
 
         Args:
             app_id: FastAPI 应用 ID。
             agent_id: 智能体 ID。
+            runtime_mode: 当前 Thread 的运行模式。
 
         Returns:
             对应运行时锁。
         """
-        key = (app_id, agent_id)
+        key = (app_id, agent_id, runtime_mode)
         lock = self._locks.get(key)
         if lock is None:
             lock = asyncio.Lock()
@@ -46,14 +47,16 @@ class AgentRuntimeCache:
         agent: type[Agent],
         checkpointer: Any | None,
         store: Any | None,
+        runtime_mode: str = "standard",
     ) -> Any:
-        """获取并缓存指定智能体的图。
+        """获取并缓存指定智能体和运行模式的图。
 
         Args:
             app: 当前 FastAPI 应用。
             agent: 智能体类。
             checkpointer: LangGraph 检查点存储。
             store: LangGraph 长期存储。
+            runtime_mode: 当前 Thread 的运行模式。
 
         Returns:
             已装配的 LangGraph 图。
@@ -62,6 +65,7 @@ class AgentRuntimeCache:
         cache_key = (
             app_id,
             agent.agent_id,
+            runtime_mode,
             id(checkpointer),
             id(store),
         )
@@ -69,12 +73,13 @@ class AgentRuntimeCache:
         if cached is not None:
             return cached
 
-        async with self._lock_for(app_id, agent.agent_id):
+        async with self._lock_for(app_id, agent.agent_id, runtime_mode):
             cached = self._graphs.get(cache_key)
             if cached is None:
                 cached = agent.build_agent(
                     checkpointer=checkpointer,
                     store=store,
+                    runtime_mode=runtime_mode,
                 )
                 self._graphs[cache_key] = cached
         return cached
@@ -85,22 +90,25 @@ class AgentRuntimeCache:
         agent: type[Agent],
         graph: Any,
         run_store: RunStore,
+        runtime_mode: str = "standard",
     ) -> AgentRunManager:
-        """获取并缓存指定智能体的 Run 管理器。
+        """获取并缓存指定智能体和运行模式的 Run 管理器。
 
         Args:
             app: 当前 FastAPI 应用。
             agent: 智能体类。
             graph: 已装配的 LangGraph 图。
             run_store: AG-UI Run 存储。
+            runtime_mode: 当前 Thread 的运行模式。
 
         Returns:
-            指定智能体的 Run 管理器。
+            指定智能体和运行模式的 Run 管理器。
         """
         app_id = id(app)
         cache_key = (
             app_id,
             agent.agent_id,
+            runtime_mode,
             id(graph),
             id(run_store),
         )
@@ -108,13 +116,14 @@ class AgentRuntimeCache:
         if cached is not None:
             return cached
 
-        async with self._lock_for(app_id, agent.agent_id):
+        async with self._lock_for(app_id, agent.agent_id, runtime_mode):
             cached = self._managers.get(cache_key)
             if cached is None:
                 cached = AgentRunManager(
                     graph,
                     store=run_store,
                     agent_id=agent.agent_id,
+                    runtime_mode=runtime_mode,
                     langgraph_store=getattr(app.state, "store", None),
                 )
                 self._managers[cache_key] = cached
@@ -129,7 +138,7 @@ class AgentRuntimeCache:
         store: Any | None,
         run_store: RunStore,
     ) -> None:
-        """预热全部智能体的图与 Run 管理器。
+        """预热全部智能体支持的全部运行模式。
 
         Args:
             app: 当前 FastAPI 应用。
@@ -139,26 +148,26 @@ class AgentRuntimeCache:
             run_store: AG-UI Run 存储。
         """
         for agent in agents:
-            graph = await self.get_graph(
-                app,
-                agent,
-                checkpointer,
-                store,
-            )
-            await self.get_manager(
-                app,
-                agent,
-                graph,
-                run_store,
-            )
+            for runtime_mode in sorted(agent.runtime_modes):
+                graph = await self.get_graph(
+                    app,
+                    agent,
+                    checkpointer,
+                    store,
+                    runtime_mode=runtime_mode,
+                )
+                await self.get_manager(
+                    app,
+                    agent,
+                    graph,
+                    run_store,
+                    runtime_mode=runtime_mode,
+                )
 
     async def close(self) -> None:
         """取消全部 Run 管理器后台任务并清理缓存。
 
         Args:
-            无。
-
-        Returns:
             无。
         """
         managers = list(self._managers.values())

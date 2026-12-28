@@ -223,6 +223,7 @@ async def list_agui_threads(
         ThreadSummaryResponse(
             thread_id=thread.thread_id,
             agent_id=thread.agent_id,
+            runtime_mode=thread.runtime_mode,
             title=thread.title,
             created_at=thread.created_at,
             updated_at=thread.updated_at,
@@ -342,6 +343,7 @@ async def get_agui_thread_state(
         graph,
         config,
     )
+    final_state["runtime_mode"] = thread.runtime_mode
     title = getattr(messages[0], "content", None)
     if isinstance(title, str):
         final_state["title"] = title

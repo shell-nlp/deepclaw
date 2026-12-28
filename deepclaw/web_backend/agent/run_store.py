@@ -329,6 +329,7 @@ class ThreadState:
     thread_id: str
     owner_user_id: str = "guest"
     agent_id: str = "agent"
+    runtime_mode: str = "standard"
     title: str | None = None
     created_at: float = 0.0
     updated_at: float = 0.0
@@ -1211,6 +1212,7 @@ class AgUiThreadRecord(SQLModel, table=True):
     thread_id: str = Field(primary_key=True)
     owner_user_id: str = Field(index=True)
     agent_id: str = Field(default="agent", index=True)
+    runtime_mode: str = Field(default="standard", index=True)
     title: str | None = None
     created_at: datetime = Field(default_factory=utc_now, sa_type=DateTime)
     updated_at: datetime = Field(default_factory=utc_now, sa_type=DateTime)
@@ -1299,6 +1301,13 @@ class SqlRunStore(BaseRunStore):
                     "ADD COLUMN agent_id VARCHAR(64) NOT NULL DEFAULT 'agent'"
                 )
             )
+        if "runtime_mode" not in thread_columns:
+            connection.execute(
+                text(
+                    "ALTER TABLE agui_threads "
+                    "ADD COLUMN runtime_mode VARCHAR(32) NOT NULL DEFAULT 'standard'"
+                )
+            )
 
     async def _ensure_init(self) -> None:
         """确保 Run 表已经创建。
@@ -1342,6 +1351,12 @@ class SqlRunStore(BaseRunStore):
                     text(
                         "CREATE INDEX IF NOT EXISTS ix_agui_threads_owner_agent_updated "
                         "ON agui_threads (owner_user_id, agent_id, updated_at)"
+                    )
+                )
+                await connection.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS ix_agui_threads_runtime_mode "
+                        "ON agui_threads (runtime_mode)"
                     )
                 )
                 await connection.execute(
@@ -1408,6 +1423,7 @@ class SqlRunStore(BaseRunStore):
             thread_id=record.thread_id,
             owner_user_id=record.owner_user_id,
             agent_id=record.agent_id,
+            runtime_mode=record.runtime_mode or "standard",
             title=record.title,
             created_at=timestamp_from_datetime(record.created_at),
             updated_at=timestamp_from_datetime(record.updated_at),
@@ -1432,6 +1448,7 @@ class SqlRunStore(BaseRunStore):
             thread_id=state.thread_id,
             owner_user_id=state.owner_user_id,
             agent_id=state.agent_id,
+            runtime_mode=state.runtime_mode,
             title=state.title,
             created_at=datetime_from_timestamp(state.created_at),
             updated_at=datetime_from_timestamp(state.updated_at),
@@ -1451,6 +1468,7 @@ class SqlRunStore(BaseRunStore):
         """
         record.owner_user_id = state.owner_user_id
         record.agent_id = state.agent_id
+        record.runtime_mode = state.runtime_mode
         record.title = state.title
         record.created_at = datetime_from_timestamp(state.created_at)
         record.updated_at = datetime_from_timestamp(state.updated_at)

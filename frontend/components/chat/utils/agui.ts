@@ -1,4 +1,4 @@
-import type { ContextCompressionState, TokenUsage } from './types'
+import type { AgentRuntimeMode, ContextCompressionState, TokenUsage } from './types'
 
 export type AgUiEvent = {
   type: string
@@ -44,6 +44,7 @@ export type AgUiRunInput = {
   state: Record<string, unknown>
   model_id?: string
   reasoning_effort?: string
+  runtime_mode?: AgentRuntimeMode
   messages: Array<{ id: string; role: 'user'; content: ChatContent }>
   tools: unknown[]
   context: unknown[]
@@ -64,6 +65,7 @@ export function createAgUiRunInput(input: {
   query: string
   modelId?: string
   reasoningEffort?: string
+  runtimeMode?: AgentRuntimeMode
   images?: ReadonlyArray<{ url: string }>
   state: Record<string, unknown>
   forwardedProps?: Record<string, unknown>
@@ -82,6 +84,7 @@ export function createAgUiRunInput(input: {
     state: input.state,
     ...(input.modelId ? { model_id: input.modelId } : {}),
     ...(input.reasoningEffort ? { reasoning_effort: input.reasoningEffort } : {}),
+    ...(input.runtimeMode ? { runtime_mode: input.runtimeMode } : {}),
     messages: [{ id: input.messageId, role: 'user', content }],
     tools: [],
     context: [],
@@ -187,10 +190,10 @@ function parseAgUiValue(value: unknown): unknown {
 }
 
 /**
- * ???????????????
+ * 解析后端发送的上下文压缩事件。
  *
  * Args:
- *   event: ?? AG-UI ???
+ *   event: 当前 AG-UI 事件。
  */
 export function getContextCompression(event: AgUiEvent): ContextCompressionState | null {
   if (event.type !== 'CUSTOM' || event.name !== 'context_compression') return null

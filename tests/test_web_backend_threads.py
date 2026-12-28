@@ -226,7 +226,7 @@ class FakeRuntimeRegistry:
     def __init__(self, graph):
         self.graph = graph
 
-    async def get_graph(self, request, agent, checkpointer, store):
+    async def get_graph(self, request, agent, checkpointer, store, runtime_mode="standard"):
         """返回测试图。
 
         Args:
@@ -297,7 +297,7 @@ def test_thread_list_does_not_build_agent_graph():
     class FailRuntimeRegistry:
         """在调用时失败的运行时注册表。"""
 
-        async def get_graph(self, request, agent, checkpointer, store):
+        async def get_graph(self, request, agent, checkpointer, store, runtime_mode="standard"):
             """在依赖被调用时抛出断言错误。
 
             Args:

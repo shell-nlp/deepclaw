@@ -10,6 +10,7 @@ import { AssistantMessageBody } from './cards/AssistantMessageBody'
 import { ContextCompressionNotice } from './cards/ContextCompressionNotice'
 import { MessageActions } from './cards/MessageActions'
 import { SlashCommandMenu, filterSlashCommands, type SlashCommand } from './shared/SlashCommandMenu'
+import { RuntimeModePicker } from './shared/RuntimeModePicker'
 import { UserMessageBody } from './cards/UserMessageBody'
 import { useMessageFeedback } from './hooks/useMessageFeedback'
 import { splitChatAttachments } from './utils/chatFiles'
@@ -24,6 +25,7 @@ import {
   KnowledgeBasePicker,
 } from './shared/KnowledgeBasePicker'
 import type {
+  AgentRuntimeMode,
   ChatStatus,
   ContextCompressionState,
   InterruptData,
@@ -81,6 +83,9 @@ interface ChatViewProps {
   status: ChatStatus
   isProcessing: boolean
   sessionId: string
+  runtimeMode: AgentRuntimeMode
+  runtimeModes: AgentRuntimeMode[]
+  onRuntimeModeChange: (mode: AgentRuntimeMode) => void
   knowledgeEnabled: boolean
   knowledgeBaseOptions: KnowledgeBase[]
   selectedKnowledgeBaseIds: string[]
@@ -144,6 +149,9 @@ export function ChatView({
   status,
   isProcessing,
   sessionId,
+  runtimeMode,
+  runtimeModes,
+  onRuntimeModeChange,
   knowledgeEnabled,
   knowledgeBaseOptions,
   selectedKnowledgeBaseIds,
@@ -386,6 +394,14 @@ export function ChatView({
           )}
         </div>
         <div className={styles.chatTopRight}>
+          {runtimeModes.length > 1 ? (
+            <RuntimeModePicker
+              value={runtimeMode}
+              disabled={isProcessing || messages.length > 0}
+              locked={messages.length > 0}
+              onChange={onRuntimeModeChange}
+            />
+          ) : null}
           <button type="button" className={styles.chatTopButton} onClick={onClearChat}>
             <svg
               aria-hidden="true"
@@ -505,6 +521,7 @@ export function ChatView({
             inputValue={inputValue}
             activeIndex={Math.min(activeSlashCommandIndex, Math.max(0, visibleSlashCommands.length - 1))}
             isProcessing={isProcessing || messages.length === 0 || manualCompressionBusy}
+            canCompact={runtimeModes.includes('deep')}
             onActiveIndexChange={setActiveSlashCommandIndex}
             onSelect={(command) => void executeSlashCommand(command)}
           />

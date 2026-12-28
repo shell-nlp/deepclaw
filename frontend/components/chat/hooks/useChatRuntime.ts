@@ -86,6 +86,8 @@ type UseChatRuntimeDeps = {
   clearDraftImages: () => void
   selectedModelId: string
   reasoningEffort: string
+  runtimeMode: import('../utils/types').AgentRuntimeMode
+  onRuntimeModeResolved: (mode: import('../utils/types').AgentRuntimeMode) => void
   setInputValue: Dispatch<SetStateAction<string>>
   sessionId: string
   setSessionId: Dispatch<SetStateAction<string>>
@@ -172,6 +174,8 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     clearDraftImages,
     selectedModelId,
     reasoningEffort,
+    runtimeMode,
+    onRuntimeModeResolved,
     sessionId,
     setSessionId,
     status,
@@ -1089,9 +1093,11 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
         const response = await requestJson<{
           messages?: unknown
           message_created_at?: unknown
+          runtime_mode?: import('../utils/types').AgentRuntimeMode
         }>(AGUI_THREAD_STATE_API_PATH(targetThreadId))
         stateMessages = response.messages
         messageCreatedAt = response.message_created_at
+        if (response.runtime_mode) onRuntimeModeResolved(response.runtime_mode)
       } catch (error) {
         if (!(error instanceof Error) || !error.message.includes('404')) {
           throw error
@@ -1133,6 +1139,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     },
     [
       aguiApiPath,
+      onRuntimeModeResolved,
       persistActiveRuntime,
       requestJson,
       resumeThreadStream,
@@ -1219,6 +1226,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     upsertHistorySession({
       session_id: threadId,
       agent_id: selectedAgentId,
+      runtime_mode: runtimeMode,
       updated_at: new Date().toISOString(),
       title: query.slice(0, 240),
     })
@@ -1281,6 +1289,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
         images,
         modelId,
         reasoningEffort: effort,
+        runtimeMode,
         state,
       })
       currentRunInputRef.current = runInput as unknown as Record<string, unknown>

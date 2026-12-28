@@ -223,6 +223,7 @@ class AgentRunManager:
         config: dict[str, Any] | None = None,
         store: RunStore | None = None,
         agent_id: str = "agent",
+        runtime_mode: str = "standard",
         langgraph_store: Any | None = None,
     ) -> None:
         """初始化 Run 管理器。
@@ -232,12 +233,14 @@ class AgentRunManager:
             config: 每次 AG-UI 运行共享的 LangGraph 配置。
             store: 可选 Run 存储。
             agent_id: 当前 Run 管理器绑定的智能体 ID。
+            runtime_mode: 当前 Thread 固定的运行模式。
             langgraph_store: 可选 LangGraph 长期存储，区别于 Run 存储。
         """
         self.graph = install_reasoning_text_split(graph)
         self.config = config or {}
         self.store = store or get_run_store()
         self.agent_id = agent_id
+        self.runtime_mode = runtime_mode
         self.langgraph_store = langgraph_store
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._watchers: dict[str, asyncio.Task[None]] = {}
@@ -296,6 +299,8 @@ class AgentRunManager:
                 raise ThreadOwnershipError("thread_id 不属于当前用户")
             if existing.agent_id != self.agent_id:
                 raise ThreadOwnershipError("thread_id 已属于其他智能体")
+            if existing.runtime_mode != self.runtime_mode:
+                raise ThreadOwnershipError("thread_id 已绑定其他运行模式")
             title = self._thread_title(payload)
             if existing.title is None and title is not None:
                 existing.title = title
@@ -306,13 +311,20 @@ class AgentRunManager:
             thread_id=payload.thread_id,
             owner_user_id=owner_user_id,
             agent_id=self.agent_id,
+            runtime_mode=self.runtime_mode,
             title=self._thread_title(payload),
         )
         created = await self.store.create_thread(state)
         if created:
             return state
         existing = await self.store.get_thread(payload.thread_id)
-        if existing is None or existing.owner_user_id != owner_user_id:
+        if (
+            existing is None
+            or existing.owner_user_id != owner_user_id
+            or existing.agent_id != self.agent_id
+            or existing.runtime_mode != self.runtime_mode
+        ):
+            raise ThreadOwnershipError("thread_id 不属于当前用户或运行模式不一致")
             raise ThreadOwnershipError("thread_id 不属于当前用户")
         return existing
 

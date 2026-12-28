@@ -38,6 +38,7 @@ class GeneralAgent(Agent):
     )
     is_default = True
     default_deep_agent: ClassVar[bool] = False
+    runtime_modes = frozenset({"standard", "deep"})
 
     @classmethod
     def get_common_middleware(cls) -> list:
@@ -118,18 +119,25 @@ class GeneralAgent(Agent):
         *,
         checkpointer: Any | None = None,
         store: Any | None = None,
+        runtime_mode: str | None = None,
     ) -> CompiledStateGraph:
         """构建通用 Agent 图。
 
         Args:
             checkpointer: LangGraph 检查点存储。
             store: LangGraph 长期存储。
+            runtime_mode: Thread 固定的运行模式，取值为 standard 或 deep。
 
         Returns:
             已装配的通用 Agent 图。
         """
 
-        deep_agent = cls.default_deep_agent
+        resolved_runtime_mode = runtime_mode or (
+            "deep" if cls.default_deep_agent else "standard"
+        )
+        if resolved_runtime_mode not in cls.runtime_modes:
+            raise ValueError(f"不支持的 Agent 运行模式: {resolved_runtime_mode}")
+        deep_agent = resolved_runtime_mode == "deep"
         middleware = cls.get_common_middleware()
         from deepclaw.middleware.files import FileMiddleware
 
@@ -237,6 +245,7 @@ class GeneralAgent(Agent):
                     )
                 ]
 
+            memory = list(memory or [])
             memory.append(AGENT_VIRTUAL_PREFERENCES)
             return create_deep_agent(
                 model=model,
