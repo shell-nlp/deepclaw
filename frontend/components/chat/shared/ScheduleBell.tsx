@@ -6,6 +6,8 @@ import { displayScheduleTime, SCHEDULES_PATH } from '../management/schedules'
 import type { RequestJson, ScheduleNotification } from '../management/schedules'
 import { getApiUrl } from '../utils'
 import { SidebarIcon } from './BrandIcons'
+import { useDropdownPanel } from './useDropdownPanel'
+import type { DropdownPanelPosition } from './useDropdownPanel'
 
 type NotificationPage = { unread: number; items: ScheduleNotification[] }
 const PATH = SCHEDULES_PATH + '/notifications'
@@ -23,7 +25,6 @@ export function ScheduleBell({ requestJson, withAuthHeaders, canManage }: {
   withAuthHeaders: (headers?: HeadersInit) => HeadersInit
   canManage: boolean
 }) {
-  const [open, setOpen] = useState(false)
   const [page, setPage] = useState<NotificationPage>({ unread: 0, items: [] })
   const [older, setOlder] = useState<ScheduleNotification[]>([])
   const [hasMore, setHasMore] = useState(true)
@@ -31,10 +32,26 @@ export function ScheduleBell({ requestJson, withAuthHeaders, canManage }: {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  const [position, setPosition] = useState<{ top?: number; bottom?: number; right: number }>({ right: 0 })
-  const panel = useRef<HTMLElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
   const revision = useRef(0)
+  const resolve_position = useCallback((bounds: DOMRect): DropdownPanelPosition => {
+    const width = Math.min(405, window.innerWidth - 44)
+    const left = Math.max(12, Math.min(bounds.right - width, window.innerWidth - width - 12))
+    const space_below = window.innerHeight - bounds.bottom - 8
+    const space_above = bounds.top - 8
+    const open_down = !(space_below < 360 && bounds.top > window.innerHeight - bounds.bottom)
+    return open_down
+      ? { top: bounds.bottom + 8, left, width, maxHeight: Math.min(space_below, 480), openDown: true }
+      : { top: bounds.top - 8, left, width, maxHeight: Math.min(space_above, 480), openDown: false }
+  }, [])
+  const {
+    panel_id,
+    trigger_ref,
+    panel_ref,
+    position,
+    open,
+    open_panel,
+    close_panel,
+  } = useDropdownPanel(resolve_position, { focus_panel: true })
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     const current = ++revision.current
@@ -59,50 +76,6 @@ export function ScheduleBell({ requestJson, withAuthHeaders, canManage }: {
       window.clearInterval(timer)
     }
   }, [refresh])
-
-  useEffect(() => {
-    if (!open) return
-    const onPointer = (event: PointerEvent) => {
-      const target = event.target as Node
-      if (!panel.current?.contains(target) && !trigger.current?.contains(target)) setOpen(false)
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false)
-        trigger.current?.focus()
-      }
-    }
-    document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
-    window.addEventListener('resize', updatePosition)
-    panel.current?.focus()
-    return () => {
-      document.removeEventListener('pointerdown', onPointer)
-      document.removeEventListener('keydown', onKey)
-      window.removeEventListener('resize', updatePosition)
-    }
-  }, [open])
-
-  /**
-   * 根据铃铛在视口中的位置对齐通知面板。
-   *
-   * Args:
-   *   无。
-   */
-  function updatePosition() {
-    const rect = trigger.current?.getBoundingClientRect()
-    if (!rect) return
-    const width = Math.min(405, window.innerWidth - 44)
-    const right = Math.min(
-      Math.max(12, document.documentElement.clientWidth - rect.right),
-      Math.max(12, window.innerWidth - width - 12),
-    )
-    const availableBelow = window.innerHeight - rect.bottom
-    const openUp = availableBelow < 360 && rect.top > availableBelow
-    setPosition(openUp
-      ? { bottom: window.innerHeight - rect.top + 8, right }
-      : { top: rect.bottom + 8, right })
-  }
 
   const currentIds = new Set(page.items.map((item) => item.id))
   const items = [...page.items, ...older.filter((item) => !currentIds.has(item.id))]
@@ -173,7 +146,7 @@ export function ScheduleBell({ requestJson, withAuthHeaders, canManage }: {
         items: current.items.filter((entry) => entry.id !== item.id),
       }))
       await refresh()
-      panel.current?.focus()
+      panel_ref.current?.focus()
     } catch {
       setError('删除通知失败。')
     } finally {
@@ -204,19 +177,33 @@ export function ScheduleBell({ requestJson, withAuthHeaders, canManage }: {
   }
 
   return <div className={styles.bellWrapper}>
-    <button type="button" ref={trigger} className={styles.bell}
+    <button type="button" ref={trigger_ref} className={styles.bell}
       aria-expanded={open} aria-label={page.unread ? '任务通知，' + page.unread + ' 条未读' : '任务通知'}
-      onClick={() => {
-        if (!open) {
-          updatePosition()
+      onClick={(event) => {
+        if (open) {
+          close_panel()
+        } else {
           void refresh()
+          open_panel(event.currentTarget)
         }
-        setOpen(!open)
       }}>
       <SidebarIcon name="notifications" />
       {page.unread > 0 && <span className={styles.badge} aria-hidden>{page.unread > 99 ? '99+' : page.unread}</span>}
     </button>
-    {open && createPortal(<section ref={panel} tabIndex={-1} style={position} className={styles.notifications} aria-label="任务通知">
+    {position && createPortal(<section
+      ref={panel_ref}
+      id={panel_id}
+      tabIndex={-1}
+      style={{
+        top: position.top,
+        left: position.left,
+        width: position.width,
+        maxHeight: position.maxHeight,
+        transform: position.openDown ? undefined : 'translateY(-100%)',
+      }}
+      className={styles.notifications}
+      aria-label="任务通知"
+    >
       <header>
         <h2>任务通知</h2>
         <button type="button" disabled={busy || !items.some((item) => !item.read_at)} onClick={() => void markRead()}>标记已读</button>

@@ -1,26 +1,24 @@
 .trigger {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   width: 100%;
-  min-height: 52px;
-  padding: 8px 14px;
-  border: 1px solid #cdd9e7;
-  border-radius: 12px;
-  background: linear-gradient(180deg, #ffffff, #f8fafe);
-  color: #20344d;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #ccd7e3;
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
   cursor: pointer;
   font: inherit;
   text-align: left;
   transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
 
-.trigger:hover,
-.trigger[aria-expanded='true'] {
-  border-color: #8fb0ea;
-  background: #f4f8ff;
-  box-shadow: 0 4px 12px rgba(48, 78, 138, 0.08);
+.trigger:hover:not(:disabled) {
+  border-color: #9ab6dc;
 }
 
 .trigger:focus-visible {
@@ -39,16 +37,14 @@
   min-width: 0;
 }
 
-.triggerText strong {
+.triggerText > span,
+.triggerText > strong {
   overflow: hidden;
-  color: #20344d;
-  font-size: 13px;
-  font-weight: 640;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.triggerText small {
+.triggerText > small {
   overflow: hidden;
   color: #72859b;
   font-size: 11.5px;
@@ -61,7 +57,7 @@
   flex: none;
   width: 7px;
   height: 7px;
-  margin: 2px 2px 0 0;
+  margin: 0 2px 2px 0;
   border: solid #5d7694;
   border-width: 0 1.6px 1.6px 0;
   transform: rotate(45deg) translate(-1px, -1px);
@@ -74,7 +70,7 @@
 
 .panel {
   position: fixed;
-  z-index: 1200;
+  z-index: 1300;
   box-sizing: border-box;
   display: grid;
   gap: 3px;
@@ -96,6 +92,14 @@
   transform: translateY(-100%);
 }
 
+.groupLabel {
+  padding: 8px 11px 3px;
+  color: #8494a8;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
 .option {
   display: flex;
   align-items: center;
@@ -113,7 +117,7 @@
   transition: background 0.16s ease, color 0.16s ease;
 }
 
-.option:hover,
+.option:hover:not(:disabled),
 .option:focus-visible {
   outline: none;
   background: #f0f4fb;
@@ -125,25 +129,30 @@
   color: #2f5da8;
 }
 
+.option:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .optionText {
   display: grid;
   gap: 2px;
   min-width: 0;
 }
 
-.optionText strong {
+.optionText > span {
   font-size: 12.5px;
-  font-weight: 640;
+  font-weight: 570;
 }
 
-.optionText small {
+.optionText > small {
   color: #74879d;
   font-size: 11.5px;
   font-weight: 500;
   line-height: 1.5;
 }
 
-.option[aria-selected='true'] .optionText small {
+.option[aria-selected='true'] .optionText > small {
   color: #5a7bb0;
 }
 

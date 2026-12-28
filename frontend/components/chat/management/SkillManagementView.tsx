@@ -3,6 +3,7 @@
 import { useState, type ChangeEvent, type Ref } from 'react'
 
 import styles from '../../ChatInterface.module.css'
+import { Select } from '../shared/Select'
 import type { SkillRecord, SkillScope } from '../utils/types'
 import { formatDateTime } from '../utils'
 
@@ -59,14 +60,15 @@ export function SkillManagementView({
           {canManageSharedSkills && (
             <label className={styles.extensionScopeSelect}>
               <span>上传到</span>
-              <select
+              <Select
                 value={uploadScope}
-                onChange={(event) => setUploadScope(event.target.value as SkillScope)}
-                aria-label="选择上传技能的范围"
-              >
-                <option value="user">个人技能</option>
-                <option value="shared">共用技能</option>
-              </select>
+                options={[
+                  { value: 'user', label: '个人技能' },
+                  { value: 'shared', label: '共用技能' },
+                ]}
+                onChange={(value) => setUploadScope(value as SkillScope)}
+                ariaLabel="选择上传技能的范围"
+              />
             </label>
           )}
           <button

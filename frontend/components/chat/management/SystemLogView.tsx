@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { RequestJson } from '@/components/chat/management/schedules'
+import { Select } from '../shared/Select'
 import styles from './SystemLogView.module.css'
 import { ProcessLogConsole } from './ProcessLogConsole'
 
@@ -123,29 +124,43 @@ export function SystemLogView({ request_json }: { request_json: RequestJson }) {
     </header>
     {mode === 'raw' ? <ProcessLogConsole request_json={request_json} /> : <>
     <form className={styles.filters} onSubmit={submit}>
-      <label>时间范围<select value={draft.hours} onChange={(event) => set_draft({ ...draft, hours: event.target.value })}>
-        <option value="1">最近 1 小时</option><option value="24">最近 24 小时</option>
-        <option value="168">最近 7 天</option><option value="720">最近 30 天</option>
-        <option value="2160">最近 90 天</option>
-      </select></label>
-      <label>级别<select value={draft.level} onChange={(event) => set_draft({ ...draft, level: event.target.value })}>
-        <option value="">全部级别</option><option value="ERROR">错误</option><option value="WARNING">告警</option>
-        <option value="CRITICAL">严重</option><option value="INFO">信息</option>
-      </select></label>
-      <label>业务模块<select value={draft.business_module} onChange={(event) => set_draft({ ...draft, business_module: event.target.value })}>
-        <option value="">全部模块</option>
-        {Object.entries(business_module_labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select></label>
-      <label>日志范围<select value={draft.source} onChange={(event) => set_draft({ ...draft, source: event.target.value })}>
-        <option value="">全部日志</option>
-        <optgroup label="类别">
-          <option value="category:app">系统运行</option><option value="category:error">异常日志</option>
-          <option value="category:access">HTTP 请求</option><option value="category:agent">智能体执行</option>
-        </optgroup>
-        <optgroup label="来源">
-          <option value="api">API 请求</option><option value="backend">后端运行</option><option value="frontend">浏览器</option>
-        </optgroup>
-      </select></label>
+      <label>时间范围<Select value={draft.hours} options={[
+        { value: '1', label: '最近 1 小时' },
+        { value: '24', label: '最近 24 小时' },
+        { value: '168', label: '最近 7 天' },
+        { value: '720', label: '最近 30 天' },
+        { value: '2160', label: '最近 90 天' },
+      ]} onChange={(value) => set_draft({ ...draft, hours: value })} /></label>
+      <label>级别<Select value={draft.level} options={[
+        { value: '', label: '全部级别' },
+        { value: 'ERROR', label: '错误' },
+        { value: 'WARNING', label: '告警' },
+        { value: 'CRITICAL', label: '严重' },
+        { value: 'INFO', label: '信息' },
+      ]} onChange={(value) => set_draft({ ...draft, level: value })} /></label>
+      <label>业务模块<Select value={draft.business_module} options={[
+        { value: '', label: '全部模块' },
+        ...Object.entries(business_module_labels).map(([value, label]) => ({ value, label })),
+      ]} onChange={(value) => set_draft({ ...draft, business_module: value })} /></label>
+      <label>日志范围<Select value={draft.source} options={[{ value: '', label: '全部日志' }]} groups={[
+        {
+          label: '类别',
+          options: [
+            { value: 'category:app', label: '系统运行' },
+            { value: 'category:error', label: '异常日志' },
+            { value: 'category:access', label: 'HTTP 请求' },
+            { value: 'category:agent', label: '智能体执行' },
+          ],
+        },
+        {
+          label: '来源',
+          options: [
+            { value: 'api', label: 'API 请求' },
+            { value: 'backend', label: '后端运行' },
+            { value: 'frontend', label: '浏览器' },
+          ],
+        },
+      ]} onChange={(value) => set_draft({ ...draft, source: value })} /></label>
       <label>Trace ID<input value={draft.trace_id} placeholder="32 位链路编号" spellCheck={false}
         pattern="[0-9a-fA-F]{32}" maxLength={32}
         onChange={(event) => set_draft({ ...draft, trace_id: event.target.value })} /></label>

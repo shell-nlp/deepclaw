@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import styles from '../../ChatInterface.module.css'
+import { Select } from '../shared/Select'
 import type { ActorState } from '../utils/auth'
 import type { AuthUserSummary, RoleCatalogRecord, RoleCatalogResponse } from '../utils/types'
 import { RBAC_ROLE_CATALOG_API_PATH } from '../utils/constants'
@@ -75,25 +76,6 @@ export function UserManagementView({
   const [resetPassword, setResetPassword] = useState('')
   const [resetPasswordError, setResetPasswordError] = useState('')
   const [resetPasswordNotice, setResetPasswordNotice] = useState('')
-  const [openRoleUserId, setOpenRoleUserId] = useState('')
-
-  useEffect(() => {
-    if (!openRoleUserId) return
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as HTMLElement | null
-      if (target?.closest('[data-role-menu]')) return
-      setOpenRoleUserId('')
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenRoleUserId('')
-    }
-    document.addEventListener('pointerdown', handlePointerDown)
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown)
-      document.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [openRoleUserId])
 
   useEffect(() => {
     if (!actor.isGuest && canManageUsers) void onLoadUsers('')
@@ -256,38 +238,21 @@ export function UserManagementView({
                     </div>
                     <span className={styles.managementDataDescription}>{user.username ? `账号 ${user.username}` : ''} · 创建 {formatAccountTime(user.created_at)}</span>
                   </div>
-                  <div className={styles.userRoleCell} data-role-menu>
-                    <button
-                      type="button"
+                  <div className={styles.userRoleCell}>
+                    <Select
                       className={styles.userRoleTrigger}
-                      aria-haspopup="listbox"
-                      aria-expanded={openRoleUserId === user.user_id}
+                      value={user.role}
+                      options={[
+                        ...roleOptions.map((item) => ({ value: item.id, label: item.name })),
+                        ...(!roleOptions.some((item) => item.id === user.role)
+                          ? [{ value: user.role, label: user.role }]
+                          : []),
+                      ]}
                       disabled={user.user_id === currentUserId}
                       title={user.user_id === currentUserId ? '不能修改当前登录账号的角色' : undefined}
-                      onClick={() => setOpenRoleUserId(openRoleUserId === user.user_id ? '' : user.user_id)}
-                    >
-                      <span>{roleOptions.find((item) => item.id === user.role)?.name || user.role}</span>
-                      <span className={styles.userRoleCaret} aria-hidden="true" />
-                    </button>
-                    {openRoleUserId === user.user_id ? (
-                      <div className={styles.userRoleMenu} role="listbox" aria-label={`设置 ${user.username} 的角色`}>
-                        {roleOptions.map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            role="option"
-                            aria-selected={item.id === user.role}
-                            className={`${styles.userRoleOption} ${item.id === user.role ? styles.userRoleOptionActive : ''}`}
-                            onClick={() => { setOpenRoleUserId(''); void onUpdateUserRole(user.user_id, item.id) }}
-                          >
-                            {item.name}
-                          </button>
-                        ))}
-                        {!roleOptions.some((item) => item.id === user.role) ? (
-                          <button type="button" role="option" aria-selected className={`${styles.userRoleOption} ${styles.userRoleOptionActive}`} onClick={() => setOpenRoleUserId('')}>{user.role}</button>
-                        ) : null}
-                      </div>
-                    ) : null}
+                      ariaLabel={`设置 ${user.username} 的角色`}
+                      onChange={(value) => { void onUpdateUserRole(user.user_id, value) }}
+                    />
                   </div>
                   <div className={styles.managementDataMetrics}><span className={user.is_active ? styles.userStatusActive : styles.userStatusInactive}><span aria-hidden="true" className={styles.userStatusDot} />{user.is_active ? '启用中' : '已停用'}</span></div>
                   <div className={styles.managementDataActions}>
@@ -329,7 +294,7 @@ export function UserManagementView({
                   ))}
                 </ul>
               </div>
-              <label className={styles.managementField}>角色<select className={styles.managementInput} value={role} onChange={(event) => setRole(event.target.value)}>{roleOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}{!roleOptions.length && <><option value="user">普通用户</option><option value="admin">管理员</option></>}</select></label>
+              <label className={styles.managementField}>角色<Select className={styles.managementInput} value={role} options={roleOptions.length ? roleOptions.map((item) => ({ value: item.id, label: item.name })) : [{ value: 'user', label: '普通用户' }, { value: 'admin', label: '管理员' }]} onChange={setRole} /></label>
               {createError ? <div className={styles.managementError} role="alert">{createError}</div> : null}
               <div className={styles.managementToolbar}><button type="button" className={styles.managementMinorButton} onClick={closeCreateModal}>取消</button><button type="button" className={styles.managementButton} onClick={() => void handleCreateUser()}>创建用户</button></div>
             </div>
@@ -345,10 +310,7 @@ export function UserManagementView({
               <label className={styles.managementField}>用户名<input className={styles.managementInput} type="text" value={editUsername} onChange={(event) => setEditUsername(event.target.value)} autoFocus /></label>
               <label className={styles.managementField}>显示名<input className={styles.managementInput} type="text" value={editDisplayName} onChange={(event) => setEditDisplayName(event.target.value)} maxLength={64} placeholder="可选，留空时显示用户名" /></label>
               <label className={styles.managementField}>邮箱<input className={styles.managementInput} type="email" value={editEmail} onChange={(event) => setEditEmail(event.target.value)} placeholder="留空表示不填写" /></label>
-              <label className={styles.managementField}>角色<select className={styles.managementInput} value={editRole} onChange={(event) => setEditRole(event.target.value)} disabled={editingUser.user_id === currentUserId}>
-                {roleOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                {!roleOptions.some((item) => item.id === editRole) && <option value={editRole}>{editRole}</option>}
-              </select></label>
+              <label className={styles.managementField}>角色<Select className={styles.managementInput} value={editRole} options={[...roleOptions.map((item) => ({ value: item.id, label: item.name })), ...(!roleOptions.some((item) => item.id === editRole) ? [{ value: editRole, label: editRole }] : [])]} onChange={setEditRole} disabled={editingUser.user_id === currentUserId} /></label>
               {editingUser.user_id === currentUserId ? <p className={styles.managementHelperText}>不能修改当前登录账号的角色。</p> : null}
               <div className={styles.managementFormSection}>
                 <span className={styles.managementFormSectionTitle}>重置密码</span>

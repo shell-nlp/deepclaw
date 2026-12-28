@@ -15,9 +15,9 @@
 .header { margin-bottom: 24px; }
 .header h1 { margin: 0; font-size: 26px; line-height: 1.2; }
 .header p { margin: 8px 0 0; color: #54617a; font-size: 14px; }
-.page button, .sheet select { font: inherit; }
+.page button { font: inherit; }
 
-.primary, .previewHeader button, .controls button, .sheet select, .settingsButton, .retention button {
+.primary, .previewHeader button, .controls button, .sheet [data-select-trigger], .settingsButton, .retention button {
   padding: 8px 12px;
   border: 1px solid #cdd6e6;
   border-radius: 8px;
@@ -27,7 +27,7 @@
   white-space: nowrap;
 }
 
-.page button:focus-visible, .sheet select:focus-visible { outline: 2px solid #365ecc; outline-offset: 2px; }
+.page button:focus-visible, .sheet [data-select-trigger]:focus-visible { outline: 2px solid #365ecc; outline-offset: 2px; }
 .page button:disabled { opacity: .55; cursor: default; }
 .primary { color: #fff; background: var(--accent-primary); border-color: var(--accent-primary); border-radius: 8px; }
 .primary:hover:not(:disabled) { background: #3049c9; border-color: #3049c9; }
@@ -91,7 +91,7 @@
 .fileDetails strong { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fileDetails small, .controls span { color: #54617a; font-size: 12px; }
 .sheet { display: flex; gap: 10px; align-items: center; padding: 0 16px 12px; font-size: 13px; }
-.sheet select { max-width: 75%; padding: 5px 8px; }
+.sheet [data-select-trigger] { max-width: 75%; padding: 5px 8px; }
 .lines { max-height: 61vh; overflow: auto; background: #f7f9fe; border-block: 1px solid #dce3ef; }
 .markdownControls { display: flex; padding: 0 16px 12px; border-bottom: 1px solid #dce3ef; }
 .preview .markdownBody {

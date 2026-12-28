@@ -4955,7 +4955,7 @@ button.extensionListRow { cursor: pointer; }
 .mcpEditorFields { display: grid; gap: 14px; }
 .mcpEditorIdentity { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 175px); gap: 12px; }
 .mcpEditorFields label { display: grid; gap: 6px; min-width: 0; color: var(--extension-ink); font-size: 13px; font-weight: 600; }
-.mcpEditorFields input, .mcpEditorFields select {
+.mcpEditorFields input, .mcpEditorFields [data-select-trigger] {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -4968,7 +4968,7 @@ button.extensionListRow { cursor: pointer; }
   font: inherit;
   font-weight: 400;
 }
-.mcpEditorFields input:focus-visible, .mcpEditorFields select:focus-visible { outline: 2px solid #5479a9; outline-offset: 2px; }
+.mcpEditorFields input:focus-visible, .mcpEditorFields [data-select-trigger]:focus-visible { outline: 2px solid #5479a9; outline-offset: 2px; }
 .mcpEditorHeaders { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; }
 .mcpEditorHeaders legend { padding: 0 4px; color: var(--extension-ink); font-size: 13px; font-weight: 600; }
 .mcpEditorHeaders legend span { color: var(--extension-muted); font-size: 11px; font-weight: 400; }
@@ -4993,8 +4993,8 @@ button.extensionListRow { cursor: pointer; }
 .extensionScopeShared { background: #e6f5f0; color: #147d65; }
 .extensionScopeUser { background: #eef0f9; color: #414d81; }
 .extensionScopeSelect { display: flex; align-items: center; gap: 6px; color: var(--extension-muted); font-size: 12px; white-space: nowrap; }
-.extensionScopeSelect select { min-height: 35px; padding: 0 8px; border: 1px solid var(--extension-line); border-radius: 6px; background: #fff; color: var(--extension-ink); font: inherit; font-size: 12px; cursor: pointer; }
-.extensionScopeSelect select:focus-visible { outline: 2px solid #5479a9; outline-offset: 2px; }
+.extensionScopeSelect [data-select-trigger] { min-height: 35px; padding: 0 8px; border: 1px solid var(--extension-line); border-radius: 6px; background: #fff; color: var(--extension-ink); font: inherit; font-size: 12px; cursor: pointer; }
+.extensionScopeSelect [data-select-trigger]:focus-visible { outline: 2px solid #5479a9; outline-offset: 2px; }
 .extensionSkillExpand { display: flex; align-items: center; gap: 15px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .extensionDeleteButton { flex: none; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; color: #956060; font-size: 12px; cursor: pointer; }
 .extensionDeleteButton:hover { background: #fff0ef; color: #b43d39; }
@@ -5714,6 +5714,7 @@ button.extensionListRow { cursor: pointer; }
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  width: auto;
   max-width: 100%;
   padding: 5px 11px;
   border: 1px solid rgba(77, 107, 254, 0.22);
@@ -5747,60 +5748,8 @@ button.extensionListRow { cursor: pointer; }
   outline-offset: 2px;
 }
 
-.userRoleCaret {
-  width: 0;
-  height: 0;
-  border-left: 3.5px solid transparent;
-  border-right: 3.5px solid transparent;
-  border-top: 4px solid currentColor;
-  opacity: 0.7;
-  transition: transform 0.16s ease;
-}
-
-.userRoleTrigger[aria-expanded='true'] .userRoleCaret {
-  transform: rotate(180deg);
-}
-
-.userRoleMenu {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 30;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 132px;
-  padding: 6px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  background: var(--bg-card);
-  box-shadow: 0 12px 28px rgba(32, 33, 36, 0.12);
-}
-
-.userRoleOption {
-  padding: 7px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease;
-}
-
-.userRoleOption:hover {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-}
-
-.userRoleOptionActive {
-  background: var(--accent-soft);
-  color: var(--accent-primary);
-  font-weight: 600;
+.userRoleTrigger > span[aria-hidden='true'] {
+  border-color: currentColor;
 }
 
 .userStatusActive,

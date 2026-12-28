@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import styles from '../../ChatInterface.module.css'
+import { Select } from '../shared/Select'
 import editor from './ModelEditor.module.css'
 import { MODEL_API_PATH } from '../utils/constants'
 
@@ -21,6 +22,15 @@ export const STRUCTURED_OUTPUT_FORMAT_LABELS = {
 }
 export type ChatUpstreamFormat = keyof typeof CHAT_UPSTREAM_FORMAT_LABELS
 export type StructuredOutputFormat = keyof typeof STRUCTURED_OUTPUT_FORMAT_LABELS
+
+const upstream_format_options = Object.entries(CHAT_UPSTREAM_FORMAT_LABELS).map(([value, label]) => ({
+  value: value as ChatUpstreamFormat,
+  label,
+}))
+const structured_output_format_options = Object.entries(STRUCTURED_OUTPUT_FORMAT_LABELS).map(([value, label]) => ({
+  value: value as StructuredOutputFormat,
+  label,
+}))
 
 export interface ModelDraft {
   type: 'chat' | 'embedding'
@@ -188,11 +198,9 @@ export function ModelEditor({ draft, modelId, hasSavedKey, busy, error, requestJ
             <label className={styles.managementField}>
               {draft.type === 'chat' ? <>
                 <span>上游格式</span>
-                <select className={styles.managementInput} value={draft.upstream_format}
-                  onChange={(event) => change({ upstream_format: event.target.value as ChatUpstreamFormat })}>
-                  <option value="chat_completions">{CHAT_UPSTREAM_FORMAT_LABELS.chat_completions}</option>
-                  <option value="responses">{CHAT_UPSTREAM_FORMAT_LABELS.responses}</option>
-                </select>
+                <Select className={styles.managementInput} value={draft.upstream_format}
+                  options={upstream_format_options}
+                  onChange={(value) => change({ upstream_format: value })} />
               </> : <>
                 <span>服务提供方</span>
                 <input className={styles.managementInput} value={draft.provider} onChange={(event) => change({ provider: event.target.value })} placeholder="OpenAI Compatible" maxLength={100} />
@@ -200,12 +208,9 @@ export function ModelEditor({ draft, modelId, hasSavedKey, busy, error, requestJ
             </label>
             {draft.type === 'chat' && <label className={styles.managementField}>
               <span>结构化输出</span>
-              <select className={styles.managementInput} value={draft.structured_output_format}
-                onChange={(event) => change({ structured_output_format: event.target.value as StructuredOutputFormat })}>
-                <option value="json_schema">{STRUCTURED_OUTPUT_FORMAT_LABELS.json_schema}</option>
-                <option value="json_object">{STRUCTURED_OUTPUT_FORMAT_LABELS.json_object}</option>
-                <option value="none">{STRUCTURED_OUTPUT_FORMAT_LABELS.none}</option>
-              </select>
+              <Select className={styles.managementInput} value={draft.structured_output_format}
+                options={structured_output_format_options}
+                onChange={(value) => change({ structured_output_format: value })} />
             </label>}
             <label className={styles.managementField + ' ' + editor.full}>
               <span>API Base URL</span>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import styles from '../../ChatInterface.module.css'
+import { Select } from '../shared/Select'
 import type { McpToolMetadata } from '../utils/types'
 import { parseMcpServerJson, validateMcpServerConfig } from '../utils/mcpServerConfig'
 
@@ -182,12 +183,18 @@ export function McpServerEditor({ originalName, initialConfig, saveError, reques
           <div className={styles.mcpEditorIdentity}>
             <label>服务名称<input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="例如 catalog" /></label>
             <label>连接方式
-              <select value={transport} onChange={(event) => setTransport(event.target.value)}>
-                {!['streamable-http', 'sse', 'stdio'].includes(transport) && <option value={transport}>{transport}</option>}
-                <option value="streamable-http">Streamable HTTP</option>
-                <option value="sse">SSE</option>
-                <option value="stdio">stdio</option>
-              </select>
+              <Select
+                value={transport}
+                options={[
+                  ...(!['streamable-http', 'sse', 'stdio'].includes(transport)
+                    ? [{ value: transport, label: transport }]
+                    : []),
+                  { value: 'streamable-http', label: 'Streamable HTTP' },
+                  { value: 'sse', label: 'SSE' },
+                  { value: 'stdio', label: 'stdio' },
+                ]}
+                onChange={setTransport}
+              />
             </label>
           </div>
           {transport === 'stdio' ? (

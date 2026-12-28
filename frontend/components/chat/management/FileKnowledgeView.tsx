@@ -5,6 +5,7 @@ import { formatDateTime } from '../utils'
 import { FileMarkdownPreview } from './FileMarkdownPreview'
 import { FilePdfPreview } from './FilePdfPreview'
 import styles from './FileKnowledgeView.module.css'
+import { Select } from '../shared/Select'
 import file_icon from '../shared/FileFormatIcon.module.css'
 import { getCachedFilePage, invalidateFilePageCache, setCachedFilePage, type FilePage } from './filePageCache'
 
@@ -309,12 +310,14 @@ export function FileKnowledgeView({ canRead, canWrite, isGuest, ownerId, request
           </header>
           {selected && !isMarkdown && !is_pdf && preview?.sheets && <label className={styles.sheet}>
             工作表
-            <select value={sheet || preview.sheet || ''} onChange={(event) => {
-              setSheet(event.target.value)
-              setStarts([1])
-            }}>
-              {preview.sheets.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
-            </select>
+            <Select
+              value={sheet || preview.sheet || ''}
+              options={preview.sheets.map((item) => ({ value: item.name, label: item.name }))}
+              onChange={(value) => {
+                setSheet(value)
+                setStarts([1])
+              }}
+            />
           </label>}
           {selected && isMarkdown ? <FileMarkdownPreview key={selected.file_id} path={selected.download_url}
             withAuthHeaders={withAuthHeaders} /> :

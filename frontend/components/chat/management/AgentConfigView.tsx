@@ -10,7 +10,7 @@ import type {
   AgentRuntimeMode,
 } from '../utils/types'
 import styles from './AgentConfigView.module.css'
-import { AgentBackendSelect } from './AgentBackendSelect'
+import { Select } from '../shared/Select'
 
 type BackendOption = {
   value: AgentBackendType
@@ -231,10 +231,15 @@ export function AgentConfigView({
             </div>
             <div className={styles.field}>
               <span>后端类型</span>
-              <AgentBackendSelect
+              <Select
                 ariaLabel="后端类型"
-                options={BACKEND_OPTIONS}
+                options={BACKEND_OPTIONS.map((option) => ({
+                  value: option.value,
+                  label: option.label,
+                  description: option.summary,
+                }))}
                 value={backend_type}
+                showSelectedDescription
                 onChange={(value) => {
                   set_backend_type(value)
                   set_notice('')

@@ -5,6 +5,7 @@ import { ChannelJobPanel } from './ChannelJobPanel'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import styles from '../../ChatInterface.module.css'
+import { Select } from '../shared/Select'
 import type { ActorState } from '../utils/auth'
 import {
   buildBindingOwnerRows,
@@ -597,9 +598,20 @@ export function ChannelManagementView({
         <div className={styles.channelFilters}>
           {scope === 'all' && <>
             <input className={styles.channelFilterInput} value={adminOwnerFilter} onChange={(event) => setAdminOwnerFilter(event.target.value)} placeholder="所属用户 ID" aria-label="筛选所属用户" />
-            <select className={styles.channelFilterInput} value={adminStatusFilter} onChange={(event) => setAdminStatusFilter(event.target.value)} aria-label="筛选运行状态">
-              <option value="">全部状态</option><option value="connected">已连接</option><option value="pending">待处理</option><option value="error">异常</option><option value="starting">启动中</option><option value="stopped">已停止</option>
-            </select>
+            <Select
+              className={styles.channelFilterInput}
+              value={adminStatusFilter}
+              options={[
+                { value: '', label: '全部状态' },
+                { value: 'connected', label: '已连接' },
+                { value: 'pending', label: '待处理' },
+                { value: 'error', label: '异常' },
+                { value: 'starting', label: '启动中' },
+                { value: 'stopped', label: '已停止' },
+              ]}
+              onChange={setAdminStatusFilter}
+              ariaLabel="筛选运行状态"
+            />
           </>}
           <label className={styles.extensionSearch}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
@@ -630,8 +642,8 @@ export function ChannelManagementView({
               {channelPage === 'feishu' && <>
                 <label>App ID<input className={styles.managementInput} value={feishuAppId} onChange={(event) => setFeishuAppId(event.target.value)} /></label>
                 <label>App Secret<input type="password" className={styles.managementInput} value={feishuAppSecret} onChange={(event) => setFeishuAppSecret(event.target.value)} autoComplete="off" /></label>
-                <label>应用域名<select className={styles.managementInput} value={feishuDomain} onChange={(event) => setFeishuDomain(event.target.value as 'feishu' | 'lark')}><option value="feishu">Feishu</option><option value="lark">Lark</option></select></label>
-                <label>群聊策略<select className={styles.managementInput} value={feishuGroupPolicy} onChange={(event) => setFeishuGroupPolicy(event.target.value as 'mention' | 'open')}><option value="mention">仅被提及时回复</option><option value="open">开放回复</option></select></label>
+                <label>应用域名<Select className={styles.managementInput} value={feishuDomain} options={[{ value: 'feishu', label: 'Feishu' }, { value: 'lark', label: 'Lark' }]} onChange={setFeishuDomain} /></label>
+                <label>群聊策略<Select className={styles.managementInput} value={feishuGroupPolicy} options={[{ value: 'mention', label: '仅被提及时回复' }, { value: 'open', label: '开放回复' }]} onChange={setFeishuGroupPolicy} /></label>
                 <label className={styles.channelCreateSwitch}>长连接<button type="button" role="switch" aria-checked={feishuStreaming} className={`${styles.extensionSwitch} ${feishuStreaming ? styles.extensionSwitchOn : ''}`} onClick={() => setFeishuStreaming((current) => !current)}><span /></button></label>
               </>}
             </div>

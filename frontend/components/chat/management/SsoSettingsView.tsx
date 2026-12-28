@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import type { RequestJson } from '@/components/chat/management/schedules'
+import { Select } from '../shared/Select'
 import styles from './SsoSettingsView.module.css'
 
 type SsoProvider = {
@@ -323,7 +324,7 @@ export function SsoSettingsView({ request_json, can_manage }: {
       </div>
     </header>
 
-    {!data?.enabled ? (
+    {data && !data.enabled ? (
       <p className={styles.hint}>
         总开关未打开。请先在环境变量中配置 <code>SSO_ENABLED=true</code> 与至少 32 字符的{' '}
         <code>SSO_STATE_SECRET</code>，重启后即可在这里维护提供方。
@@ -419,10 +420,14 @@ export function SsoSettingsView({ request_json, can_manage }: {
           </label>
           <label className={styles.field}>
             <FieldLabel text="令牌认证方式" tip={FIELD_TIPS.authMethod} />
-            <select value={form.token_auth_method} onChange={(event) => update('token_auth_method', event.target.value)}>
-              <option value="client_secret_basic">client_secret_basic</option>
-              <option value="client_secret_post">client_secret_post</option>
-            </select>
+            <Select
+              value={form.token_auth_method}
+              options={[
+                { value: 'client_secret_basic', label: 'client_secret_basic' },
+                { value: 'client_secret_post', label: 'client_secret_post' },
+              ]}
+              onChange={(value) => update('token_auth_method', value)}
+            />
           </label>
           <label className={styles.field}>
             <FieldLabel text="默认角色" tip={FIELD_TIPS.defaultRole} />

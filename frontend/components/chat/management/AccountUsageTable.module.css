@@ -1,4 +1,4 @@
-.panel { margin-top: 22px; overflow: hidden; border: 1px solid #dce5ef; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px rgba(32, 65, 108, .045); }
+﻿.panel { margin-top: 22px; overflow: hidden; border: 1px solid #dce5ef; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px rgba(32, 65, 108, .045); }
 .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 21px 22px 17px; }
 .header h2 { margin: 0; color: #20344d; font-size: 16px; letter-spacing: -.01em; }
 .header p { margin: 7px 0 0; color: #647488; font-size: 12px; line-height: 1.65; }
@@ -9,7 +9,7 @@
 .searchControl input { min-width: 0; flex: 1; height: 36px; padding: 6px 10px; border: 1px solid #cdd9e7; border-right: 0; border-radius: 7px 0 0 7px; background: #fff; color: #20344d; font: inherit; font-size: 12px; font-weight: 400; }
 .searchControl button { min-width: 58px; border: 1px solid #2d65c9; border-radius: 0 7px 7px 0; background: #2d65c9; color: #fff; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
 .sortSelect { display: grid; gap: 6px; color: #50647c; font-size: 11px; font-weight: 600; }
-.sortSelect select { height: 36px; min-width: 155px; padding: 5px 28px 5px 9px; border: 1px solid #cdd9e7; border-radius: 7px; background: #fff; color: #29405a; font: inherit; font-size: 12px; font-weight: 400; }
+.sortSelect [data-select-trigger] { height: 36px; min-width: 155px; padding: 5px 28px 5px 9px; border: 1px solid #cdd9e7; border-radius: 7px; background: #fff; color: #29405a; font: inherit; font-size: 12px; font-weight: 400; }
 .refresh { height: 36px; padding: 6px 13px; border: 1px solid #cdd9e7; border-radius: 7px; background: #fff; color: #365477; font: inherit; font-size: 12px; cursor: pointer; }
 .refresh:hover:not(:disabled) { border-color: #9ab6dc; background: #f4f8ff; }
 .toolbar button:disabled { opacity: .55; cursor: default; }
@@ -37,12 +37,12 @@
 .footer div { display: flex; gap: 8px; }
 .footer button { min-height: 31px; padding: 4px 11px; border: 1px solid #cfdae7; border-radius: 6px; background: #fff; color: #365477; font: inherit; font-size: 11px; cursor: pointer; }
 .footer button:hover:not(:disabled) { background: #f0f5fc; }
-.searchControl :is(input, button):focus-visible, .sortSelect select:focus-visible, .refresh:focus-visible, .footer button:focus-visible { outline: 2px solid #2d65c9; outline-offset: 2px; }
+.searchControl :is(input, button):focus-visible, .sortSelect [data-select-trigger]:focus-visible, .refresh:focus-visible, .footer button:focus-visible { outline: 2px solid #2d65c9; outline-offset: 2px; }
 @media (max-width: 720px) {
   .header { padding: 18px 16px 14px; }
   .toolbar { padding: 13px 16px; }
   .searchForm { flex-basis: 100%; max-width: none; }
   .sortSelect { flex: 1; }
-  .sortSelect select { width: 100%; }
+  .sortSelect [data-select-trigger] { width: 100%; }
   .footer { padding-inline: 16px; }
 }

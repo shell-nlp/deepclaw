@@ -49,6 +49,7 @@ const { ContextCompressionNotice, formatCompressionTokens } = await import('../c
 const { getContextCompression } = await import('../components/chat/utils/agui.ts')
 const { getRouteHash, parseRouteHash } = await import('../components/chat/utils/index.ts')
 const { AgentConfigView } = await import('../components/chat/management/AgentConfigView.tsx')
+const { SsoSettingsView } = await import('../components/chat/management/SsoSettingsView.tsx')
 const { DeviceDetail } = await import('../components/chat/management/devices/DeviceDetail.tsx')
 const { DeviceDownload } = await import('../components/chat/management/devices/DeviceDownload.tsx')
 const { DeviceConnectionPanel } = await import('../components/chat/management/devices/DeviceConnectionPanel.tsx')
@@ -147,6 +148,15 @@ test('智能体管理拥有独立路由和权限提示', () => {
   }))
   assert.match(markup, /智能体管理/)
   assert.match(markup, /当前账号没有智能体管理的权限/)
+})
+
+test('单点登录首次加载不会闪现总开关未开启提示', () => {
+  const markup = renderToStaticMarkup(React.createElement(SsoSettingsView, {
+    request_json: async () => ({ enabled: true, items: [] }),
+    can_manage: true,
+  }))
+  assert.match(markup, /正在读取配置/)
+  assert.doesNotMatch(markup, /总开关未打开/)
 })
 
 test('聊天界面不再渲染运行模式选择器', () => {

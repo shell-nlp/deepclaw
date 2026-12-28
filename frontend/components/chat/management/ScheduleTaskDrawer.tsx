@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
+import { Select } from '../shared/Select'
 import styles from './Schedules.module.css'
 import {
   displayScheduleCycle,
@@ -331,13 +332,17 @@ export function ScheduleTaskDrawer({ job, mode, request_json, with_auth_headers,
                 <input type="text" value={query} onChange={(event) => set_query(event.target.value)} placeholder="搜索执行时间或执行说明" aria-label="搜索执行时间或执行说明" />
               </div>
               <div className={styles.selectField}>
-                <select value={status_filter} onChange={(event) => set_status_filter(event.target.value as typeof status_filter)} aria-label="筛选执行状态">
-                  <option value="all">全部状态</option>
-                  <option value="running">执行中</option>
-                  <option value="succeeded">成功</option>
-                  <option value="failed">失败</option>
-                </select>
-                <ScheduleGlyph name="chevron" className={styles.selectCaret} />
+                <Select
+                  value={status_filter}
+                  options={[
+                    { value: 'all', label: '全部状态' },
+                    { value: 'running', label: '执行中' },
+                    { value: 'succeeded', label: '成功' },
+                    { value: 'failed', label: '失败' },
+                  ]}
+                  onChange={(value) => set_status_filter(value as typeof status_filter)}
+                  ariaLabel="筛选执行状态"
+                />
               </div>
             </div>
             {notice && <div className={styles.noticeBanner} role="status">

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 
+import { Select } from '../shared/Select'
 import styles from './Schedules.module.css'
 import {
   displayScheduleCycle,
@@ -312,16 +313,20 @@ export function ScheduleManagementView({ requestJson, withAuthHeaders, isGuest, 
                 </label>
                 <label>
                   执行频率
-                  <select value={draft.interval_seconds !== null ? 'interval' : draft.cron !== null ? 'cron' : 'once'} onChange={(e) => setDraft({
-                    ...draft,
-                    cron: e.target.value === 'cron' ? '0 9 * * *' : null,
-                    run_at: e.target.value === 'once' ? '' : null,
-                    interval_seconds: e.target.value === 'interval' ? 10 : null,
-                  })}>
-                    <option value="once">仅执行一次</option>
-                    <option value="interval">按固定间隔执行</option>
-                    <option value="cron">按 Cron 周期执行</option>
-                  </select>
+                  <Select
+                    value={draft.interval_seconds !== null ? 'interval' : draft.cron !== null ? 'cron' : 'once'}
+                    options={[
+                      { value: 'once', label: '仅执行一次' },
+                      { value: 'interval', label: '按固定间隔执行' },
+                      { value: 'cron', label: '按 Cron 周期执行' },
+                    ]}
+                    onChange={(value) => setDraft({
+                      ...draft,
+                      cron: value === 'cron' ? '0 9 * * *' : null,
+                      run_at: value === 'once' ? '' : null,
+                      interval_seconds: value === 'interval' ? 10 : null,
+                    })}
+                  />
                 </label>
                 {draft.interval_seconds !== null ?
                   <label>间隔（秒）
@@ -349,14 +354,24 @@ export function ScheduleManagementView({ requestJson, withAuthHeaders, isGuest, 
                   </>
                 }
                 <label>输出格式
-                  <select value={draft.output} onChange={(e) => setDraft({ ...draft, output: e.target.value as ScheduleSettings['output'] })}>
-                    {Object.entries(OUTPUT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </select>
+                  <Select
+                    value={draft.output}
+                    options={Object.entries(OUTPUT_LABELS).map(([value, label]) => ({
+                      value: value as ScheduleSettings['output'],
+                      label,
+                    }))}
+                    onChange={(value) => setDraft({ ...draft, output: value })}
+                  />
                 </label>
                 <label>内容来源
-                  <select value={draft.mode} onChange={(e) => setDraft({ ...draft, mode: e.target.value as ScheduleSettings['mode'] })}>
-                    <option value="literal">使用填写的内容</option><option value="generate">执行时由模型生成</option>
-                  </select>
+                  <Select
+                    value={draft.mode}
+                    options={[
+                      { value: 'literal', label: '使用填写的内容' },
+                      { value: 'generate', label: '执行时由模型生成' },
+                    ]}
+                    onChange={(value) => setDraft({ ...draft, mode: value })}
+                  />
                 </label>
                 <label className={styles.full}>
                   {draft.mode === 'generate' ? '生成要求' : '内容正文'}

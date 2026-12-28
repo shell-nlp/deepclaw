@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import type { RequestJson } from '@/components/chat/management/schedules'
+import { Select } from '../shared/Select'
 import styles from './AccountUsageTable.module.css'
 
 type AccountUsageItem = {
@@ -123,12 +124,16 @@ export function AccountUsageTable({ request_json }: { request_json: RequestJson 
         </div>
       </form>
       <label className={styles.sortSelect}>排序
-        <select value={sort_by} onChange={(event) => change_sort(event.target.value as SortBy)}>
-          <option value="total_usage">累计使用量降序</option>
-          <option value="monthly_usage">本月使用量降序</option>
-          <option value="daily_usage">今日使用量降序</option>
-          <option value="last_used_at">最近使用时间降序</option>
-        </select>
+        <Select
+          value={sort_by}
+          options={[
+            { value: 'total_usage', label: '累计使用量降序' },
+            { value: 'monthly_usage', label: '本月使用量降序' },
+            { value: 'daily_usage', label: '今日使用量降序' },
+            { value: 'last_used_at', label: '最近使用时间降序' },
+          ]}
+          onChange={(value) => change_sort(value as SortBy)}
+        />
       </label>
       <button type="button" className={styles.refresh} onClick={() => set_refresh_version((current) => current + 1)}
         disabled={loading}>刷新</button>

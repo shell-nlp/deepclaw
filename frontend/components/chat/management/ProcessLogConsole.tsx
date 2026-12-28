@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { RequestJson } from '@/components/chat/management/schedules'
+import { Select } from '../shared/Select'
 import styles from './SystemLogView.module.css'
 
 type Segment = { segment: string; label: string; size: number; modified_at: string }
@@ -162,15 +163,23 @@ export function ProcessLogConsole({ request_json }: { request_json: RequestJson 
 
   return <div className={styles.rawPanel}>
     <div className={styles.rawToolbar}>
-      <label>日志文件<select value={segment} onChange={(event) => set_segment(event.target.value)}>
-        {segments.length === 0 ? <option value="current">未找到控制台日志</option> : null}
-        {segments.map((item) => <option key={item.segment} value={item.segment}>{item.label}</option>)}
-      </select></label>
-      <label>显示行数<select value={limit} disabled={available !== true}
-        onChange={(event) => set_limit(Number(event.target.value))}>
-        <option value="200">200 行</option><option value="500">500 行</option>
-        <option value="1000">1000 行</option>
-      </select></label>
+      <label>日志文件<Select
+        value={segment}
+        options={segments.length === 0
+          ? [{ value: 'current', label: '未找到控制台日志' }]
+          : segments.map((item) => ({ value: item.segment, label: item.label }))}
+        onChange={set_segment}
+      /></label>
+      <label>显示行数<Select
+        value={String(limit)}
+        disabled={available !== true}
+        options={[
+          { value: '200', label: '200 行' },
+          { value: '500', label: '500 行' },
+          { value: '1000', label: '1000 行' },
+        ]}
+        onChange={(value) => set_limit(Number(value))}
+      /></label>
       <label className={styles.followToggle}><input type="checkbox" checked={follow} disabled={available !== true}
         onChange={(event) => set_follow(event.target.checked)} />实时跟随</label>
       <button type="button" className={styles.secondary} disabled={loading || available !== true}

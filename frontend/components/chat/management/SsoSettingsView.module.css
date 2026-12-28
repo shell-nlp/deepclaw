@@ -51,7 +51,7 @@
 }
 .help:hover::after, .help:focus-visible::after { opacity: 1; visibility: visible; }
 .fieldWide { grid-column: 1 / -1; }
-.field input, .field select, .fieldWide input, .fieldWide textarea {
+.field input, .field [data-select-trigger], .fieldWide input, .fieldWide textarea {
   min-width: 0; width: 100%; padding: 8px 10px; border: 1px solid #cdd9e7; border-radius: 7px;
   background: #fff; color: #20344d; font: inherit; font-size: 13px; font-weight: 400;
 }
@@ -64,7 +64,7 @@
 .toggle { display: inline-flex; align-items: center; gap: 7px; color: #465b73; font-size: 12px; }
 .editorActions { display: flex; gap: 9px; }
 .primary:focus-visible, .secondary:focus-visible, .link:focus-visible, .linkDanger:focus-visible,
-.field input:focus-visible, .field select:focus-visible, .fieldWide input:focus-visible,
+.field input:focus-visible, .field [data-select-trigger]:focus-visible, .fieldWide input:focus-visible,
 .fieldWide textarea:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 @media (max-width: 760px) {
   .grid { grid-template-columns: minmax(0, 1fr); }

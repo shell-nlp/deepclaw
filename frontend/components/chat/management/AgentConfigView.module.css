@@ -179,6 +179,28 @@
   font-weight: 650;
 }
 
+.field [data-select-trigger] {
+  min-height: 52px;
+  padding: 8px 14px;
+  border-color: #cdd9e7;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #ffffff, #f8fafe);
+  color: #20344d;
+}
+
+.field [data-select-trigger]:hover,
+.field [data-select-trigger][aria-expanded='true'] {
+  border-color: #8fb0ea;
+  background: #f4f8ff;
+  box-shadow: 0 4px 12px rgba(48, 78, 138, 0.08);
+}
+
+.field [data-select-trigger] strong {
+  color: #20344d;
+  font-size: 13px;
+  font-weight: 640;
+}
+
 .backendDetail {
   margin-top: 15px;
   padding-top: 15px;
