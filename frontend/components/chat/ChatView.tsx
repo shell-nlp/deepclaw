@@ -230,7 +230,7 @@ export function ChatView({
     onInputChange('')
     setSlashMenuDismissed(true)
     setActiveSlashCommandIndex(0)
-    if (command.id !== 'compact') {
+    if (command.id === 'new') {
       setManualCompression(null)
       onClearChat()
       return

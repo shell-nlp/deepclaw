@@ -135,24 +135,20 @@ test('安装包发布后提供真实附件链接，未发布或加载失败时�
   assert.match(linux, /Linux x64 · 10\.0 MB/)
 })
 
-test('斜杠命令支持清除、压缩和新聊天', () => {
+test('斜杠命令支持压缩和新聊天', () => {
   assert.deepEqual(filterSlashCommands('/').map((command) => command.name), [
-    '/clear',
     '/compact',
     '/new',
   ])
   assert.deepEqual(filterSlashCommands('/c').map((command) => command.name), [
-    '/clear',
     '/compact',
     '/new',
   ])
   assert.deepEqual(filterSlashCommands('/new').map((command) => command.name), [
     '/new',
-    '/clear',
     '/compact',
   ])
   assert.deepEqual(filterSlashCommands('/unknown').map((command) => command.name), [
-    '/clear',
     '/compact',
     '/new',
   ])
@@ -164,8 +160,8 @@ test('斜杠命令支持清除、压缩和新聊天', () => {
     onActiveIndexChange() {},
     onSelect() {},
   }))
-  assert.match(markup, /清除对话上下文/)
   assert.match(markup, /压缩对话上下文/)
+  assert.match(markup, /开启新聊天/)
 })
 
 test('上下文压缩事件和完成提示正常渲染', () => {

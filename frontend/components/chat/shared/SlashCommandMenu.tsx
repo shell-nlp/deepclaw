@@ -1,6 +1,6 @@
 import styles from '../../ChatInterface.module.css'
 
-export type SlashCommandId = 'clear' | 'compact' | 'new'
+export type SlashCommandId = 'compact' | 'new'
 
 export interface SlashCommand {
   id: SlashCommandId
@@ -9,7 +9,6 @@ export interface SlashCommand {
 }
 
 export const SLASH_COMMANDS: SlashCommand[] = [
-  { id: 'clear', name: '/clear', description: '清除对话上下文' },
   { id: 'compact', name: '/compact', description: '压缩对话上下文' },
   { id: 'new', name: '/new', description: '开启新聊天' },
 ]
