@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 
 import styles from '../ChatInterface.module.css'
 import file_icon from './shared/FileFormatIcon.module.css'
@@ -9,6 +9,7 @@ import type { InterruptEditedAction } from './interrupt/utils'
 import { AssistantMessageBody } from './cards/AssistantMessageBody'
 import { ContextCompressionNotice } from './cards/ContextCompressionNotice'
 import { MessageActions } from './cards/MessageActions'
+import { SlashCommandMenu, filterSlashCommands, type SlashCommand } from './shared/SlashCommandMenu'
 import { UserMessageBody } from './cards/UserMessageBody'
 import { useMessageFeedback } from './hooks/useMessageFeedback'
 import { splitChatAttachments } from './utils/chatFiles'
@@ -24,6 +25,7 @@ import {
 } from './shared/KnowledgeBasePicker'
 import type {
   ChatStatus,
+  ContextCompressionState,
   InterruptData,
   KnowledgeBase,
   Message,
@@ -127,6 +129,7 @@ interface ChatViewProps {
   onNavigateToFiles: () => void
   onAbortRequest: () => void
   onSendMessage: () => void | Promise<void>
+  onCompactContext: () => Promise<ContextCompressionState>
   onRegenerateMessage: (messageId: string) => void | Promise<void>
   onRecommendedQuestion: (question: string) => void | Promise<void>
   onRetryMessage: (messageId: string) => void | Promise<void>
@@ -186,6 +189,7 @@ export function ChatView({
   onNavigateToFiles,
   onAbortRequest,
   onSendMessage,
+  onCompactContext,
   onRegenerateMessage,
   onRecommendedQuestion,
   onRetryMessage,
@@ -198,6 +202,53 @@ export function ChatView({
   const currentFileDraftKey = useRef(fileDraftKey)
   currentFileDraftKey.current = fileDraftKey
   const busyWithAttachments = readingImages || uploadingFiles
+  const [slashMenuDismissed, setSlashMenuDismissed] = useState(false)
+  const [activeSlashCommandIndex, setActiveSlashCommandIndex] = useState(0)
+  const [manualCompression, setManualCompression] = useState<ContextCompressionState | null>(null)
+  const [manualCompressionBusy, setManualCompressionBusy] = useState(false)
+  const manualCompressionTimer = useRef<number | null>(null)
+  const slashCommands = filterSlashCommands(inputValue)
+  const visibleSlashCommands = slashMenuDismissed ? [] : slashCommands
+  const activeSlashCommand = visibleSlashCommands[
+    Math.min(activeSlashCommandIndex, Math.max(0, visibleSlashCommands.length - 1))
+  ]
+
+  useEffect(() => () => {
+    if (manualCompressionTimer.current !== null) {
+      window.clearTimeout(manualCompressionTimer.current)
+    }
+  }, [])
+
+  /**
+   * 执行输入框中选中的斜杠命令。
+   *
+   * Args:
+   *   command: 需要执行的斜杠命令。
+   */
+  const executeSlashCommand = async (command: SlashCommand) => {
+    if (command.id === 'compact' && (isProcessing || manualCompressionBusy)) return
+    onInputChange('')
+    setSlashMenuDismissed(true)
+    setActiveSlashCommandIndex(0)
+    if (command.id !== 'compact') {
+      setManualCompression(null)
+      onClearChat()
+      return
+    }
+
+    setManualCompression({ status: 'running' })
+    setManualCompressionBusy(true)
+    const result = await onCompactContext()
+    setManualCompression(result)
+    setManualCompressionBusy(false)
+    if (manualCompressionTimer.current !== null) {
+      window.clearTimeout(manualCompressionTimer.current)
+    }
+    manualCompressionTimer.current = window.setTimeout(() => {
+      setManualCompression((current) => current?.status !== 'failed' ? null : current)
+    }, 6000)
+  }
+
 
   /** 上传所选文档并在当前会话保留已成功的附件。Args: files 为本次选择的文档。 */
   const addFiles = async (files: File[]) => {
@@ -444,7 +495,19 @@ export function ChatView({
             </svg>
           </button>
         )}
+        {manualCompression ? (
+          <div className={styles.manualCompressionNotice}>
+            <ContextCompressionNotice state={manualCompression} />
+          </div>
+        ) : null}
         <div className={styles.inputContainer}>
+          <SlashCommandMenu
+            inputValue={inputValue}
+            activeIndex={Math.min(activeSlashCommandIndex, Math.max(0, visibleSlashCommands.length - 1))}
+            isProcessing={isProcessing || messages.length === 0 || manualCompressionBusy}
+            onActiveIndexChange={setActiveSlashCommandIndex}
+            onSelect={(command) => void executeSlashCommand(command)}
+          />
           <input ref={imageInput} type="file" hidden multiple accept={canAttachFiles ? CHAT_IMAGE_TYPES + ',' + CHAT_FILE_TYPES : CHAT_IMAGE_TYPES}
             onChange={(event) => {
               const files = Array.from(event.currentTarget.files ?? [])
@@ -477,10 +540,44 @@ export function ChatView({
             ref={textareaRef}
             className={styles.input}
             value={inputValue}
-            onChange={(event) => onInputChange(event.target.value)}
+            aria-controls={visibleSlashCommands.length ? 'slash-command-menu' : undefined}
+            aria-expanded={visibleSlashCommands.length > 0}
+            aria-autocomplete="list"
+            onBlur={() => window.setTimeout(() => setSlashMenuDismissed(true), 100)}
+            onChange={(event) => {
+              onInputChange(event.target.value)
+              setSlashMenuDismissed(false)
+              setActiveSlashCommandIndex(0)
+            }}
             onKeyDown={(event) => {
-              if (busyWithAttachments && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) event.preventDefault()
-              else onKeyDown(event)
+              if (busyWithAttachments && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                return
+              }
+              if (!event.nativeEvent.isComposing && visibleSlashCommands.length > 0) {
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  const delta = event.key === 'ArrowDown' ? 1 : -1
+                  const nextIndex = (
+                    Math.min(activeSlashCommandIndex, visibleSlashCommands.length - 1) +
+                    delta +
+                    visibleSlashCommands.length
+                  ) % visibleSlashCommands.length
+                  setActiveSlashCommandIndex(nextIndex)
+                  return
+                }
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  setSlashMenuDismissed(true)
+                  return
+                }
+                if (event.key === 'Enter' && !event.shiftKey && activeSlashCommand) {
+                  event.preventDefault()
+                  void executeSlashCommand(activeSlashCommand)
+                  return
+                }
+              }
+              onKeyDown(event)
             }}
             onPaste={(event) => {
               const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith('image/'))
@@ -552,7 +649,13 @@ export function ChatView({
             ) : (
               <button
                 className={styles.sendBtn}
-                onClick={() => void onSendMessage()}
+                onClick={() => {
+                  if (activeSlashCommand && visibleSlashCommands.length > 0) {
+                    void executeSlashCommand(activeSlashCommand)
+                  } else {
+                    void onSendMessage()
+                  }
+                }}
                 disabled={busyWithAttachments || (!inputValue.trim() && !draftImages.length && !draftFiles.length) || chatDisabled}
                 aria-label="发送消息"
                 title="发送"

@@ -3,6 +3,7 @@ from typing import Any
 from langchain.agents.middleware import SummarizationMiddleware
 from langchain_core.callbacks import adispatch_custom_event, dispatch_custom_event
 from langchain_core.messages import BaseMessage, RemoveMessage
+from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.config import get_config
 from loguru import logger
 
@@ -95,6 +96,39 @@ class ContextCompressionMiddleware(SummarizationMiddleware):
             after_tokens=after_tokens,
         )
         return update
+
+    async def acompact_messages(
+        self,
+        messages: list[BaseMessage],
+    ) -> tuple[dict[str, Any], int, int] | None:
+        """强制压缩指定消息并返回可写回 Thread 的状态更新。
+
+        Args:
+            messages: 当前 Thread 的完整消息列表。
+        """
+        if not messages:
+            return None
+        self._ensure_message_ids(messages)
+        before_tokens = self.token_counter(messages)
+        cutoff_index = self._determine_cutoff_index(messages)
+        if cutoff_index <= 0:
+            return None
+
+        messages_to_summarize, preserved_messages = self._partition_messages(
+            messages,
+            cutoff_index,
+        )
+        summary = await self._acreate_summary(messages_to_summarize)
+        new_messages = self._build_new_messages(summary)
+        update = {
+            "messages": [
+                RemoveMessage(id=REMOVE_ALL_MESSAGES),
+                *new_messages,
+                *preserved_messages,
+            ]
+        }
+        after_tokens = self._count_messages_after_update(update)
+        return update, before_tokens, after_tokens if after_tokens is not None else before_tokens
 
     def _count_messages_after_update(self, update: Any) -> int | None:
         """统计压缩更新中的有效消息 Token 数。

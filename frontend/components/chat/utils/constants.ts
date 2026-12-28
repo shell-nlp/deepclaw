@@ -7,6 +7,8 @@ export const AGUI_THREAD_RUNS_API_PATH = (threadId: string) =>
   `/api/agui/threads/${encodeURIComponent(threadId)}/runs`
 export const AGUI_THREAD_STATE_API_PATH = (threadId: string) =>
   `/api/agui/threads/${encodeURIComponent(threadId)}/state`
+export const AGUI_THREAD_COMPACT_API_PATH = (threadId: string) =>
+  `/api/agui/threads/${encodeURIComponent(threadId)}/compact`
 export const AGUI_THREAD_DELETE_API_PATH = (threadId: string) =>
   `/api/agui/threads/${encodeURIComponent(threadId)}`
 export const RUNTIME_CONFIG_API_PATH = '/api/runtime-config'

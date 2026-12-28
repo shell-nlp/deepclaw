@@ -1,7 +1,13 @@
 import type { ChatImage } from './chatImages'
 
+export interface ContextCompressionResult {
+  compacted: boolean
+  before_tokens: number
+  after_tokens: number
+}
+
 export interface ContextCompressionState {
-  status: 'running' | 'completed' | 'failed'
+  status: 'running' | 'completed' | 'failed' | 'unchanged'
   beforeTokens?: number
   afterTokens?: number
 }

@@ -12,6 +12,7 @@ import {
 } from '../utils/auth'
 import {
   AGUI_AGENTS_API_PATH,
+  AGUI_THREAD_COMPACT_API_PATH,
   DEFAULT_AGUI_API_PATH,
   GENERAL_AGENT_ID,
   KNOWLEDGE_AGENT_CAPABILITY,
@@ -26,6 +27,8 @@ import {
 import type {
   AgentListResponse,
   AgentSummary,
+  ContextCompressionResult,
+  ContextCompressionState,
   InterruptData,
   KnowledgeBase,
   Message,
@@ -788,6 +791,39 @@ export function useChatPageController() {
     handleAskUserResponse,
   } = runtime
   const chatDisabled = !actorCapabilities.canUseChat || (knowledgeEnabled && knowledgeIndexNames.length === 0)
+  /**
+   * 手动压缩当前 Thread 的上下文。
+   *
+   * Args:
+   *   无。
+   */
+  const compactContext = useCallback(async (): Promise<ContextCompressionState> => {
+    if (isProcessing || !sessionId) return { status: 'failed' }
+    const params = new URLSearchParams()
+    if (selectedModelId) params.set('modelId', selectedModelId)
+    if (effectiveReasoningEffort) params.set('reasoningEffort', effectiveReasoningEffort)
+    const query = params.size ? `?${params.toString()}` : ''
+    try {
+      const result = await requestJson<ContextCompressionResult>(
+        `${AGUI_THREAD_COMPACT_API_PATH(sessionId)}${query}`,
+        { method: 'POST' },
+      )
+      return {
+        status: result.compacted ? 'completed' : 'unchanged',
+        beforeTokens: result.before_tokens,
+        afterTokens: result.after_tokens,
+      }
+    } catch {
+      return { status: 'failed' }
+    }
+  }, [
+    effectiveReasoningEffort,
+    isProcessing,
+    requestJson,
+    selectedModelId,
+    sessionId,
+  ])
+
   return {
     deviceState,
     viewMode,
@@ -900,6 +936,7 @@ export function useChatPageController() {
     showScrollToBottom,
     jumpToChatBottom,
     clearChat,
+    compactContext,
     requestJson,
     handleRetryMessage,
     withAuthHeaders,

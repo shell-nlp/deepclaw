@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
 
 from deepclaw.agent_registry import AgentRegistry
+from deepclaw.utils.model_factory import RUN_CHAT_MODEL, get_chat_model
 from deepclaw.web_backend.model_store import find_chat_model, get_model_catalog_store
 from deepclaw.web_backend.agent.run_store import (
     RunStore,
@@ -22,6 +23,7 @@ from deepclaw.web_backend.auth.rbac.dependencies import require_permission
 from deepclaw.web_backend.common.agui_runs import (
     _actor_user_id,
     cancel_agui_run_from_store,
+    compact_agui_thread,
     create_agui_run,
     delete_agui_thread,
     get_agui_run_snapshot_from_store,
@@ -485,6 +487,60 @@ async def get_thread_state(
         thread_id,
         actor,
     )
+
+
+@router.post(
+    "/threads/{thread_id}/compact",
+    tags=["agui-threads"],
+    summary="压缩 Thread 上下文",
+    description="强制摘要较早的对话消息，并将压缩结果写回 LangGraph 检查点。",
+)
+async def compact_thread(
+    thread_id: str,
+    request: Request,
+    model_id: str | None = Query(default=None, alias="modelId"),
+    reasoning_effort: str | None = Query(default=None, alias="reasoningEffort"),
+    actor: CurrentActor = Depends(require_permission("/api/agui/runs", "write")),
+    runtime_registry: AgentRuntimeCache = Depends(get_agent_runtime_cache),
+    checkpointer: Any | None = Depends(get_checkpointer),
+    store: Any | None = Depends(get_langgraph_store),
+    run_store: RunStore = Depends(get_agui_run_store),
+):
+    """压缩指定 Thread 的上下文并返回压缩前后 Token 数。"""
+    registry = request.app.state.agent_registry
+    thread = await get_or_backfill_thread(
+        run_store,
+        thread_id,
+        user_id=_actor_user_id(actor),
+    )
+    if thread is None:
+        raise HTTPException(status_code=404, detail="Thread 不存在")
+    try:
+        agent = registry.get(thread.agent_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    selected = await find_chat_model(model_id) if model_id else None
+    if model_id and selected is None:
+        raise HTTPException(status_code=422, detail="所选模型已从目录移除")
+    model = get_chat_model(catalog_model=selected, reasoning_effort=reasoning_effort)
+    model_token = RUN_CHAT_MODEL.set(model)
+    try:
+        graph = await runtime_registry.get_graph(
+            request.app,
+            agent,
+            checkpointer,
+            store,
+        )
+        return await compact_agui_thread(
+            run_store,
+            graph,
+            thread_id,
+            actor,
+            model,
+        )
+    finally:
+        RUN_CHAT_MODEL.reset(model_token)
 
 
 @router.delete(

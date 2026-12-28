@@ -2027,6 +2027,7 @@ textarea.interruptInput {
 }
 
 .inputContainer {
+  position: relative;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2037,6 +2038,88 @@ textarea.interruptInput {
   background: #ffffff;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.slashCommandMenu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  padding: 7px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid rgba(101, 116, 139, 0.2);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 18px 48px rgba(24, 38, 65, 0.16), 0 4px 14px rgba(24, 38, 65, 0.08);
+  backdrop-filter: blur(16px);
+}
+
+.slashCommandTitle {
+  padding: 6px 10px 7px;
+  color: #8b95a5;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.slashCommandItem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.slashCommandItem:hover,
+.slashCommandItem[data-active='true'] {
+  background: #f1f3f5;
+  color: #1f2937;
+}
+
+.slashCommandItem:focus-visible {
+  outline: 2px solid rgba(63, 91, 232, 0.3);
+  outline-offset: -2px;
+}
+
+.slashCommandItem:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.slashCommandName {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.slashCommandDescription {
+  color: #7b8797;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.manualCompressionNotice {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.manualCompressionNotice .contextCompressionNotice {
+  margin: 0 0 2px;
 }
 
 .inputContainer:focus-within {

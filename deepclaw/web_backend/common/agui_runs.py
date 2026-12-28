@@ -13,7 +13,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.types import Send
 
+from deepclaw.middleware.context_compression import ContextCompressionMiddleware
 from deepclaw.settings import settings
+from deepclaw.utils import count_message_tokens
 from deepclaw.web_backend.agent.run_manager import (
     AgentRunManager,
     ThreadOwnershipError,
@@ -344,6 +346,59 @@ async def get_agui_thread_state(
     if isinstance(title, str):
         final_state["title"] = title
     return final_state
+
+
+async def compact_agui_thread(
+    store: RunStore,
+    graph: Any,
+    thread_id: str,
+    actor: CurrentActor,
+    model: Any,
+) -> dict[str, Any]:
+    """强制压缩指定 Thread 的上下文并写回检查点。
+
+    Args:
+        store: 当前使用的 Run/Thread 存储。
+        graph: 当前使用的 LangGraph 图。
+        thread_id: 需要压缩的 Thread ID。
+        actor: 当前鉴权主体。
+        model: 用于生成摘要的聊天模型。
+    """
+    thread = await get_or_backfill_thread(
+        store,
+        thread_id,
+        user_id=_actor_user_id(actor),
+    )
+    if thread is None:
+        raise HTTPException(status_code=404, detail="Thread 不存在")
+
+    config = {"configurable": {"thread_id": thread_id}}
+    state_snapshot = await graph.aget_state(config)
+    messages = list((state_snapshot.values or {}).get("messages") or [])
+    if not messages:
+        raise HTTPException(status_code=404, detail="Thread 状态不存在")
+
+    middleware = ContextCompressionMiddleware(
+        model=model,
+        trigger=("fraction", 0.8),
+        token_counter=count_message_tokens,
+    )
+    result = await middleware.acompact_messages(messages)
+    if result is None:
+        tokens = count_message_tokens(messages)
+        return {
+            "compacted": False,
+            "before_tokens": tokens,
+            "after_tokens": tokens,
+        }
+
+    update, before_tokens, after_tokens = result
+    await graph.aupdate_state(config, update)
+    return {
+        "compacted": True,
+        "before_tokens": before_tokens,
+        "after_tokens": after_tokens,
+    }
 
 
 async def delete_agui_thread(

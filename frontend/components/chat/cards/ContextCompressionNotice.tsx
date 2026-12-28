@@ -31,9 +31,11 @@ export function ContextCompressionNotice({ state }: { state: ContextCompressionS
     ? '正在压缩上下文…'
     : state.status === 'failed'
       ? '上下文整理失败'
-      : before && after
-        ? `上下文已压缩 · ${before} → ${after} token`
-        : '上下文已压缩'
+      : state.status === 'unchanged'
+        ? '当前上下文无需压缩'
+        : before && after
+          ? `上下文已压缩 · ${before} → ${after} token`
+          : '上下文已压缩'
 
   return (
     <div className={styles.contextCompressionNotice} data-status={state.status} role="status" aria-live="polite">

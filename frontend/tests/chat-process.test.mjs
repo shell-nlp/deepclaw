@@ -43,6 +43,7 @@ const { InterruptPanel } = await import('../components/chat/interrupt/InterruptP
 const { InterruptArgFields } = await import('../components/chat/interrupt/InterruptArgFields.tsx')
 const { ChannelJobList } = await import('../components/chat/management/ChannelJobPanel.tsx')
 const { DevicePicker } = await import('../components/chat/shared/DevicePicker.tsx')
+const { SlashCommandMenu, filterSlashCommands } = await import('../components/chat/shared/SlashCommandMenu.tsx')
 const { MessageActions } = await import('../components/chat/cards/MessageActions.tsx')
 const { ContextCompressionNotice, formatCompressionTokens } = await import('../components/chat/cards/ContextCompressionNotice.tsx')
 const { getContextCompression } = await import('../components/chat/utils/agui.ts')
@@ -132,6 +133,39 @@ test('安装包发布后提供真实附件链接，未发布或加载失败时�
   assert.match(linux, /href="\/api\/devices\/installer\/linux-x64"/)
   assert.match(linux, /download="DeepClaw-linux-x64.AppImage"/)
   assert.match(linux, /Linux x64 · 10\.0 MB/)
+})
+
+test('斜杠命令支持清除、压缩和新聊天', () => {
+  assert.deepEqual(filterSlashCommands('/').map((command) => command.name), [
+    '/clear',
+    '/compact',
+    '/new',
+  ])
+  assert.deepEqual(filterSlashCommands('/c').map((command) => command.name), [
+    '/clear',
+    '/compact',
+    '/new',
+  ])
+  assert.deepEqual(filterSlashCommands('/new').map((command) => command.name), [
+    '/new',
+    '/clear',
+    '/compact',
+  ])
+  assert.deepEqual(filterSlashCommands('/unknown').map((command) => command.name), [
+    '/clear',
+    '/compact',
+    '/new',
+  ])
+
+  const markup = renderToStaticMarkup(React.createElement(SlashCommandMenu, {
+    inputValue: '/c',
+    activeIndex: 0,
+    isProcessing: false,
+    onActiveIndexChange() {},
+    onSelect() {},
+  }))
+  assert.match(markup, /清除对话上下文/)
+  assert.match(markup, /压缩对话上下文/)
 })
 
 test('上下文压缩事件和完成提示正常渲染', () => {

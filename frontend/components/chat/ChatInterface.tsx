@@ -136,6 +136,7 @@ export default function ChatInterface() {
     showScrollToBottom,
     jumpToChatBottom,
     clearChat,
+    compactContext,
     requestJson,
     withAuthHeaders,
     handleRetryMessage,
@@ -325,6 +326,7 @@ export default function ChatInterface() {
               textareaRef={textareaRef}
               toolCallDurations={toolCallDurations}
               onClearChat={clearChat}
+              onCompactContext={compactContext}
               onInterruptAction={handleInterruptAction}
               onAskUserResponse={handleAskUserResponse}
               onInputChange={setInputValue}
