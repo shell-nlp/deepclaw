@@ -10,6 +10,7 @@ import type {
   AgentRuntimeMode,
 } from '../utils/types'
 import styles from './AgentConfigView.module.css'
+import { AgentBackendSelect } from './AgentBackendSelect'
 
 type BackendOption = {
   value: AgentBackendType
@@ -228,23 +229,18 @@ export function AgentConfigView({
                 <p>决定文件系统和命令在哪种环境中运行，对应环境变量 BACKEND_TYPE。</p>
               </div>
             </div>
-            <label className={styles.field} htmlFor="agent-backend-type">
+            <div className={styles.field}>
               <span>后端类型</span>
-              <select
-                id="agent-backend-type"
+              <AgentBackendSelect
+                ariaLabel="后端类型"
+                options={BACKEND_OPTIONS}
                 value={backend_type}
-                onChange={(event) => {
-                  set_backend_type(event.target.value as AgentBackendType)
+                onChange={(value) => {
+                  set_backend_type(value)
                   set_notice('')
                 }}
-              >
-                {BACKEND_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+              />
+            </div>
             <div className={styles.backendDetail}>
               <strong>{selected_backend.label}</strong>
               <p>{selected_backend.detail}</p>

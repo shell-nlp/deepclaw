@@ -179,19 +179,6 @@
   font-weight: 650;
 }
 
-.field select {
-  width: 100%;
-  min-height: 42px;
-  padding: 0 12px;
-  border: 1px solid #cdd9e7;
-  border-radius: 9px;
-  background: #ffffff;
-  color: #20344d;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-}
-
 .backendDetail {
   margin-top: 15px;
   padding-top: 15px;
@@ -366,7 +353,6 @@
 
 .modeOption:focus-visible,
 .modeOptionActive:focus-visible,
-.field select:focus-visible,
 .saveButton:focus-visible {
   outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
