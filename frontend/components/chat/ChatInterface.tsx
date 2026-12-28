@@ -184,6 +184,7 @@ export default function ChatInterface() {
     deleteDocument,
     bulkDeleteDocuments,
     sendMessage,
+    regenerateMessage,
     handleKeyDown,
     askRecommendedQuestion,
     abortRequest,
@@ -336,6 +337,7 @@ export default function ChatInterface() {
               onNavigateToFiles={() => navigateTo('knowledge', 'files')}
               onAbortRequest={abortRequest}
               onSendMessage={sendMessage}
+              onRegenerateMessage={regenerateMessage}
               onRecommendedQuestion={askRecommendedQuestion}
               onRetryMessage={handleRetryMessage}
             />

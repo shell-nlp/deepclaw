@@ -9,7 +9,9 @@ interface MessageActionsProps {
   text: string
   rating?: MessageRating | null
   canRate?: boolean
+  canRegenerate?: boolean
   onRate?: (rating: MessageRating) => void
+  onRegenerate?: () => void
 }
 
 /**
@@ -41,13 +43,17 @@ async function writeClipboardText(text: string) {
  *   text: 复制按钮写入剪贴板的正文。
  *   rating: 当前回答已提交的评级，未提交为 null。
  *   canRate: 是否展示并允许点赞、点踩。
+ *   canRegenerate: 是否展示重新生成按钮。
  *   onRate: 点击点赞或点踩的回调。
+ *   onRegenerate: 点击重新生成的回调。
  */
 export function MessageActions({
   text,
   rating = null,
   canRate = false,
+  canRegenerate = false,
   onRate,
+  onRegenerate,
 }: MessageActionsProps) {
   const [copied, setCopied] = useState(false)
   const copyTimer = useRef<number | null>(null)
@@ -78,6 +84,17 @@ export function MessageActions({
       >
         {copied ? <CheckIcon /> : <CopyIcon />}
       </button>
+      {canRegenerate ? (
+        <button
+          type="button"
+          className={styles.messageActionButton}
+          title="重新生成"
+          aria-label="重新生成"
+          onClick={onRegenerate}
+        >
+          <RegenerateIcon />
+        </button>
+      ) : null}
       {canRate ? (
         <>
           <button
@@ -113,6 +130,20 @@ function CopyIcon() {
     strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <rect x="9" y="9" width="11" height="11" rx="2.6" />
     <path d="M15.2 5.6A2.6 2.6 0 0 0 12.6 3H6.6A2.6 2.6 0 0 0 4 5.6v5.8A2.6 2.6 0 0 0 6.6 14" />
+  </svg>
+}
+
+/**
+ * 渲染重新生成图标。
+ *
+ * Args:
+ *   无。
+ */
+function RegenerateIcon() {
+  return <svg className={styles.messageActionIcon} viewBox="0 0 20 20" fill="none" stroke="currentColor"
+    strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M15.6 7.1A6 6 0 1 0 16 11" />
+    <path d="M16 3.8v3.9h-3.9" />
   </svg>
 }
 

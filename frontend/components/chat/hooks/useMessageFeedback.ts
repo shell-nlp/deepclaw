@@ -105,5 +105,20 @@ export function useMessageFeedback({
     [ratings, requestJson, threadId]
   )
 
-  return { ratings, submit }
+
+  /**
+   * 清除指定回答的本地评价状态。
+   *
+   * Args:
+   *   answerIndex: 回答在当前会话中的序号。
+   */
+  const reset = useCallback((answerIndex: number) => {
+    setRatings((current) => {
+      const next = { ...current }
+      delete next[answerIndex]
+      return next
+    })
+  }, [])
+
+  return { ratings, submit, reset }
 }

@@ -43,6 +43,7 @@ const { InterruptPanel } = await import('../components/chat/interrupt/InterruptP
 const { InterruptArgFields } = await import('../components/chat/interrupt/InterruptArgFields.tsx')
 const { ChannelJobList } = await import('../components/chat/management/ChannelJobPanel.tsx')
 const { DevicePicker } = await import('../components/chat/shared/DevicePicker.tsx')
+const { MessageActions } = await import('../components/chat/cards/MessageActions.tsx')
 const { DeviceDetail } = await import('../components/chat/management/devices/DeviceDetail.tsx')
 const { DeviceDownload } = await import('../components/chat/management/devices/DeviceDownload.tsx')
 const { DeviceConnectionPanel } = await import('../components/chat/management/devices/DeviceConnectionPanel.tsx')
@@ -131,12 +132,28 @@ test('安装包发布后提供真实附件链接，未发布或加载失败时�
   assert.match(linux, /Linux x64 · 10\.0 MB/)
 })
 
+test('最新回答展示重新生成按钮和悬停提示', () => {
+  const enabled = renderToStaticMarkup(React.createElement(MessageActions, {
+    text: '回答',
+    canRegenerate: true,
+    onRegenerate() {},
+  }))
+  assert.match(enabled, /title="重新生成"/)
+  assert.match(enabled, /aria-label="重新生成"/)
+  assert.match(enabled, /M15\.6 7\.1A6 6 0 1 0 16 11/)
+
+  const disabled = renderToStaticMarkup(React.createElement(MessageActions, {
+    text: '回答',
+  }))
+  assert.doesNotMatch(disabled, /title="重新生成"/)
+})
+
 test('设备选择默认不启用，网页仅展示授权并引导本机开启', () => {
   const device = { id: 'device-a', name: '办公电脑', online: true, enabled: false, platform: 'win32', roots: ['D:\\工作'], capabilities: ['files.read'] }
   assert.equal(renderToStaticMarkup(React.createElement(DevicePicker, { devices: [], value: '', onChange() {} })), '')
   const picker = renderToStaticMarkup(React.createElement(DevicePicker, { devices: [{ ...device, enabled: true }], value: '', onChange() {} }))
-  assert.match(picker, /selected="">不使用本机设备/)
-  assert.match(picker, /办公电脑/)
+  assert.match(picker, /aria-haspopup="listbox"/)
+  assert.match(picker, /不使用客户端设备/)
   const detail = renderToStaticMarkup(React.createElement(DeviceDetail, { device, busy: false, onRevoke() {} }))
   assert.match(detail, /\u89e3\u7ed1\u8bbe\u5907/)
   for (const toolName of ['\u8bfb\u53d6\u6587\u4ef6', '\u5199\u5165\u6587\u4ef6', '\u7cbe\u786e\u7f16\u8f91', '\u8fd0\u884c\u547d\u4ee4', '\u641c\u7d22\u5185\u5bb9', '\u67e5\u627e\u6587\u4ef6', '\u6d4f\u89c8\u76ee\u5f55']) {

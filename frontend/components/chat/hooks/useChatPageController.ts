@@ -780,6 +780,7 @@ export function useChatPageController() {
   })
   const {
     sendMessage,
+    regenerateMessage,
     handleKeyDown,
     askRecommendedQuestion,
     abortRequest,
@@ -947,6 +948,7 @@ export function useChatPageController() {
     deleteDocument,
     bulkDeleteDocuments,
     sendMessage,
+    regenerateMessage,
     handleKeyDown,
     askRecommendedQuestion,
     abortRequest,

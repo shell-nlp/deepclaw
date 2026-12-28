@@ -71,6 +71,12 @@ function getToolCallName(event: AgUiEvent, fallback = 'tool') {
   return fallback
 }
 
+type RegenerateRequest = {
+  assistantMessageId: string
+  query: string
+  images: import('../utils/chatImages').ChatImage[]
+}
+
 type UseChatRuntimeDeps = {
   messages: Message[]
   inputValue: string
@@ -1131,14 +1137,18 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     switchToThreadRef.current = switchToThread
   }, [switchToThread])
 
-  const sendMessage = async (recommendedQuestion?: string, retry?: { images: typeof draftImages; files: typeof draftFiles; modelId: string; effort: string }) => {
-    const images = retry?.images ?? (recommendedQuestion === undefined ? draftImages : [])
-    const files = retry?.files ?? (recommendedQuestion === undefined ? draftFiles : [])
+  const sendMessage = async (
+    recommendedQuestion?: string,
+    retry?: { images: typeof draftImages; files: typeof draftFiles; modelId: string; effort: string },
+    regenerate?: RegenerateRequest,
+  ) => {
+    const images = regenerate?.images ?? retry?.images ?? (recommendedQuestion === undefined ? draftImages : [])
+    const files = regenerate ? [] : retry?.files ?? (recommendedQuestion === undefined ? draftFiles : [])
     const modelId = retry?.modelId ?? selectedModelId
     const effort = retry?.effort ?? reasoningEffort
-    const query = (recommendedQuestion ?? inputValue).trim() || (files.length ? '请查看这些附件。' : images.length ? '请描述这些图片。' : '')
+    const query = (regenerate?.query ?? recommendedQuestion ?? inputValue).trim() || (files.length ? '请查看这些附件。' : images.length ? '请描述这些图片。' : '')
     if (!query || isProcessing || !sessionId) return
-    const messageText = files.length ? [
+    const messageText = regenerate ? query : files.length ? [
       query,
       CHAT_ATTACHMENTS_HEADING,
       ...files.map((file) => {
@@ -1177,15 +1187,17 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     )
     const userMessageId = generateMessageId()
     const userMessageCreatedAt = Date.now()
-    addMessage({
-      id: userMessageId,
-      role: 'user',
-      content: messageText,
-      ...(images.length ? { images } : {}),
-      createdAt: userMessageCreatedAt,
-    })
-    setInputValue('')
-    if (recommendedQuestion === undefined) clearDraftImages()
+    if (!regenerate) {
+      addMessage({
+        id: userMessageId,
+        role: 'user',
+        content: messageText,
+        ...(images.length ? { images } : {}),
+        createdAt: userMessageCreatedAt,
+      })
+      setInputValue('')
+      if (recommendedQuestion === undefined) clearDraftImages()
+    }
 
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto'
@@ -1217,7 +1229,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     contentBlockCounterRef.current = 0
     requestModeRef.current = requestMode
     requestKnowledgeBaseRef.current = primaryKnowledgeBase
-    addMessage({
+    const assistantMessage: Message = {
       id: assistantMessageId,
       role: 'ai',
       content: '',
@@ -1225,7 +1237,15 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
       toolData: [],
       startedAt: Date.now(),
       thinkingRequest: (deepThinking || effort) ? 'pending' : undefined,
-    })
+    }
+    if (regenerate) {
+      setMessagesAndRef((prev) => [
+        ...prev.filter((message) => message.id !== regenerate.assistantMessageId),
+        assistantMessage,
+      ])
+    } else {
+      addMessage(assistantMessage)
+    }
     runtime.messages = messagesRef.current
     runtime.assistantMessageId = assistantMessageId
     runtime.requestMode = requestMode
@@ -1275,6 +1295,13 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
           setStatus('error')
           applyAssistantError(assistantMessageId, error)
           registerRetryAction(assistantMessageId, async () => {
+            if (regenerate) {
+              setMessagesAndRef((prev) =>
+                prev.filter((message) => message.id !== assistantMessageId)
+              )
+              await sendMessage(regenerate.query, { images, files: [], modelId, effort }, regenerate)
+              return
+            }
             setMessagesAndRef((prev) =>
               prev.filter(
                 (message) =>
@@ -1299,6 +1326,40 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
       }
       void loadHistorySessions()
     }
+  }
+
+
+  /**
+   * 重新生成当前最新回答。
+   *
+   * Args:
+   *   assistantMessageId: 需要替换的最新回答消息 ID。
+   */
+  const regenerateMessage = async (assistantMessageId: string) => {
+    if (isProcessing) return
+    const currentMessages = messagesRef.current
+    const assistantIndex = currentMessages.findIndex(
+      (message) => message.id === assistantMessageId && message.role === 'ai'
+    )
+    if (assistantIndex < 0) return
+    const latestAssistantIndex = currentMessages.findLastIndex(
+      (message) => message.role === 'ai'
+    )
+    if (latestAssistantIndex !== assistantIndex) return
+
+    const sourceUser = [...currentMessages.slice(0, assistantIndex)]
+      .reverse()
+      .find((message) => message.role === 'user')
+    if (!sourceUser) return
+    const query = sourceUser.content.trim()
+    const images = sourceUser.images ?? []
+    if (!query && images.length === 0) return
+
+    await sendMessage(
+      query,
+      { images, files: [], modelId: selectedModelId, effort: reasoningEffort },
+      { assistantMessageId, query, images },
+    )
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -1576,6 +1637,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
 
   return {
     sendMessage,
+    regenerateMessage,
     handleKeyDown,
     askRecommendedQuestion,
     abortRequest,

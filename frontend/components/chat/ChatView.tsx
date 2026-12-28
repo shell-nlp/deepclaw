@@ -126,6 +126,7 @@ interface ChatViewProps {
   onNavigateToFiles: () => void
   onAbortRequest: () => void
   onSendMessage: () => void | Promise<void>
+  onRegenerateMessage: (messageId: string) => void | Promise<void>
   onRecommendedQuestion: (question: string) => void | Promise<void>
   onRetryMessage: (messageId: string) => void | Promise<void>
 }
@@ -184,6 +185,7 @@ export function ChatView({
   onNavigateToFiles,
   onAbortRequest,
   onSendMessage,
+  onRegenerateMessage,
   onRecommendedQuestion,
   onRetryMessage,
 }: ChatViewProps) {
@@ -257,7 +259,7 @@ export function ChatView({
     null
   )
 
-  const { ratings, submit } = useMessageFeedback({
+  const { ratings, submit, reset } = useMessageFeedback({
     enabled: canUseChat,
     threadId: sessionId,
     requestJson,
@@ -301,6 +303,11 @@ export function ChatView({
           text={message.content}
           rating={ratings[meta.index] ?? null}
           canRate={canUseChat}
+          canRegenerate={canUseChat && !isProcessing && message.id === latestAssistantMessageId}
+          onRegenerate={() => {
+            reset(meta.index)
+            void onRegenerateMessage(message.id)
+          }}
           onRate={(rating) =>
             void submit({
               answerIndex: meta.index,
