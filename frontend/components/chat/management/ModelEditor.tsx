@@ -46,6 +46,7 @@ export interface ModelDraft {
 }
 export interface ModelTestResult { ok: boolean; message: string; latency_ms: number; dimension: number | null }
 interface ModelReasoningDetectionResult { ok: boolean; supported_efforts: ReasoningEffort[]; message: string; latency_ms: number }
+interface ModelContextWindowDetectionResult { ok: boolean; context_window: number | null; source: string | null; message: string; latency_ms: number }
 interface Props {
   draft: ModelDraft
   modelId: string | null
@@ -84,8 +85,10 @@ export function ModelEditor({ draft, modelId, hasSavedKey, busy, error, requestJ
   const [keyError, setKeyError] = useState('')
   const [testing, setTesting] = useState(false)
   const [detectingReasoning, setDetectingReasoning] = useState(false)
+  const [detectingContext, setDetectingContext] = useState(false)
   const [result, setResult] = useState<ModelTestResult | null>(null)
   const [reasoningResult, setReasoningResult] = useState<ModelReasoningDetectionResult | null>(null)
+  const [contextResult, setContextResult] = useState<ModelContextWindowDetectionResult | null>(null)
   const [testError, setTestError] = useState('')
 
   useEffect(() => {
@@ -98,6 +101,7 @@ export function ModelEditor({ draft, modelId, hasSavedKey, busy, error, requestJ
   const change = (patch: Partial<ModelDraft>) => {
     setResult(null)
     setReasoningResult(null)
+    setContextResult(null)
     setTestError('')
     setKeyError('')
     onChange({ ...draft, ...patch })
@@ -168,14 +172,42 @@ export function ModelEditor({ draft, modelId, hasSavedKey, busy, error, requestJ
     }
   }
 
+  /** 使用当前未保存表单从上游 /models 自动检测上下文窗口。 */
+  const detectContextWindow = async () => {
+    if (!form.current?.reportValidity()) return
+    setDetectingContext(true)
+    setResult(null)
+    setContextResult(null)
+    setTestError('')
+    try {
+      const detected = await requestJson<ModelContextWindowDetectionResult>(MODEL_API_PATH + '/detect-context-window', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...modelPayload(draft), type: draft.type, model_id: modelId }),
+      })
+      if (detected.ok && detected.context_window) change({ context_window: String(detected.context_window) })
+      setContextResult(detected)
+    } catch (cause) {
+      setContextResult({
+        ok: false,
+        context_window: null,
+        source: null,
+        message: cause instanceof Error ? cause.message : '无法完成上下文窗口检测。',
+        latency_ms: 0,
+      })
+    } finally {
+      setDetectingContext(false)
+    }
+  }
+
   /** 保存通过浏览器校验的表单。Args: event 为表单提交事件。 */
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!busy && !testing && !detectingReasoning && !revealing) onSubmit()
+    if (!busy && !testing && !detectingReasoning && !detectingContext && !revealing) onSubmit()
   }
 
   const keyLabel = visible ? '隐藏 API Key' : '显示 API Key'
-  const locked = busy || testing || detectingReasoning || revealing
+  const locked = busy || testing || detectingReasoning || detectingContext || revealing
   const valid = Boolean(draft.name.trim() && draft.api_base.trim())
   return (
     <dialog ref={dialog} className={editor.dialog} aria-labelledby="model-editor-title" onCancel={(event) => { event.preventDefault(); onClose() }}>
@@ -226,10 +258,16 @@ export function ModelEditor({ draft, modelId, hasSavedKey, busy, error, requestJ
               </div>
               {keyError && <small role="alert" className={editor.failed}>{keyError}</small>}
             </div>
-            {draft.type === 'chat' && <label className={styles.managementField}>
-              <span>上下文窗口</span>
-              <input className={styles.managementInput + ' ' + editor.technical} type="number" min="1" max="10000000" value={draft.context_window} onChange={(event) => change({ context_window: event.target.value })} required />
-            </label>}
+            {draft.type === 'chat' && <div className={styles.managementField}>
+              <label htmlFor="model-context-window">上下文窗口</label>
+              <div className={editor.fieldAction}>
+                <input id="model-context-window" className={styles.managementInput + ' ' + editor.technical} type="number" min="1" max="10000000" value={draft.context_window} onChange={(event) => change({ context_window: event.target.value })} required />
+                <button type="button" className={styles.managementMinorButton} disabled={locked || !valid} onClick={() => void detectContextWindow()}>{detectingContext ? '检测中…' : '自动检测'}</button>
+              </div>
+              {contextResult && <small role={contextResult.ok ? 'status' : 'alert'} className={contextResult.ok ? editor.detected : editor.failed}>
+                {contextResult.message}{contextResult.latency_ms ? ' · ' + contextResult.latency_ms + ' ms' : ''}
+              </small>}
+            </div>}
           </div>
 
           {draft.type === 'chat' && <section className={editor.headers} aria-labelledby="model-reasoning-title">

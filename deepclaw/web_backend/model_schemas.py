@@ -111,3 +111,13 @@ class ModelReasoningDetectionResponse(BaseModel):
     supported_efforts: list[ReasoningEffort] = Field(default_factory=list)
     message: str
     latency_ms: int
+
+
+class ModelContextWindowDetectionResponse(BaseModel):
+    """模型上下文窗口自动检测结果。"""
+
+    ok: bool
+    context_window: int | None = None
+    source: str | None = None
+    message: str
+    latency_ms: int

@@ -3,6 +3,8 @@ import re
 import time
 from urllib.parse import urlparse
 
+import httpx
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from openai import APIConnectionError, APIStatusError, APITimeoutError
 
@@ -21,6 +23,7 @@ from deepclaw.web_backend.model_store import ModelCatalogChangedError, get_model
 from deepclaw.web_backend.model_schemas import (
     ModelActivateRequest,
     ModelCatalogResponse,
+    ModelContextWindowDetectionResponse,
     ModelCreateRequest,
     ModelDraftTestRequest,
     ModelHeaderRequest,
@@ -256,6 +259,29 @@ async def _resolve_draft_model(request: ModelDraftTestRequest) -> dict:
     }
 
 
+@router.post(
+    "/detect-context-window",
+    response_model=ModelContextWindowDetectionResponse,
+    summary="自动检测模型上下文窗口",
+)
+async def detect_context_window(
+    request: ModelDraftTestRequest,
+    actor: CurrentActor = Depends(require_permission("/api/models", "write")),
+) -> ModelContextWindowDetectionResponse:
+    """读取当前表单模型的 /models 元数据并检测上下文窗口。
+
+    Args:
+        request: 当前表单及可选的原模型标识。
+        actor: 具备模型写权限的用户。
+
+    Returns:
+        ModelContextWindowDetectionResponse: 检测到的窗口、字段来源和耗时。
+    """
+    if request.type != "chat":
+        raise HTTPException(status_code=422, detail="只有大模型支持上下文窗口检测。")
+    return await _detect_context_window(await _resolve_draft_model(request))
+
+
 @router.post("/test-draft", response_model=ModelTestResponse, summary="测试当前表单配置")
 async def test_model_draft(
     request: ModelDraftTestRequest,
@@ -464,6 +490,193 @@ async def _detect_reasoning_efforts(model: dict) -> ModelReasoningDetectionRespo
         message=message,
         latency_ms=latency_ms,
     )
+
+
+CONTEXT_WINDOW_FIELDS = (
+    "max_model_len",
+    "context_length",
+    "context_window",
+    "max_context_length",
+    "max_input_tokens",
+    "input_token_limit",
+)
+CONTEXT_WINDOW_CONTAINERS = ("metadata", "model_metadata", "model_info")
+CONTEXT_WINDOW_VALUE = re.compile(
+    r"^\s*(?P<number>\d+(?:\.\d+)?)\s*(?P<suffix>[kKmM])?\s*(?:tokens?)?\s*$"
+)
+
+
+def _coerce_context_window(value: object) -> int | None:
+    """把上游返回的上下文长度值转换为整数。
+
+    Args:
+        value: 上游 models 响应中的字段值。
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, float) and value.is_integer():
+        number = int(value)
+    elif isinstance(value, str):
+        match = CONTEXT_WINDOW_VALUE.fullmatch(value)
+        if match is None:
+            return None
+        multiplier = {"k": 1024, "m": 1024 * 1024}.get(
+            (match.group("suffix") or "").lower(), 1
+        )
+        number = int(float(match.group("number")) * multiplier)
+    else:
+        return None
+    return number if 1 <= number <= 10_000_000 else None
+
+
+def _context_window_from_mapping(mapping: dict) -> tuple[int, str] | None:
+    """从一个模型卡片或嵌套对象中读取上下文窗口字段。
+
+    Args:
+        mapping: 模型卡片或其元数据对象。
+    """
+    for field in CONTEXT_WINDOW_FIELDS:
+        if field not in mapping:
+            continue
+        value = _coerce_context_window(mapping[field])
+        if value is not None:
+            return value, field
+    return None
+
+
+def _context_window_from_card(card: dict) -> tuple[int, str] | None:
+    """从模型卡片及其常见元数据容器中读取上下文窗口。
+
+    Args:
+        card: `/models` 响应中的单个模型卡片。
+    """
+    direct = _context_window_from_mapping(card)
+    if direct is not None:
+        return direct
+    for key in CONTEXT_WINDOW_CONTAINERS:
+        nested = card.get(key)
+        if isinstance(nested, dict):
+            found = _context_window_from_mapping(nested)
+            if found is not None:
+                return found
+    return None
+
+
+def _model_cards(payload: object) -> list[dict]:
+    """从 /models 的常见响应结构中取出模型卡片列表。
+
+    Args:
+        payload: 上游返回的 JSON 数据。
+    """
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict)]
+    if not isinstance(payload, dict):
+        return []
+    for key in ("data", "models", "items"):
+        cards = payload.get(key)
+        if isinstance(cards, list):
+            return [item for item in cards if isinstance(item, dict)]
+    return []
+
+
+def _select_model_card(cards: list[dict], model_name: str) -> dict | None:
+    """按模型名称选择卡片，只有一个候选时允许直接采用。
+
+    Args:
+        cards: 模型卡片列表。
+        model_name: 当前表单或目录中的模型名称。
+    """
+    for card in cards:
+        identifier = card.get("id") or card.get("model") or card.get("name")
+        if identifier == model_name:
+            return card
+    return cards[0] if len(cards) == 1 else None
+
+
+def _context_window_from_payload(payload: object, model_name: str) -> tuple[int, str] | None:
+    """从 /models 响应中解析指定模型的上下文窗口。
+
+    Args:
+        payload: 上游返回的 JSON 数据。
+        model_name: 当前表单或目录中的模型名称。
+    """
+    card = _select_model_card(_model_cards(payload), model_name)
+    return _context_window_from_card(card) if card is not None else None
+
+
+def _model_request_headers(model: dict) -> dict[str, str]:
+    """构造读取模型列表所需的请求头。
+
+    Args:
+        model: 包含 API 地址、密钥和自定义请求头的模型配置。
+    """
+    headers = {str(name): str(value) for name, value in model.get("request_headers", {}).items()}
+    if not any(name.lower() == "authorization" for name in headers) and model.get("api_key"):
+        headers["Authorization"] = f"Bearer {model['api_key']}"
+    headers.setdefault("Accept", "application/json")
+    return headers
+
+
+async def _detect_context_window(model: dict) -> ModelContextWindowDetectionResponse:
+    """查询 OpenAI 兼容 /models 接口并解析上下文窗口字段。
+
+    Args:
+        model: 完整聊天模型配置。
+    """
+    started = time.perf_counter()
+    url = f"{model['api_base'].rstrip('/')}/models"
+    try:
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+            response = await client.get(url, headers=_model_request_headers(model))
+        latency_ms = max(1, round((time.perf_counter() - started) * 1000))
+        if response.status_code >= 400:
+            detail = " ".join(response.text.split())[:160]
+            suffix = f"：{detail}" if detail else ""
+            return ModelContextWindowDetectionResponse(
+                ok=False,
+                message=f"读取模型列表被拒绝，HTTP {response.status_code}{suffix}",
+                latency_ms=latency_ms,
+            )
+        try:
+            payload = response.json()
+        except ValueError:
+            return ModelContextWindowDetectionResponse(
+                ok=False,
+                message="模型列表返回的不是有效 JSON。",
+                latency_ms=latency_ms,
+            )
+        found = _context_window_from_payload(payload, model["name"])
+        if found is None:
+            cards = _model_cards(payload)
+            card = _select_model_card(cards, model["name"])
+            message = (
+                f"模型列表中没有找到 {model['name']}，请确认模型名称。"
+                if card is None and len(cards) > 1
+                else "模型列表未返回上下文长度字段，请手工填写。"
+            )
+            return ModelContextWindowDetectionResponse(
+                ok=False,
+                message=message,
+                latency_ms=latency_ms,
+            )
+        context_window, source = found
+        return ModelContextWindowDetectionResponse(
+            ok=True,
+            context_window=context_window,
+            source=source,
+            message=f"已从 {source} 检测到上下文窗口 {context_window}。",
+            latency_ms=latency_ms,
+        )
+    except httpx.TimeoutException:
+        detail = "读取模型列表超时，请检查 API 地址和网络。"
+    except httpx.ConnectError:
+        detail = "无法连接模型服务，请检查地址和网络。"
+    except httpx.HTTPError:
+        detail = "读取模型列表失败，请检查模型配置。"
+    latency_ms = max(1, round((time.perf_counter() - started) * 1000))
+    return ModelContextWindowDetectionResponse(ok=False, message=detail, latency_ms=latency_ms)
 
 
 async def _probe_model(model: dict) -> ModelTestResponse:

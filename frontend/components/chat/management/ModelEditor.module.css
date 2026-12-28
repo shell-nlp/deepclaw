@@ -26,6 +26,9 @@
 .key { position: relative; }
 .key input { width: 100%; padding-right: 42px; }
 .key button { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); }
+.fieldAction { display: flex; align-items: center; gap: 8px; }
+.fieldAction input { flex: 1 1 auto; min-width: 0; }
+.fieldAction button { flex: 0 0 auto; }
 .saved { margin-left: 5px; color: #386557; font-size: 11px; }
 .icon {
   display: inline-grid;

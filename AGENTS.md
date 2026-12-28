@@ -430,7 +430,7 @@ uv venv .tmpvenv && uv pip install --python .tmpvenv/Scripts/python.exe .
 - `SYSTEM_LOG_DIR`（结构化日志与 `console.log` 目录，默认 `HOME_PATH/logs/backend`）
 - `SYSTEM_LOG_RETENTION_DAYS`（结构化日志保留天数，默认 15）
 - `PROCESS_LOG_MAX_BYTES` / `PROCESS_LOG_BACKUPS`（控制台日志单文件大小与轮转数量，默认 100 MB / 5）
-- `/api/models/catalog`、`POST /api/models`、`PUT/DELETE /api/models/{model_id}`、`POST /api/models/{model_id}/test`、`POST /api/models/test-draft`、`POST /api/models/detect-reasoning-efforts`、`POST /api/models/{model_id}/activate`：管理员维护、测试、自动检测推理等级和切换大模型与语义模型目录；模型配置页位于前端 `ModelManagementView.tsx`。
+- `/api/models/catalog`、`POST /api/models`、`PUT/DELETE /api/models/{model_id}`、`POST /api/models/{model_id}/test`、`POST /api/models/test-draft`、`POST /api/models/detect-reasoning-efforts`、`POST /api/models/detect-context-window`、`POST /api/models/{model_id}/activate`：管理员维护、测试、自动检测推理等级与上下文窗口和切换大模型与语义模型目录；模型配置页位于前端 `ModelManagementView.tsx`。
 
 ### 渠道配置
 
