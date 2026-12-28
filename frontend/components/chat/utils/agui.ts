@@ -1,4 +1,4 @@
-import type { TokenUsage } from './types'
+import type { ContextCompressionState, TokenUsage } from './types'
 
 export type AgUiEvent = {
   type: string
@@ -183,6 +183,31 @@ function parseAgUiValue(value: unknown): unknown {
     return JSON.parse(value) as unknown
   } catch {
     return null
+  }
+}
+
+/**
+ * ???????????????
+ *
+ * Args:
+ *   event: ?? AG-UI ???
+ */
+export function getContextCompression(event: AgUiEvent): ContextCompressionState | null {
+  if (event.type !== 'CUSTOM' || event.name !== 'context_compression') return null
+  const value = asRecord(parseAgUiValue(event.value))
+  if (!value) return null
+
+  const status = value.status
+  if (status !== 'running' && status !== 'completed' && status !== 'failed') return null
+  const normalizeTokens = (candidate: unknown) =>
+    typeof candidate === 'number' && Number.isFinite(candidate) && candidate >= 0
+      ? Math.round(candidate)
+      : undefined
+
+  return {
+    status,
+    beforeTokens: normalizeTokens(value.before_tokens),
+    afterTokens: normalizeTokens(value.after_tokens),
   }
 }
 

@@ -7,6 +7,7 @@ import file_icon from './shared/FileFormatIcon.module.css'
 import { InterruptPanel } from './interrupt/InterruptPanel'
 import type { InterruptEditedAction } from './interrupt/utils'
 import { AssistantMessageBody } from './cards/AssistantMessageBody'
+import { ContextCompressionNotice } from './cards/ContextCompressionNotice'
 import { MessageActions } from './cards/MessageActions'
 import { UserMessageBody } from './cards/UserMessageBody'
 import { useMessageFeedback } from './hooks/useMessageFeedback'
@@ -387,6 +388,7 @@ export function ChatView({
                       {formatMessageTime(msg)}
                     </span>
                   </div>
+                  {msg.contextCompression ? <ContextCompressionNotice state={msg.contextCompression} /> : null}
                   <AssistantMessageBody
                     msg={msg}
                     toolCallDurations={toolCallDurations}

@@ -6,6 +6,7 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import {
   createAgUiRunInput,
   getAgUiAssistantSnapshotText,
+  getContextCompression,
   getAgUiInterrupt,
   getAgUiInterruptOutcome,
   getLatestAssistantTokenUsage,
@@ -554,6 +555,14 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
       }
 
       if (eventType === 'CUSTOM') {
+        const contextCompression = getContextCompression(event)
+        if (contextCompression) {
+          updateAssistantMessage((message) => ({
+            ...message,
+            contextCompression,
+          }))
+          return null
+        }
         if (event.name === 'deepclaw_tool_execution_started') {
           const value = event.value as { tool_call_id?: unknown } | undefined
           const toolCallId = value?.tool_call_id

@@ -253,11 +253,11 @@ class GeneralAgent(Agent):
 
         logger.info("正在使用 ReactAgent")
         from langchain.agents import create_agent
-        from langchain.agents.middleware import SummarizationMiddleware
+        from deepclaw.middleware.context_compression import ContextCompressionMiddleware
 
         middleware.extend(
             [
-                SummarizationMiddleware(
+                ContextCompressionMiddleware(
                     model=get_chat_model(),
                     # 达到模型最大输入上下文的 80% 时触发；优先使用上一条
                     # AIMessage 的 usage_metadata，缺失时回退本地 token 计数。

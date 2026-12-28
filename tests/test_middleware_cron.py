@@ -195,13 +195,13 @@ def test_general_agent_uses_exact_token_counter_for_summarization(monkeypatch):
         captured["middleware"] = kwargs["middleware"]
         return object()
 
-    import langchain.agents.middleware as middleware_module
+    import deepclaw.middleware.context_compression as compression_module
     import deepclaw.agents.general.agent as agent_module
 
     class DummyModel:
         tags = []
 
-    monkeypatch.setattr(middleware_module, "SummarizationMiddleware", DummySummarizationMiddleware)
+    monkeypatch.setattr(compression_module, "ContextCompressionMiddleware", DummySummarizationMiddleware)
     monkeypatch.setattr("langchain.agents.create_agent", fake_create_agent)
     monkeypatch.setattr(agent_module, "get_chat_model", lambda: DummyModel())
     monkeypatch.setattr(agent_module.settings, "USE_COPILOTKIT", False)

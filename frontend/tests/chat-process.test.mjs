@@ -44,6 +44,8 @@ const { InterruptArgFields } = await import('../components/chat/interrupt/Interr
 const { ChannelJobList } = await import('../components/chat/management/ChannelJobPanel.tsx')
 const { DevicePicker } = await import('../components/chat/shared/DevicePicker.tsx')
 const { MessageActions } = await import('../components/chat/cards/MessageActions.tsx')
+const { ContextCompressionNotice, formatCompressionTokens } = await import('../components/chat/cards/ContextCompressionNotice.tsx')
+const { getContextCompression } = await import('../components/chat/utils/agui.ts')
 const { DeviceDetail } = await import('../components/chat/management/devices/DeviceDetail.tsx')
 const { DeviceDownload } = await import('../components/chat/management/devices/DeviceDownload.tsx')
 const { DeviceConnectionPanel } = await import('../components/chat/management/devices/DeviceConnectionPanel.tsx')
@@ -130,6 +132,31 @@ test('安装包发布后提供真实附件链接，未发布或加载失败时�
   assert.match(linux, /href="\/api\/devices\/installer\/linux-x64"/)
   assert.match(linux, /download="DeepClaw-linux-x64.AppImage"/)
   assert.match(linux, /Linux x64 · 10\.0 MB/)
+})
+
+test('上下文压缩事件和完成提示正常渲染', () => {
+  const running = getContextCompression({
+    type: 'CUSTOM',
+    name: 'context_compression',
+    value: { status: 'running', before_tokens: 811700 },
+  })
+  assert.deepEqual(running, { status: 'running', beforeTokens: 811700, afterTokens: undefined })
+
+  const completed = getContextCompression({
+    type: 'CUSTOM',
+    name: 'context_compression',
+    value: JSON.stringify({ status: 'completed', before_tokens: 811700, after_tokens: 30500 }),
+  })
+  assert.deepEqual(completed, { status: 'completed', beforeTokens: 811700, afterTokens: 30500 })
+  assert.equal(formatCompressionTokens(811700), '811.7k')
+  assert.equal(formatCompressionTokens(30500), '30.5k')
+
+  const runningMarkup = renderToStaticMarkup(React.createElement(ContextCompressionNotice, { state: running }))
+  assert.match(runningMarkup, /正在压缩上下文…/)
+
+  const markup = renderToStaticMarkup(React.createElement(ContextCompressionNotice, { state: completed }))
+  assert.match(markup, /上下文已压缩/)
+  assert.match(markup, /811\.7k → 30\.5k token/)
 })
 
 test('最新回答展示重新生成按钮和悬停提示', () => {

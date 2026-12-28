@@ -1,5 +1,11 @@
 import type { ChatImage } from './chatImages'
 
+export interface ContextCompressionState {
+  status: 'running' | 'completed' | 'failed'
+  beforeTokens?: number
+  afterTokens?: number
+}
+
 export interface Message {
   images?: ChatImage[]
   id: string
@@ -17,6 +23,7 @@ export interface Message {
   toolData?: ToolData[]
   recommendedQuestions?: string[]
   tokenUsage?: TokenUsage
+  contextCompression?: ContextCompressionState
 }
 
 /** 回答反馈类型：点赞或点踩。 */

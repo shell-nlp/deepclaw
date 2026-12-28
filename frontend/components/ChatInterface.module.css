@@ -1153,6 +1153,60 @@ textarea.interruptInput {
   color: #1f2937;
 }
 
+.contextCompressionNotice {
+  display: grid;
+  grid-template-columns: minmax(32px, 1fr) auto minmax(32px, 1fr);
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 880px);
+  max-width: min(100%, 880px);
+  margin: 6px 0 10px;
+  color: #8c98aa;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.contextCompressionRule {
+  height: 1px;
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0), rgba(148, 163, 184, 0.42));
+}
+
+.contextCompressionNotice .contextCompressionRule:last-child {
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.42), rgba(148, 163, 184, 0));
+}
+
+.contextCompressionLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.contextCompressionIcon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: #91a0b4;
+}
+
+.contextCompressionNotice[data-status='running'] .contextCompressionIcon {
+  animation: contextCompressionPulse 1.25s ease-in-out infinite;
+}
+
+.contextCompressionNotice[data-status='failed'] {
+  color: #b14d56;
+}
+
+.contextCompressionNotice[data-status='failed'] .contextCompressionIcon {
+  color: #b14d56;
+}
+
+@keyframes contextCompressionPulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
 .messageActions {
   display: flex;
   align-items: center;
