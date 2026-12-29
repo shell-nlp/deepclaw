@@ -150,6 +150,11 @@
   Run/Thread 存储抽象层，定义 Thread owner、按 Thread 查询 Run、Run 状态、事件追加/重放、过期清理和订阅接口；Run/事件按 `AGUI_RUN_RETENTION_SECONDS` 清理，Thread 索引默认不自动过期。启动时会从 LangGraph checkpoint 回填缺失的 Thread 索引；当前提供 `InMemoryRunStore` 与 PostgreSQL/SQLite `SqlRunStore`，后续可新增 Redis 实现。
   `SqlRunStore.append_events()` 用单条 `UPDATE ... RETURNING` 分配事件序号后批量插入，并在同一事务内 `pg_notify`：提交才投递、回滚不投递。`_RunNotifyBus` 用独立于连接池的专用 asyncpg 连接 `LISTEN`，把唤醒事件分发到订阅等待者，因此多实例部署下订阅端不再等轮询；`AGUI_RUN_POLL_INTERVAL_SECONDS` 只是通知丢失或 `SqlRunStore` 的 SQLite 模式（无跨进程通知通道）下的兜底；`InMemoryRunStore` 直接推送到订阅队列，不经过轮询。`subscribe()` 每轮在同一个会话内同时读取 Run 状态与新事件，避免终态与事件可见性错位。
 
+- `deepclaw/background_tasks/` / `deepclaw/web_backend/background_tasks/` / `deepclaw/middleware/background_tasks.py`
+  DeepClaw 原生后台任务运行时与 LangChain 适配层：领域层只定义任务状态、结果和存储/调度契约，Web 层提供 `background_tasks` 表（迁移 `0015_background_tasks`）、持久化存储、进程内运行器和任务 API。`BackgroundTaskMiddleware` 在深度模式给可后台工具的模型可见 schema 增加 `execution_mode`（普通工具默认 `sync`，`task` 默认 `async`），拦截 `async` 调用并立即返回 `task_id`；`task` 通过 DeepAgents 的通用 `SubAgentMiddleware` 在后台执行，不再接入 `deepagents.middleware.async_subagents` 或内部 Agent Protocol，旧迁移 `0014_async_subagents` 仅保留历史链路。`ask_user`、`tool_search`、设备工具和控制工具保持同步；`check_background_task` / `list_background_tasks` / `cancel_background_task` 供模型查询与取消。后台结果持久化在当前父 Thread 下，父 run 在 `abefore_model` 领取终态任务并注入带 `source=background_task` metadata 的 `HumanMessage`，不实现空闲父线程自动唤醒或子代理逐 token 桥接；API 为 `GET /api/agui/background-tasks?thread_id=...` 与 `POST /api/agui/background-tasks/{task_id}/cancel?thread_id=...`，并保留 `GET /api/agui/async-subagents` 兼容别名。
+
+  前端 `frontend/components/chat/cards/AsyncSubagentDock.tsx` 复用 Orca 风格「运行中 / 已完成」胶囊与展开列表，支持 `task` 子代理和普通异步工具；异步任务不再渲染助手消息内的「子智能体」内联进度行，只保留胶囊和展开列表。存在活跃后台任务时轮询 `GET /api/agui/background-tasks` 更新状态和结果摘要，不唤醒父 LLM。`AgentRunManager` 为 AG-UI 适配器设置 `subagent_visibility="hidden"`；`ProcessSummary` 仅隐藏异步后台任务卡片，同步 `task` 按普通工具卡片渲染为「子智能体」，不进入异步任务浮层。
+
 - `deepclaw/web_backend/common/errors.py`
   统一业务规则异常 `BusinessRuleError`，由 `create_app()` 注册的全局异常处理器转换为 `{"detail": ...}` 响应。
 
@@ -275,6 +280,7 @@
   在 `on_chat_model_stream` 分片同时携带推理与正文时只发推理事件并提前返回，会静默丢掉正文
   （官方 issue #2008 / PR #2009，Python 侧尚未跟进）。补丁在图的 `astream_events` 上把这类
   分片拆成「纯推理」与「纯正文」两个事件，由 `AgentRunManager` 初始化时安装。
+  同时保留异步子代理 `HumanMessage` 的 `lc_source/lc_data` 通知 metadata，映射到 AG-UI 消息 metadata，供前端任务卡片识别。
 
 - `deepclaw/settings.py`
   主服务环境变量入口。
@@ -386,6 +392,12 @@ uv venv .tmpvenv && uv pip install --python .tmpvenv/Scripts/python.exe .
 - `TAVILY_API_KEY`
 - `BACKEND_TYPE`（首次初始化默认，之后由「智能体管理」维护）
 - `AGENT_RUNTIME_MODE`（首次初始化时新对话默认模式，`standard` / `deep`）
+- `BACKGROUND_TASKS_ENABLED`（深度模式是否启用 DeepClaw 原生后台任务运行时，默认 true）
+- `BACKGROUND_TASK_TIMEOUT_SECONDS`（单个后台任务超时秒数，默认 1800）
+- `BACKGROUND_TASK_MAX_CONCURRENT`（单进程并发后台任务上限，默认 8）
+- `BACKGROUND_TASK_HEARTBEAT_SECONDS`（后台任务租约心跳刷新间隔，默认 10 秒）
+- `BACKGROUND_TASK_RECOVERY_STALE_SECONDS`（启动恢复只清理心跳早于该秒数的遗留任务，默认 30 秒）
+- `BACKGROUND_TASK_RESULT_MAX_CHARS`（后台结果写入存储并注入模型上下文的最大字符数，默认 20000）
 - `PG_DATABASE_URL`
 - `PG_DATABASE_SCHEMA`（可选，应用 PostgreSQL schema，使用小写字母、数字和下划线，以字母或下划线开头）
 - `PG_DATABASE_MANAGED_MIGRATIONS`（生产发布为 true。开发默认 false，启动时自动建表）
@@ -702,3 +714,4 @@ node --test "tests/*.test.mjs"
 ## 待办指针
 
 - TODO-20261216-01：观察浏览器违规报告后启用强制 CSP；未获明确授权前不要开工，详见 `docs/待办事项.md`。新增待办必须先写入 `docs/待办事项.md`（编号、状态、现状、缺口与最小设计、验收标准），这里只保留指针。
+- TODO-20261229-01：通用后台工具/子代理异步执行与父流通知展示（进行中）；未获明确授权前不要扩展为空闲自动唤醒、完整 Agent Server 或 LangGraph TS 客户端兼容，详见 `docs/待办事项.md`。

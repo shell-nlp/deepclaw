@@ -856,6 +856,12 @@ BACKEND_TYPE=local_shell
 | `HOST` / `PORT` | 监听地址与端口，默认 `0.0.0.0:7869` |
 | `BACKEND_TYPE` | 首次初始化时的执行后端：`local_shell`（默认）/ `store` / `opensandbox` / `cube_sandbox`；之后由「智能体管理」维护 |
 | `AGENT_RUNTIME_MODE` | 首次初始化时新对话的默认模式：`standard`（轻量，默认）/ `deep`（深度）；之后由「智能体管理」维护 |
+| `BACKGROUND_TASKS_ENABLED` | 深度模式是否启用 DeepClaw 原生后台任务运行时（工具可在 `execution_mode` 中选择 sync/async），默认 `true` |
+| `BACKGROUND_TASK_TIMEOUT_SECONDS` | 单个后台任务超时秒数，默认 `1800` |
+| `BACKGROUND_TASK_MAX_CONCURRENT` | 单进程并发执行的后台任务上限，默认 `8` |
+| `BACKGROUND_TASK_HEARTBEAT_SECONDS` | 后台任务租约心跳刷新间隔，默认 `10` 秒 |
+| `BACKGROUND_TASK_RECOVERY_STALE_SECONDS` | 启动恢复只清理心跳早于该秒数的遗留任务，默认 `30` 秒 |
+| `BACKGROUND_TASK_RESULT_MAX_CHARS` | 后台任务结果写入存储并注入模型上下文的最大字符数，默认 `20000` |
 | `OPEN_SANDBOX_CODE_INTERPRETER_IMAGE` | Sandbox 代码解释器镜像地址（默认：`sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/code-interpreter:v1.1.0`） |
 | `TAVILY_API_KEY` | 启用联网搜索工具 |
 | `USE_TOOL_SEARCH` | 启用延迟工具搜索 |

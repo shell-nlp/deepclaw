@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import styles from '../../ChatInterface.module.css'
-import type { Message, ReasoningBlock } from '../utils/types'
+import type { Message, ReasoningBlock, ToolData } from '../utils/types'
 import { formatDuration } from '../utils'
 import { getAssistantMessageItems } from '../utils/assistantMessage'
 import { ReasoningCard } from './ReasoningCard'
@@ -23,6 +23,33 @@ interface ProcessSummaryProps {
  *   toolCallDurations: 基于浏览器端时间计算的工具调用耗时映射。
  *   isProcessing: 当前消息是否仍在处理中。
  */
+/**
+ * 判断工具调用是否属于异步后台任务，应由任务浮层统一展示。
+ *
+ * 同步 task 子代理走普通工具卡片；异步 task 和普通异步工具才使用任务浮层。
+ *
+ * Args:
+ *   tool: 当前工具调用数据。
+ */
+function isAsyncBackgroundTool(tool: ToolData): boolean {
+  const toolName = tool.toolCall?.name
+  if (toolName === 'start_async_task') return true
+  if (toolName !== 'task') return false
+  const args = tool.toolCall?.args || {}
+  const mode = typeof args.execution_mode === 'string'
+    ? args.execution_mode.toLowerCase()
+    : ''
+  if (mode === 'sync') return false
+  if (mode === 'async') return true
+  const outputs = tool.toolOutput || []
+  const hasResult = outputs.some((output) => output.kind !== 'decision')
+  if (!hasResult) return true
+  const text = outputs
+    .map((output) => typeof output.content === 'string' ? output.content : '')
+    .join('\n')
+  return /"task_id"\s*:/i.test(text) || /task_id:\s*[A-Za-z0-9_-]+/i.test(text)
+}
+
 export function ProcessSummary({
   msg,
   reasoningBlocks,
@@ -38,9 +65,10 @@ export function ProcessSummary({
         block.id === item.reasoningBlockId && block.content.trim()
       )
     }
-    return msg.toolData?.some(
-      (tool) => tool.toolCall.id === item.toolCallId
+    const tool = msg.toolData?.find(
+      (toolItem) => toolItem.toolCall.id === item.toolCallId
     )
+    return Boolean(tool && !isAsyncBackgroundTool(tool))
   })
   const reasoningCount = processItems.filter(
     (item) => item.type === 'reasoning'
@@ -89,8 +117,11 @@ export function ProcessSummary({
   }, [isProcessing, msg.startedAt])
 
   const latestItem = assistantItems.at(-1)
-  const latestTool = latestItem?.type === 'tool'
+  const rawLatestTool = latestItem?.type === 'tool'
     ? msg.toolData?.find((tool) => tool.toolCall.id === latestItem.toolCallId)
+    : undefined
+  const latestTool = rawLatestTool && !isAsyncBackgroundTool(rawLatestTool)
+    ? rawLatestTool
     : undefined
   let activityLabel = '已完成'
   if (isProcessing) {
@@ -100,7 +131,8 @@ export function ProcessSummary({
     if (latestTool) {
       const isRetrieval = latestTool.toolCall.name === 'retrieve_context'
       const hasResult = latestTool.toolOutput?.some((output) => output.kind !== 'decision')
-      const toolName = latestTool.toolCall.tool_display_name || latestTool.toolCall.name
+      const toolName = latestTool.toolCall.tool_display_name
+        || (latestTool.toolCall.name === 'task' ? '子智能体' : latestTool.toolCall.name)
       activityLabel = hasResult
         ? (isRetrieval ? '检索已返回' : '工具已返回')
         : latestTool.approvalStatus === 'pending' ? '等待审批'

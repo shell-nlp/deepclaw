@@ -84,6 +84,7 @@ export function useChatPageController() {
     : ''
   const effectiveReasoningEffort: ReasoningEffort | '' = reasoningEffort || (deepThinking ? defaultEffort : '')
   const reasoningChoice: ReasoningChoice = effectiveReasoningEffort || (deepThinking ? 'on' : 'off')
+  const [authReady, setAuthReady] = useState(false)
   const [sessionId, setSessionId] = useState('')
   const [runtimeMode, setRuntimeMode] = useState<AgentRuntimeMode>('standard')
   const [defaultRuntimeMode, setDefaultRuntimeMode] = useState<AgentRuntimeMode>('standard')
@@ -562,11 +563,13 @@ export function useChatPageController() {
     const cachedActor = getActorSnapshot(storedToken)
     if (cachedActor) {
       applyActorState(cachedActor)
+      setAuthReady(true)
       return
     }
     void fetchCurrentActor(storedToken)
       .then((nextActor) => {
         applyActorState(nextActor)
+        setAuthReady(true)
       })
       .catch(() => {
         clearAuthState('登录状态已失效，请重新登录。')
@@ -844,6 +847,7 @@ export function useChatPageController() {
   ])
 
   return {
+    authReady,
     deviceState,
     viewMode,
     channelPage,

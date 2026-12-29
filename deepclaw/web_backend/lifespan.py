@@ -339,6 +339,13 @@ async def _business_lifespan(app: FastAPI):
         get_agui_runs_path(),
         get_agui_agents_path(),
     )
+    from deepclaw.web_backend.background_tasks.runtime import (
+        get_background_task_runtime,
+    )
+
+    background_task_runtime = get_background_task_runtime()
+    app.state.background_task_runtime = background_task_runtime
+    await background_task_runtime.startup()
     await get_auth_service().bootstrap_admin_if_needed()
     # 未启用向量库时跳过知识库初始化，保证无中间件也能启动
     upload_manager = None
@@ -387,6 +394,20 @@ async def _business_lifespan(app: FastAPI):
         runtime_cache = getattr(app.state, "agent_runtime_cache", None)
         if runtime_cache is not None:
             await runtime_cache.close()
+        background_task_runtime = getattr(app.state, "background_task_runtime", None)
+        if background_task_runtime is not None:
+            await background_task_runtime.shutdown()
+            app.state.background_task_runtime = None
+        from deepclaw.web_backend.background_tasks.runtime import (
+            get_background_task_runtime,
+        )
+        from deepclaw.web_backend.background_tasks.store import (
+            get_background_task_store,
+        )
+
+        await get_background_task_store().close()
+        get_background_task_store.cache_clear()
+        get_background_task_runtime.cache_clear()
         await get_run_store().close()
         from deepclaw.web_backend.devices.store import close_device_store
         await close_device_store()

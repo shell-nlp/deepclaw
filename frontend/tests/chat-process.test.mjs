@@ -33,7 +33,7 @@ registerHooks({
     return nextLoad(url, context)
   },
 })
-const { toHistoryMessages, mergeAssistantProcessSnapshot, recordToolDecisions, resumeAssistantMessage, createThreadRuntime } = await import('../components/chat/utils/chatRuntime.ts')
+const { toHistoryMessages, mergeAssistantProcessSnapshot, recordToolDecisions, resumeAssistantMessage, createThreadRuntime, mergeAsyncSubagentNotices } = await import('../components/chat/utils/chatRuntime.ts')
 const { normalizeChatFileLink } = await import('../components/chat/utils/chatFiles.ts')
 const { useChatRuntime } = await import('../components/chat/hooks/useChatRuntime.ts')
 const { getAssistantMessageItems, getAnswerContentBlockIds } = await import('../components/chat/utils/assistantMessage.ts')
@@ -60,8 +60,10 @@ const { MessageActions } = await import('../components/chat/cards/MessageActions
 const { ContextCompressionNotice, formatCompressionTokens } = await import('../components/chat/cards/ContextCompressionNotice.tsx')
 const { getContextCompression } = await import('../components/chat/utils/agui.ts')
 const { getRouteHash, parseRouteHash } = await import('../components/chat/utils/index.ts')
+const { AsyncSubagentDock } = await import('../components/chat/cards/AsyncSubagentDock.tsx')
 const { AgentConfigView } = await import('../components/chat/management/AgentConfigView.tsx')
 const { SsoSettingsView } = await import('../components/chat/management/SsoSettingsView.tsx')
+const { AuthBootScreen } = await import('../components/chat/shared/AuthBootScreen.tsx')
 const { DeviceDetail } = await import('../components/chat/management/devices/DeviceDetail.tsx')
 const { DeviceDownload } = await import('../components/chat/management/devices/DeviceDownload.tsx')
 const { DeviceConnectionPanel } = await import('../components/chat/management/devices/DeviceConnectionPanel.tsx')
@@ -160,6 +162,19 @@ test('智能体管理拥有独立路由和权限提示', () => {
   }))
   assert.match(markup, /智能体管理/)
   assert.match(markup, /当前账号没有智能体管理的权限/)
+})
+
+test('登录校验完成前不渲染工作台壳层', () => {
+  const markup = renderToStaticMarkup(React.createElement(AuthBootScreen))
+  assert.match(markup, /正在检查登录状态/)
+  assert.doesNotMatch(markup, /欢迎使用 DeepClaw/)
+  assert.doesNotMatch(markup, /请先登录/)
+
+  const source = readFileSync(
+    new URL('../components/chat/ChatInterface.tsx', import.meta.url),
+    'utf8'
+  )
+  assert.match(source, /if \(!authReady\)/)
 })
 
 test('单点登录首次加载不会闪现总开关未开启提示', () => {
@@ -978,4 +993,336 @@ test('角色页按服务端权限目录渲染，只读与可管理状态区分�
   assert.match(editable, /保存修改/)
   assert.match(editable, /删除角色/)
   assert.match(editable, /知识库/)
+})
+
+
+test('异步子代理通知转换为任务卡片并锁存终态', () => {
+  const history = toHistoryMessages([
+    { id: 'u1', role: 'user', content: '查询进度' },
+    {
+      id: 'n1',
+      type: 'human',
+      content: '<task-notification>done</task-notification>',
+      additional_kwargs: {
+        lc_source: 'async_subagent',
+        lc_data: {
+          task_id: 'task-1',
+          agent_name: 'researcher',
+          status: 'success',
+          run_id: 'run-1',
+        },
+      },
+    },
+    { id: 'a1', role: 'assistant', content: '已完成' },
+  ])
+  assert.deepEqual(history.map((item) => item.role), ['user', 'subagent', 'ai'])
+  assert.equal(history[1].subagentNotice.taskId, 'task-1')
+  assert.equal(history[1].subagentNotice.status, 'success')
+
+  const merged = mergeAsyncSubagentNotices(history, [{
+    id: 'n2',
+    role: 'subagent',
+    content: '',
+    subagentNotice: {
+      taskId: 'task-1',
+      agentName: 'researcher',
+      status: 'running',
+    },
+  }])
+  assert.equal(merged.filter((item) => item.role === 'subagent').length, 1)
+  assert.equal(merged[1].subagentNotice.status, 'success')
+
+  const withSecondTask = mergeAsyncSubagentNotices(merged, [{
+    id: 'n3',
+    role: 'subagent',
+    content: '',
+    subagentNotice: {
+      taskId: 'task-2',
+      agentName: 'coder',
+      status: 'running',
+    },
+  }])
+  assert.equal(withSecondTask.filter((item) => item.role === 'subagent').length, 2)
+})
+
+test('快照中的异步子代理通知不打断助手内容合并', () => {
+  const current = {
+    id: 'assistant-live',
+    role: 'ai',
+    content: '',
+    messageItems: [],
+    toolData: [],
+  }
+  const merged = mergeAssistantProcessSnapshot(current, [
+    { id: 'u1', role: 'user', content: '继续' },
+    {
+      id: 'n1',
+      type: 'human',
+      content: 'notice',
+      additional_kwargs: {
+        lc_source: 'async_subagent',
+        lc_data: {
+          task_id: 'task-1',
+          agent_name: 'researcher',
+          status: 'success',
+        },
+      },
+    },
+    {
+      id: 'a1',
+      type: 'ai',
+      content: '后台结果已经返回。',
+      tool_calls: [{ id: 'tool-1', name: 'search', args: { query: 'x' } }],
+    },
+  ], 'u1')
+  assert.equal(merged.toolData?.length, 1)
+  assert.equal(merged.toolData?.[0]?.toolCall.name, 'search')
+})
+
+
+test('启动工具与完成通知聚合为同一条子代理任务', () => {
+  const history = toHistoryMessages([
+    { id: 'u1', role: 'user', content: '检查未提交改动' },
+    {
+      id: 'a1',
+      role: 'assistant',
+      content: '',
+      toolCalls: [{
+        id: 'call-1',
+        type: 'function',
+        function: {
+          name: 'start_async_task',
+          arguments: JSON.stringify({
+            description: '检查未提交改动',
+            subagent_type: 'reviewer',
+          }),
+        },
+      }],
+    },
+    {
+      id: 't1',
+      role: 'tool',
+      tool_call_id: 'call-1',
+      content: 'Launched async subagent. task_id: task-abc',
+    },
+    {
+      id: 'n1',
+      type: 'human',
+      content: [{
+        type: 'text',
+        text: '<task-notification>\n<result>\n发现 1 个问题\n</result>\n</task-notification>\n',
+      }],
+      additional_kwargs: {
+        lc_source: 'async_subagent',
+        lc_data: {
+          task_id: 'task-abc',
+          agent_name: 'reviewer',
+          status: 'success',
+          run_id: 'run-1',
+        },
+      },
+    },
+  ])
+  const subagents = history.filter((item) => item.role === 'subagent')
+  assert.equal(subagents.length, 1)
+  assert.equal(subagents[0].subagentNotice.taskId, 'task-abc')
+  assert.equal(subagents[0].subagentNotice.title, '检查未提交改动')
+  assert.equal(subagents[0].subagentNotice.status, 'success')
+  assert.equal(subagents[0].subagentNotice.summary, '发现 1 个问题')
+})
+
+test('子代理状态浮层按运行中和已完成显示 Orca 风格条目', () => {
+  const runningHtml = renderToStaticMarkup(React.createElement(AsyncSubagentDock, {
+    initialExpanded: true,
+    items: [{
+      id: 'task-1',
+      createdAt: Date.now(),
+      notice: {
+        taskId: 'task-1',
+        agentName: 'reviewer',
+        status: 'running',
+        title: '检查未提交改动',
+      },
+    }],
+  }))
+  assert.match(runningHtml, /1 个运行中/)
+  assert.match(runningHtml, /检查未提交改动/)
+  assert.match(runningHtml, /工作中/)
+
+
+  const completedHtml = renderToStaticMarkup(React.createElement(AsyncSubagentDock, {
+    initialExpanded: true,
+    items: [{
+      id: 'task-1',
+      notice: {
+        taskId: 'task-1',
+        agentName: 'reviewer',
+        status: 'success',
+        title: '检查未提交改动',
+        summary: '发现 1 个问题',
+      },
+    }],
+  }))
+  assert.match(completedHtml, /1 个已完成/)
+  assert.match(completedHtml, /发现 1 个问题/)
+})
+
+
+test('同步 task 作为普通工具卡片渲染，不进入异步子代理浮层', () => {
+  for (const args of [
+    { description: '检查工作区结构', subagent_type: 'general-purpose' },
+    { description: '检查工作区结构', subagent_type: 'general-purpose', execution_mode: 'sync' },
+  ]) {
+    const history = toHistoryMessages([
+      { id: 'u1', role: 'user', content: '调用一个子智能体' },
+      {
+        id: 'a1',
+        role: 'assistant',
+        content: '',
+        toolCalls: [{
+          id: 'task-call-1',
+          type: 'function',
+          function: {
+            name: 'task',
+            arguments: JSON.stringify(args),
+          },
+        }],
+      },
+      {
+        id: 't1',
+        role: 'tool',
+        tool_call_id: 'task-call-1',
+        content: '工作区共 47 个文件，其中 Markdown 23 个。',
+      },
+    ])
+    const subagents = history.filter((item) => item.role === 'subagent')
+    assert.equal(subagents.length, 0)
+    const assistant = history.find((item) => item.role === 'ai')
+    assert.equal(assistant?.toolData?.[0]?.toolCall.name, 'task')
+    assert.match(assistant?.toolData?.[0]?.toolOutput?.[0]?.content || '', /47 个文件/)
+
+    const html = renderToStaticMarkup(React.createElement(ProcessSummary, {
+      msg: assistant,
+      reasoningBlocks: [],
+      isProcessing: false,
+    }))
+    assert.match(html, /子智能体/)
+    assert.match(html, /检查工作区结构/)
+    assert.doesNotMatch(html, /工作中|1 个运行中/)
+  }
+})
+
+
+test('task 默认异步启动与 background_task 通知聚合同一条任务', () => {
+  const history = toHistoryMessages([
+    { id: 'u1', role: 'user', content: '后台检查工作区' },
+    {
+      id: 'a1',
+      role: 'assistant',
+      content: '',
+      toolCalls: [{
+        id: 'task-bg-1',
+        type: 'function',
+        function: {
+          name: 'task',
+          arguments: JSON.stringify({
+            description: '检查工作区结构',
+            subagent_type: 'general-purpose',
+          }),
+        },
+      }],
+    },
+    {
+      id: 't1',
+      role: 'tool',
+      tool_call_id: 'task-bg-1',
+      content: JSON.stringify({
+        status: 'started',
+        task_id: 'bg-1',
+        tool_name: 'task',
+        agent_name: 'general-purpose',
+        title: '检查工作区结构',
+      }),
+    },
+    {
+      id: 'n1',
+      type: 'human',
+      content: '<background-task-notification><result>工作区共 47 个文件</result></background-task-notification>',
+      metadata: {
+        source: 'background_task',
+        data: {
+          task_id: 'bg-1',
+          agent_name: 'general-purpose',
+          tool_name: 'task',
+          status: 'success',
+          title: '检查工作区结构',
+          summary: '工作区共 47 个文件',
+        },
+      },
+    },
+  ])
+  const subagents = history.filter((item) => item.role === 'subagent')
+  assert.equal(subagents.length, 1)
+  assert.equal(subagents[0].subagentNotice.taskId, 'bg-1')
+  assert.equal(subagents[0].subagentNotice.agentName, 'general-purpose')
+  assert.equal(subagents[0].subagentNotice.toolName, 'task')
+  assert.equal(subagents[0].subagentNotice.title, '检查工作区结构')
+  assert.equal(subagents[0].subagentNotice.status, 'success')
+  assert.match(subagents[0].subagentNotice.summary, /47 个文件/)
+})
+
+test('普通工具 execution_mode=async 也进入后台任务浮层', () => {
+  const history = toHistoryMessages([
+    { id: 'u1', role: 'user', content: '查一下资料' },
+    {
+      id: 'a1',
+      role: 'assistant',
+      content: '',
+      toolCalls: [{
+        id: 'slow-1',
+        type: 'function',
+        function: {
+          name: 'slow_tool',
+          arguments: JSON.stringify({ x: 1, execution_mode: 'async' }),
+        },
+      }],
+    },
+    {
+      id: 't1',
+      role: 'tool',
+      tool_call_id: 'slow-1',
+      content: JSON.stringify({
+        status: 'started',
+        task_id: 'bg-2',
+        tool_name: 'slow_tool',
+        agent_name: 'slow_tool',
+        title: '查一下资料',
+      }),
+    },
+    {
+      id: 'n1',
+      type: 'human',
+      content: '<background-task-notification><result>资料已整理</result></background-task-notification>',
+      additional_kwargs: {
+        lc_source: 'background_task',
+        lc_data: {
+          task_id: 'bg-2',
+          agent_name: 'slow_tool',
+          tool_name: 'slow_tool',
+          status: 'success',
+          title: '查一下资料',
+          summary: '资料已整理',
+        },
+      },
+    },
+  ])
+  const subagents = history.filter((item) => item.role === 'subagent')
+  assert.equal(subagents.length, 1)
+  assert.equal(subagents[0].subagentNotice.taskId, 'bg-2')
+  assert.equal(subagents[0].subagentNotice.toolName, 'slow_tool')
+  assert.equal(subagents[0].subagentNotice.title, '查一下资料')
+  assert.equal(subagents[0].subagentNotice.status, 'success')
+  assert.equal(subagents[0].subagentNotice.summary, '资料已整理')
+
+
 })

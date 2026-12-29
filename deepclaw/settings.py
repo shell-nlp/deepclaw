@@ -43,6 +43,18 @@ class Settings(BaseSettings):
     # 新对话默认运行模式；已创建会话仍固定使用创建时的模式。
     AGENT_RUNTIME_MODE: Literal["standard", "deep"] = "standard"
 
+    # 深度模式是否启用 DeepClaw 原生后台工具运行时。
+    BACKGROUND_TASKS_ENABLED: bool = True
+    # 单个后台任务最长执行秒数；超时后标记为 timeout。
+    BACKGROUND_TASK_TIMEOUT_SECONDS: int = Field(default=1800, ge=1, le=86400)
+    # 单进程同时执行的后台任务上限。
+    BACKGROUND_TASK_MAX_CONCURRENT: int = Field(default=8, ge=1, le=64)
+    # 进程内后台任务刷新数据库租约心跳的间隔秒数。
+    BACKGROUND_TASK_HEARTBEAT_SECONDS: int = Field(default=10, ge=1, le=300)
+    # 启动恢复只取消心跳早于该秒数的遗留任务，避免多 worker 互相关闭活跃任务。
+    BACKGROUND_TASK_RECOVERY_STALE_SECONDS: int = Field(default=30, ge=5, le=3600)
+    # 后台任务结果写入存储并注入模型上下文的最大字符数。
+    BACKGROUND_TASK_RESULT_MAX_CHARS: int = Field(default=20000, ge=100, le=200000)
     # postgres数据库配置
     PG_DATABASE_URL: str | None = None
     PG_DATABASE_SCHEMA: str | None = Field(default=None, pattern=r"^([a-z_][a-z0-9_]{0,62})?$")

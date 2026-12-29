@@ -3,6 +3,7 @@ import { getTokenUsageFromMessage } from './agui'
 import { stringifyToolContent } from './index'
 import type {
   AssistantMessageItem,
+  AsyncSubagentNotice,
   ChatError,
   ChatErrorKind,
   ChatStatus,
@@ -312,6 +313,518 @@ function resolveMessageCreatedAt(
   return undefined
 }
 
+const TERMINAL_ASYNC_SUBAGENT_STATUSES = new Set([
+  'success',
+  'error',
+  'timeout',
+  'cancelled',
+])
+
+type AsyncSubagentStartCall = {
+  toolCallId: string
+  toolName: string
+  title?: string
+  agentName: string
+}
+
+type BackgroundTaskPayload = {
+  taskId: string
+  agentName?: string
+  toolName?: string
+  title?: string
+}
+
+/**
+ * 把消息内容统一转换为纯文本。
+ *
+ * Args:
+ *   value: 字符串、内容块数组或单块对象。
+ */
+function messageContentText(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value)) {
+    return value.map((item) => {
+      if (typeof item === 'string') return item
+      if (item && typeof item === 'object') {
+        const record = item as Record<string, unknown>
+        return typeof record.text === 'string' ? record.text : ''
+      }
+      return ''
+    }).join('\n')
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    if (typeof record.text === 'string') return record.text
+  }
+  return ''
+}
+
+/**
+ * 去掉通知正文中的标签并压缩空白。
+ *
+ * Args:
+ *   text: 原始通知片段。
+ */
+function plainNotificationText(text: string): string {
+  return text
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * 从后台任务通知正文中提取结果摘要。
+ *
+ * Args:
+ *   value: LangChain 或 AG-UI 消息内容。
+ */
+function extractAsyncSubagentSummary(value: unknown): string | undefined {
+  const raw = messageContentText(value)
+  const match = raw.match(/<result>([\s\S]*?)<\/result>/i)
+  if (!match) return undefined
+  const text = plainNotificationText(match[1]).replace(/^["'“”]+|["'“”]+$/g, '').trim()
+  if (!text) return undefined
+  return text.length > 160 ? text.slice(0, 160).trimEnd() + '…' : text
+}
+
+/**
+ * 解析工具调用参数，兼容 JSON 字符串。
+ *
+ * Args:
+ *   value: 工具参数原始值。
+ */
+function parseToolArguments(value: unknown): Record<string, unknown> {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>
+  }
+  if (typeof value !== 'string') return {}
+  try {
+    const parsed = JSON.parse(value) as unknown
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>
+    }
+  } catch {
+  }
+  return {}
+}
+
+/**
+ * 根据工具名和参数生成后台任务展示标题。
+ *
+ * Args:
+ *   toolName: 工具名称。
+ *   args: 工具参数。
+ */
+function backgroundTaskTitle(toolName: string, args: Record<string, unknown>): string | undefined {
+  if (toolName === 'task') {
+    return typeof args.description === 'string' && args.description.trim()
+      ? args.description.trim()
+      : undefined
+  }
+  for (const key of ['description', 'query', 'prompt', 'path', 'file_path', 'name', 'command', 'sql']) {
+    const value = args[key]
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return undefined
+}
+
+/**
+ * 从工具结果中解析后台任务启动载荷。
+ *
+ * Args:
+ *   value: 工具结果内容或结构化的任务载荷。
+ */
+function parseBackgroundTaskPayload(value: unknown): BackgroundTaskPayload | null {
+  let record: Record<string, unknown> | null = null
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    record = value as Record<string, unknown>
+  } else {
+    const text = messageContentText(value)
+    try {
+      const parsed = JSON.parse(text) as unknown
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        record = parsed as Record<string, unknown>
+      }
+    } catch {
+      // 兼容旧版 Launched ... task_id: xxx 文本。
+    }
+  }
+  if (record) {
+    const taskId = record.task_id ?? record.taskId
+    const isBackgroundHandle = record.execution_mode === 'async' || record.status === 'started'
+    if (isBackgroundHandle && typeof taskId === 'string' && taskId.trim()) {
+      return {
+        taskId: taskId.trim(),
+        ...(typeof record.agent_name === 'string' && record.agent_name ? { agentName: record.agent_name } : {}),
+        ...(typeof record.tool_name === 'string' && record.tool_name ? { toolName: record.tool_name } : {}),
+        ...(typeof record.title === 'string' && record.title ? { title: record.title } : {}),
+      }
+    }
+  }
+  const text = messageContentText(value)
+  const match = text.match(/task_id:\s*["']?([A-Za-z0-9_-]+)/i)
+    ?? text.match(/"task_id"\s*:\s*"([^"]+)"/i)
+  if (!match?.[1] || !/async/i.test(text)) return null
+  return { taskId: match[1] }
+}
+
+/**
+ * 从助手消息的工具调用中读取异步工具和任务委托。
+ *
+ * Args:
+ *   record: 消息记录。
+ */
+function extractSubagentStartCalls(record: Record<string, unknown>): AsyncSubagentStartCall[] {
+  const calls = record.tool_calls ?? record.toolCalls
+  if (!Array.isArray(calls)) return []
+  return calls.flatMap((item) => {
+    if (!item || typeof item !== 'object') return []
+    const raw = item as Record<string, unknown>
+    const fn = raw.function && typeof raw.function === 'object'
+      ? raw.function as Record<string, unknown>
+      : raw
+    const name = typeof fn.name === 'string' ? fn.name : ''
+    if (!name) return []
+    const args = parseToolArguments(fn.arguments ?? fn.args)
+    const explicitMode = typeof args.execution_mode === 'string'
+      ? args.execution_mode.trim().toLowerCase()
+      : ''
+    const legacyAsync = name.includes('start_async_task')
+    const isTask = name === 'task'
+    // 同步 task 作为普通工具卡片渲染，不进入异步子代理任务浮层。
+    if (isTask && explicitMode === 'sync') return []
+    const isAsync = legacyAsync || explicitMode === 'async' || isTask
+    if (!isAsync) return []
+    const toolCallId = typeof raw.id === 'string'
+      ? raw.id
+      : typeof fn.id === 'string'
+        ? fn.id
+        : ''
+    if (!toolCallId) return []
+    const subagentType = typeof args.subagent_type === 'string' ? args.subagent_type.trim() : ''
+    const title = backgroundTaskTitle(name, args)
+    return [{
+      toolCallId,
+      toolName: name,
+      ...(title ? { title } : {}),
+      agentName: isTask ? (subagentType || 'general-purpose') : (legacyAsync ? 'background_worker' : name),
+    }]
+  })
+}
+
+/**
+ * 从工具结果中提取后台任务 task_id。
+ *
+ * Args:
+ *   record: 工具消息记录。
+ */
+function extractSubagentTaskFromToolResult(record: Record<string, unknown>): { toolCallId: string } & BackgroundTaskPayload | null {
+  const toolCallId = record.tool_call_id ?? record.toolCallId
+  if (typeof toolCallId !== 'string') return null
+  const payload = parseBackgroundTaskPayload(record.content)
+  if (!payload) return null
+  return { toolCallId, ...payload }
+}
+
+/**
+ * 判断新状态能否覆盖当前异步子代理状态。
+ *
+ * Args:
+ *   current: 当前状态。
+ *   next: 新状态。
+ */
+function canReplaceAsyncSubagentNotice(current: string, next: string): boolean {
+  if (!TERMINAL_ASYNC_SUBAGENT_STATUSES.has(current)) return true
+  return current === next
+}
+
+/**
+ * 合并同一任务的异步子代理通知字段，保留标题、摘要和关联 ID。
+ *
+ * Args:
+ *   current: 已有通知。
+ *   incoming: 新通知。
+ */
+function mergeAsyncSubagentNotice(
+  current: AsyncSubagentNotice | undefined,
+  incoming: AsyncSubagentNotice
+): AsyncSubagentNotice {
+  if (!current) return incoming
+  if (!canReplaceAsyncSubagentNotice(current.status, incoming.status)) return current
+  return {
+    ...current,
+    ...incoming,
+    agentName: incoming.agentName || current.agentName,
+    ...(incoming.toolName || current.toolName ? { toolName: incoming.toolName || current.toolName } : {}),
+    ...(incoming.title || current.title ? { title: incoming.title || current.title } : {}),
+    ...(incoming.summary || current.summary ? { summary: incoming.summary || current.summary } : {}),
+    ...(incoming.runId || current.runId ? { runId: incoming.runId || current.runId } : {}),
+  }
+}
+
+/**
+ * 解析后台任务通知数据为前端任务通知。
+ *
+ * Args:
+ *   value: 原始通知数据。
+ */
+function parseAsyncSubagentNotice(value: unknown): AsyncSubagentNotice | null {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+  const taskId = typeof record.task_id === 'string'
+    ? record.task_id
+    : typeof record.taskId === 'string'
+      ? record.taskId
+      : ''
+  if (!taskId) return null
+  const agentName = typeof record.agent_name === 'string'
+    ? record.agent_name
+    : typeof record.agentName === 'string'
+      ? record.agentName
+      : 'background_worker'
+  const rawStatus = typeof record.status === 'string' ? record.status : 'unknown'
+  const status = rawStatus === 'interrupted' ? 'cancelled' : rawStatus
+  const toolName = typeof record.tool_name === 'string'
+    ? record.tool_name
+    : typeof record.toolName === 'string'
+      ? record.toolName
+      : undefined
+  const runId = typeof record.run_id === 'string'
+    ? record.run_id
+    : typeof record.runId === 'string'
+      ? record.runId
+      : undefined
+  const title = typeof record.title === 'string' && record.title ? record.title : undefined
+  const summary = typeof record.summary === 'string' && record.summary ? record.summary : undefined
+  return {
+    taskId,
+    agentName,
+    status,
+    ...(toolName ? { toolName } : {}),
+    ...(runId ? { runId } : {}),
+    ...(title ? { title } : {}),
+    ...(summary ? { summary } : {}),
+  }
+}
+
+/**
+ * 从 LangChain/AG-UI 消息中提取后台任务通知。
+ *
+ * Args:
+ *   record: 原始消息记录。
+ */
+export function getAsyncSubagentNotice(record: Record<string, unknown>): AsyncSubagentNotice | null {
+  const isNoticeSource = (source: unknown): boolean =>
+    source === 'async_subagent' || source === 'background_task'
+  const metadata = record.metadata
+  if (metadata && typeof metadata === 'object') {
+    const meta = metadata as Record<string, unknown>
+    if (isNoticeSource(meta.source)) {
+      const notice = parseAsyncSubagentNotice(meta.data)
+      if (notice) return notice
+    }
+  }
+  const additional = record.additional_kwargs
+  if (additional && typeof additional === 'object') {
+    const extra = additional as Record<string, unknown>
+    if (isNoticeSource(extra.lc_source)) {
+      const notice = parseAsyncSubagentNotice(extra.lc_data)
+      if (notice) return notice
+    }
+    if (extra.deepagents_notification) {
+      const notice = parseAsyncSubagentNotice(extra.deepagents_notification)
+      if (notice) return notice
+    }
+  }
+  return null
+}
+
+/**
+ * 扫描消息列表，关联异步工具启动结果与后台通知。
+ *
+ * Args:
+ *   stateMessages: AG-UI 或 LangGraph 状态消息数组。
+ */
+function collectAsyncSubagentNotices(stateMessages: unknown): {
+  noticesByIndex: Map<number, AsyncSubagentNotice>
+  latest: AsyncSubagentNotice[]
+} {
+  const noticesByIndex = new Map<number, AsyncSubagentNotice>()
+  const latestByTask = new Map<string, AsyncSubagentNotice>()
+  const order: string[] = []
+  const pendingStarts = new Map<string, AsyncSubagentStartCall>()
+  if (!Array.isArray(stateMessages)) return { noticesByIndex, latest: [] }
+
+  const put = (index: number, incoming: AsyncSubagentNotice): void => {
+    const next = mergeAsyncSubagentNotice(latestByTask.get(incoming.taskId), incoming)
+    latestByTask.set(next.taskId, next)
+    noticesByIndex.set(index, next)
+    if (!order.includes(next.taskId)) order.push(next.taskId)
+  }
+
+  stateMessages.forEach((item, index) => {
+    if (!item || typeof item !== 'object') return
+    const record = item as Record<string, unknown>
+    for (const call of extractSubagentStartCalls(record)) {
+      pendingStarts.set(call.toolCallId, call)
+    }
+    const toolResult = extractSubagentTaskFromToolResult(record)
+    const start = toolResult ? pendingStarts.get(toolResult.toolCallId) : undefined
+    if (toolResult && start) {
+      put(index, {
+        taskId: toolResult.taskId,
+        agentName: toolResult.agentName || start.agentName || 'background_worker',
+        toolName: toolResult.toolName || start.toolName,
+        status: 'running',
+        ...(toolResult.title || start.title ? { title: toolResult.title || start.title } : {}),
+      })
+    }
+    const notice = getAsyncSubagentNotice(record)
+    if (notice) {
+      const current = latestByTask.get(notice.taskId)
+      const summary = extractAsyncSubagentSummary(record.content)
+      put(index, {
+        ...notice,
+        ...(current?.title ? { title: current.title } : {}),
+        ...(summary ? { summary } : {}),
+      })
+    }
+  })
+  return {
+    noticesByIndex,
+    latest: order
+      .map((taskId) => latestByTask.get(taskId))
+      .filter((item): item is AsyncSubagentNotice => Boolean(item)),
+  }
+}
+
+/**
+ * 创建前端异步子代理任务消息。
+ *
+ * Args:
+ *   notice: 任务通知数据。
+ *   id: 消息 ID。
+ *   createdAt: 可选创建时间。
+ */
+function createAsyncSubagentMessage(
+  notice: AsyncSubagentNotice,
+  id: string,
+  createdAt?: number
+): Message {
+  return {
+    id,
+    role: 'subagent',
+    content: '',
+    subagentNotice: notice,
+    createdAt,
+  }
+}
+
+/**
+ * 把任务通知写入历史消息列表，并按 taskId 去重。
+ *
+ * Args:
+ *   historyMessages: 已有历史消息列表。
+ *   notice: 新的任务通知。
+ *   id: 候选消息 ID。
+ *   createdAt: 候选创建时间。
+ */
+function upsertAsyncSubagentHistoryMessage(
+  historyMessages: Message[],
+  notice: AsyncSubagentNotice,
+  id: string,
+  createdAt?: number
+): void {
+  const existingIndex = historyMessages.findIndex(
+    (item) => item.role === 'subagent' && item.subagentNotice?.taskId === notice.taskId
+  )
+  if (existingIndex < 0) {
+    historyMessages.push(createAsyncSubagentMessage(notice, id, createdAt))
+    return
+  }
+  const current = historyMessages[existingIndex]
+  const nextNotice = mergeAsyncSubagentNotice(current.subagentNotice, notice)
+  if (nextNotice !== current.subagentNotice) {
+    historyMessages[existingIndex] = {
+      ...current,
+      subagentNotice: nextNotice,
+      createdAt: current.createdAt ?? createdAt,
+    }
+  }
+}
+
+
+/**
+ * 从工具结果构建子代理或后台工具任务通知。
+ *
+ * Args:
+ *   toolName: 工具名称。
+ *   content: 工具结果内容。
+ *   fallbackAgentName: 可选子代理名称回退值。
+ *   fallbackTitle: 可选任务标题回退值。
+ */
+export function buildSubagentNoticeFromToolResult(
+  toolName: string,
+  content: unknown,
+  fallbackAgentName?: string,
+  fallbackTitle?: string
+): AsyncSubagentNotice | null {
+  const payload = parseBackgroundTaskPayload(content)
+  if (payload) {
+    return {
+      taskId: payload.taskId,
+      agentName: payload.agentName || fallbackAgentName || (toolName === 'task' ? 'general-purpose' : toolName || 'background_worker'),
+      toolName: payload.toolName || toolName,
+      status: 'running',
+      ...(payload.title || fallbackTitle ? { title: payload.title || fallbackTitle } : {}),
+    }
+  }
+
+  return null
+}
+export function extractAsyncSubagentNotices(stateMessages: unknown): Message[] {
+  const { latest } = collectAsyncSubagentNotices(stateMessages)
+  return latest.map((notice) => createAsyncSubagentMessage(
+    notice,
+    'async_subagent_' + notice.taskId
+  ))
+}
+
+/**
+ * 合并异步子代理通知并按 taskId 去重，终态不被迟到状态覆盖。
+ *
+ * Args:
+ *   messages: 当前消息列表。
+ *   notices: 新提取的通知消息。
+ */
+export function mergeAsyncSubagentNotices(messages: Message[], notices: Message[]): Message[] {
+  if (notices.length === 0) return messages
+  const merged = [...messages]
+  for (const incoming of notices) {
+    const notice = incoming.subagentNotice
+    if (!notice) continue
+    const index = merged.findIndex(
+      (item) => item.role === 'subagent' && item.subagentNotice?.taskId === notice.taskId
+    )
+    if (index < 0) {
+      merged.push(incoming)
+      continue
+    }
+    const current = merged[index]
+    const nextNotice = mergeAsyncSubagentNotice(current.subagentNotice, notice)
+    if (nextNotice !== current.subagentNotice) {
+      merged[index] = { ...current, subagentNotice: nextNotice }
+    }
+  }
+  return merged
+}
+
 export function toHistoryMessages(
   stateMessages: unknown,
   messageCreatedAt?: unknown,
@@ -321,6 +834,7 @@ export function toHistoryMessages(
 
   const historyMessages: Message[] = []
   const toolOwnerMessages = new Map<string, Message>()
+  const { noticesByIndex } = collectAsyncSubagentNotices(stateMessages)
   let activeAssistant: Message | null = null
 
   stateMessages.forEach((item, index) => {
@@ -336,6 +850,21 @@ export function toHistoryMessages(
     )
     const createdAt = itemCreatedAt ?? fallbackCreatedAt
     const role = message.type || message.role
+    const subagentNotice = noticesByIndex.get(index)
+    if (subagentNotice) {
+      const rawId = typeof message.id === 'string' && message.id ? message.id : ''
+      upsertAsyncSubagentHistoryMessage(
+        historyMessages,
+        subagentNotice,
+        rawId || 'async_subagent_' + subagentNotice.taskId,
+        createdAt
+      )
+      if (role === 'human' || role === 'user') {
+        activeAssistant = null
+        toolOwnerMessages.clear()
+        return
+      }
+    }
     if (role === 'human' || role === 'user') {
       historyMessages.push({
         id: messageId,
@@ -452,8 +981,8 @@ export function mergeAssistantProcessSnapshot(
   const history = toHistoryMessages(state_messages)
   const user_index = history.findLastIndex((item) => item.role === 'user')
   if (user_index < 0 || history[user_index].id !== user_message_id) return message
-  const snapshot = history[user_index + 1]
-  if (!snapshot || snapshot.role !== 'ai') return message
+  const snapshot = history.slice(user_index + 1).find((item) => item.role === 'ai')
+  if (!snapshot) return message
 
   const next = { ...message, messageItems: [...(message.messageItems || [])] }
   const live_reasoning = message.reasoningContent || ''

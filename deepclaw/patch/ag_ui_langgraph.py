@@ -13,12 +13,15 @@ import functools
 from collections.abc import AsyncIterator
 from typing import Any, Literal
 
+import ag_ui_langgraph.agent as ag_ui_langgraph_agent_module
 from ag_ui_langgraph import LangGraphAgent
 from ag_ui_langgraph.utils import resolve_message_content, resolve_reasoning_content
+from langchain_core.messages import BaseMessage, get_notification_metadata
 from langchain_core.runnables import RunnableConfig
 
 
 _WRAPPER_MARK = "__deepclaw_reasoning_split__"
+_METADATA_PATCH_MARK = "_deepclaw_async_subagent_notification_metadata"
 _REASONING_BLOCK_TYPES = {"thinking", "reasoning", "reasoning_content"}
 
 
@@ -195,3 +198,89 @@ def install_reasoning_text_split(graph: Any) -> Any:
     setattr(astream_events, _WRAPPER_MARK, True)
     graph.astream_events = astream_events
     return graph
+
+
+def _notification_metadata_for_message(message: BaseMessage) -> dict[str, Any] | None:
+    """提取异步子代理通知 metadata，兼容新旧两种附加字段。
+
+    Args:
+        message: 待转换的 LangChain 消息。
+
+    Returns:
+        通知 metadata 字典；普通消息返回 None。
+    """
+    metadata = get_notification_metadata(message)
+    if metadata is not None:
+        return dict(metadata)
+    additional = getattr(message, "additional_kwargs", None) or {}
+    legacy = additional.get("deepagents_notification")
+    if isinstance(legacy, dict):
+        return {"source": "async_subagent", "data": dict(legacy)}
+    return None
+
+
+def install_notification_metadata_patch() -> None:
+    """包装 ag_ui_langgraph 的消息转换，保留异步子代理通知 metadata。
+
+    Args:
+        无。
+    """
+    current = getattr(ag_ui_langgraph_agent_module, "langchain_messages_to_agui", None)
+    if current is None or getattr(current, _METADATA_PATCH_MARK, False):
+        return
+    base_converter = current
+
+    def convert_with_notification_metadata(messages: list[BaseMessage]) -> list[Any]:
+        """在原始转换结果上补充异步子代理通知 metadata。
+
+        Args:
+            messages: 待转换的 LangChain 消息列表。
+
+        Returns:
+            转换后的 AG-UI 消息列表。
+        """
+        converted = base_converter(messages)
+        metadata_entries: list[tuple[str | None, str, dict[str, Any]]] = []
+        for message in messages:
+            metadata = _notification_metadata_for_message(message)
+            if metadata is None:
+                continue
+            content = getattr(message, "content", "")
+            text = resolve_message_content(content) if isinstance(content, list) else str(content)
+            metadata_entries.append(
+                (str(message.id) if getattr(message, "id", None) else None, text, metadata)
+            )
+        if not metadata_entries:
+            return converted
+
+        remaining = list(metadata_entries)
+        result: list[Any] = []
+        for item in converted:
+            item_id = str(getattr(item, "id", "") or "")
+            matched: dict[str, Any] | None = None
+            if getattr(item, "role", None) in {"user", "human"}:
+                for index, (entry_id, _text, metadata) in enumerate(remaining):
+                    if entry_id is not None and entry_id == item_id:
+                        matched = metadata
+                        remaining.pop(index)
+                        break
+                if matched is None:
+                    item_text = str(getattr(item, "content", ""))
+                    for index, (_entry_id, text, metadata) in enumerate(remaining):
+                        if text and text == item_text:
+                            matched = metadata
+                            remaining.pop(index)
+                            break
+            if matched is not None:
+                try:
+                    item = item.model_copy(update={"metadata": matched})
+                except AttributeError:
+                    setattr(item, "metadata", matched)
+            result.append(item)
+        return result
+
+    setattr(convert_with_notification_metadata, _METADATA_PATCH_MARK, True)
+    ag_ui_langgraph_agent_module.langchain_messages_to_agui = convert_with_notification_metadata
+
+
+install_notification_metadata_patch()

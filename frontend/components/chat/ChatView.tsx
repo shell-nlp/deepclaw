@@ -6,6 +6,10 @@ import styles from '../ChatInterface.module.css'
 import file_icon from './shared/FileFormatIcon.module.css'
 import { InterruptPanel } from './interrupt/InterruptPanel'
 import type { InterruptEditedAction } from './interrupt/utils'
+import {
+  AsyncSubagentDock,
+  type AsyncSubagentItem,
+} from './cards/AsyncSubagentDock'
 import { AssistantMessageBody } from './cards/AssistantMessageBody'
 import { ContextCompressionNotice } from './cards/ContextCompressionNotice'
 import { MessageActions } from './cards/MessageActions'
@@ -350,6 +354,21 @@ export function ChatView({
     null
   )
 
+  const visibleMessages = useMemo(
+    () => messages.filter((message) => message.role !== 'subagent'),
+    [messages]
+  )
+  const subagentItems = useMemo<AsyncSubagentItem[]>(
+    () => messages.flatMap((message) => (
+      message.role === 'subagent'
+      && message.subagentNotice
+      && !message.subagentNotice.taskId.startsWith('sync:')
+        ? [{ id: message.id, createdAt: message.createdAt, notice: message.subagentNotice }]
+        : []
+    )),
+    [messages]
+  )
+
   const { ratings, submit, reset } = useMessageFeedback({
     enabled: canUseChat,
     threadId: sessionId,
@@ -366,6 +385,7 @@ export function ChatView({
         question = splitChatAttachments(message.content).text.trim()
         continue
       }
+      if (message.role === 'subagent') continue
       meta.set(message.id, { index: answerIndex, question })
       answerIndex += 1
     }
@@ -449,13 +469,13 @@ export function ChatView({
         ref={chatContainerRef}
         onScroll={onChatScroll}
       >
-        {messages.length === 0 ? (
+        {visibleMessages.length === 0 ? (
           <div className={styles.welcome}>
             <div className={styles.welcomeIcon}>DC</div>
             <h2>欢迎使用 DeepClaw</h2>
           </div>
         ) : (
-          messages.map((msg) => (
+          visibleMessages.map((msg) => (
             <div key={msg.id} className={`${styles.message} ${styles[msg.role]}`}>
               {msg.role === 'user' ? (
                 <>
@@ -488,6 +508,7 @@ export function ChatView({
                     onRecommendedQuestion={onRecommendedQuestion}
                     onRetryMessage={onRetryMessage}
                   />
+
                   {renderAssistantActions(msg)}
                 </>
               )}
@@ -497,7 +518,7 @@ export function ChatView({
 
         <InterruptPanel showInterrupt={showInterrupt} interruptData={interruptData} onInterruptAction={onInterruptAction} onAskUserResponse={onAskUserResponse} />
 
-        {isProcessing && messages[messages.length - 1]?.role !== 'ai' && (
+        {isProcessing && visibleMessages[visibleMessages.length - 1]?.role !== 'ai' && (
           <div className={`${styles.message} ${styles.ai}`}>
             <div className={styles.messageHeader}>
               <div className={`${styles.avatar} ${styles.ai}`}>AI</div>
@@ -513,7 +534,7 @@ export function ChatView({
       </div>
 
       <div className={styles.inputArea}>
-        {showScrollToBottom && messages.length > 0 && (
+        {showScrollToBottom && visibleMessages.length > 0 && (
           <button
             type="button"
             className={styles.scrollToBottomBtn}
@@ -540,11 +561,12 @@ export function ChatView({
             <ContextCompressionNotice state={manualCompression} />
           </div>
         ) : null}
+        <AsyncSubagentDock items={subagentItems} />
         <div className={styles.inputContainer}>
           <SlashCommandMenu
             inputValue={inputValue}
             activeIndex={Math.min(activeSlashCommandIndex, Math.max(0, visibleSlashItems.length - 1))}
-            isProcessing={isProcessing || messages.length === 0 || manualCompressionBusy}
+            isProcessing={isProcessing || visibleMessages.length === 0 || manualCompressionBusy}
             skills={activeSkills}
             canCompact={deepRuntime}
             onActiveIndexChange={setActiveSlashCommandIndex}

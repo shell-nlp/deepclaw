@@ -730,6 +730,8 @@ class AgentRunManager:
             emit_interrupt_outcome=True,
             # 前端和渠道不消费原始 LangGraph 事件，关闭 RAW/raw_event 以降低流式传输体积。
             emit_raw_events=False,
+            # 子代理内部工具事件不进入父消息列表；由后台任务浮层统一展示任务状态。
+            subagent_visibility="hidden",
         )
         model_token = None
         structured_output_token = None

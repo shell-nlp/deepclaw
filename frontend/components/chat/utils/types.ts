@@ -12,11 +12,22 @@ export interface ContextCompressionState {
   afterTokens?: number
 }
 
+export interface AsyncSubagentNotice {
+  taskId: string
+  agentName: string
+  status: string
+  toolName?: string
+  runId?: string
+  title?: string
+  summary?: string
+}
+
 export interface Message {
   images?: ChatImage[]
   id: string
-  role: 'user' | 'ai'
+  role: 'user' | 'ai' | 'subagent'
   content: string
+  subagentNotice?: AsyncSubagentNotice
   createdAt?: number
   startedAt?: number
   duration?: number

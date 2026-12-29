@@ -70,16 +70,47 @@ register_harness_profile(
     "openai",
     HarnessProfile(
         base_system_prompt=BASE_AGENT_PROMPT,  # 静态字符串
-        general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=None),
+        general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=True),
     ),
 )
+
+
+BACKGROUND_TASK_PROMPT = """
+
+## 后台任务与子代理使用约定
+
+- 深度模式提供 `task` 子智能体工具。`task` 默认在后台执行（`execution_mode="async"`）；需要立即拿到子代理结果才能继续决策时，显式传入 `execution_mode="sync"`。
+- 普通工具同样支持可选参数 `execution_mode`：默认 `"sync"`；长耗时、可并行或无需立即等待结果的调用传 `"async"`，由你自行判断同步或异步。
+- `execution_mode="async"` 的工具会立即返回 `task_id`，不要在启动后立刻轮询；继续处理其他工作，结果会在后续通知中出现。
+- 需要查看或取消后台任务时，使用 `check_background_task`、`list_background_tasks`、`cancel_background_task`。
+- `ask_user`、需要人工审批的工具和设备工具不能后台执行，不要传 `execution_mode="async"`。
+"""
 
 
 class DeepAgentPromptMiddleware(AgentMiddleware):
     """在模型调用前追加通用 Agent 提示词与当前时间。"""
 
+    def __init__(
+        self,
+        *,
+        include_background_task_prompt: bool = False,
+        include_async_subagent_prompt: bool | None = None,
+    ):
+        """创建提示词中间件。
+
+        Args:
+            include_background_task_prompt: 是否追加后台任务使用约定。
+            include_async_subagent_prompt: 兼容旧调用方的别名，等同于 include_background_task_prompt。
+        """
+        super().__init__()
+        self.include_background_task_prompt = (
+            include_background_task_prompt or bool(include_async_subagent_prompt)
+        )
+
     def _override_system_message(self, request):
         prompt_suffix = DEFAULT_SYSTEM_PROMPT
+        if self.include_background_task_prompt:
+            prompt_suffix = f"{prompt_suffix}\n\n{BACKGROUND_TASK_PROMPT}"
         if request.system_message is not None:
             new_system_content = [
                 *request.system_message.content_blocks,

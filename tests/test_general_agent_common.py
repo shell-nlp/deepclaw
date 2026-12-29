@@ -91,6 +91,7 @@ def test_general_agent_attaches_skill_selection_only_in_deep_mode(monkeypatch) -
     import deepclaw.agents.general.agent as agent_module
     import deepclaw.middleware.context_compression as compression_module
     from deepclaw.middleware import SkillSelectionMiddleware
+    from deepclaw.middleware.background_tasks import BackgroundTaskMiddleware
 
     captured = {}
 
@@ -143,6 +144,10 @@ def test_general_agent_attaches_skill_selection_only_in_deep_mode(monkeypatch) -
         isinstance(middleware, SkillSelectionMiddleware)
         for middleware in captured["middleware"]
     )
+    assert any(
+        isinstance(middleware, BackgroundTaskMiddleware)
+        for middleware in captured["middleware"]
+    )
 
     agent_module.GeneralAgent.build_agent(
         runtime_mode="standard",
@@ -150,6 +155,10 @@ def test_general_agent_attaches_skill_selection_only_in_deep_mode(monkeypatch) -
     )
     assert not any(
         isinstance(middleware, SkillSelectionMiddleware)
+        for middleware in captured["middleware"]
+    )
+    assert not any(
+        isinstance(middleware, BackgroundTaskMiddleware)
         for middleware in captured["middleware"]
     )
 

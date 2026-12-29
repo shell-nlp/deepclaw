@@ -13,8 +13,10 @@ interface ToolCardProps {
 
 export function ToolCard({ toolData, duration }: ToolCardProps) {
   const [expanded, setExpanded] = useState(false)
+  const toolCallName = toolData.toolCall?.name
   const toolName =
-    toolData.toolCall?.tool_display_name || toolData.toolCall?.name || 'tool'
+    toolData.toolCall?.tool_display_name
+    || (toolCallName === 'task' ? '子智能体' : toolCallName || 'tool')
 
   const argsStr = toolData.toolCall?.args
     ? JSON.stringify(toolData.toolCall.args, null, 2)

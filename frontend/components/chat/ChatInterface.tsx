@@ -8,6 +8,7 @@ import { ScheduleManagementView } from './management/ScheduleManagementView'
 import scheduleStyles from './management/Schedules.module.css'
 import { ScheduleBell } from './shared/ScheduleBell'
 import { AppSidebar } from './shared/AppSidebar'
+import { AuthBootScreen } from './shared/AuthBootScreen'
 import { ChannelManagementView } from './management/ChannelManagementView'
 import { KnowledgeManagementView } from './management/KnowledgeManagementView'
 import { FileKnowledgeView } from './management/FileKnowledgeView'
@@ -71,6 +72,7 @@ export default function ChatInterface() {
     showInterrupt,
     interruptData,
     toolCallDurations,
+    authReady,
     actor,
     accountMenuOpen,
     setAccountMenuOpen,
@@ -218,8 +220,8 @@ export default function ChatInterface() {
 
   useEffect(() => {
     // 旧账号的管理员哈希不能带入新登录的普通用户会话。
-    if (route_forbidden) navigateTo('chat', undefined, undefined, true)
-  }, [navigateTo, route_forbidden])
+    if (authReady && route_forbidden) navigateTo('chat', undefined, undefined, true)
+  }, [authReady, navigateTo, route_forbidden])
 
   useOnlinePresence({
     user_id: currentUserId,
@@ -232,6 +234,11 @@ export default function ChatInterface() {
     <ScheduleBell key={actor.userId} requestJson={requestJson} withAuthHeaders={withAuthHeaders}
       canManage={actorCapabilities.canManageSchedules} />
   )
+
+  if (!authReady) {
+    return <AuthBootScreen />
+  }
+
   return (
     <div className={styles.container}>
       <div

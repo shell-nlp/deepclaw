@@ -219,6 +219,7 @@ class GeneralAgent(Agent):
 
         if deep_agent:
             from deepclaw.middleware import SkillSelectionMiddleware
+            from deepclaw.middleware.background_tasks import BackgroundTaskMiddleware
             from deepclaw.middleware.deep_agent_prompt import (
                 DeepAgentPromptMiddleware,
             )
@@ -226,9 +227,13 @@ class GeneralAgent(Agent):
             middleware.extend(
                 [
                     SkillSelectionMiddleware(),
-                    DeepAgentPromptMiddleware(),
+                    DeepAgentPromptMiddleware(
+                        include_background_task_prompt=settings.BACKGROUND_TASKS_ENABLED
+                    ),
                 ]
             )
+            if settings.BACKGROUND_TASKS_ENABLED:
+                middleware.append(BackgroundTaskMiddleware())
             if resolved_backend_type == "local_shell":
                 from deepclaw.middleware.user_skills import UserSkillsMiddleware
 

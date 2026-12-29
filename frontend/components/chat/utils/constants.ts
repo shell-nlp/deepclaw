@@ -5,6 +5,10 @@ export const AGUI_AGENTS_API_PATH = '/api/agui/agents'
 export const AGUI_THREADS_API_PATH = '/api/agui/threads'
 export const AGUI_THREAD_RUNS_API_PATH = (threadId: string) =>
   `/api/agui/threads/${encodeURIComponent(threadId)}/runs`
+export const AGUI_BACKGROUND_TASKS_API_PATH = (threadId: string) =>
+  `/api/agui/background-tasks?thread_id=${encodeURIComponent(threadId)}`
+export const AGUI_ASYNC_SUBAGENTS_API_PATH = (threadId: string) =>
+  `/api/agui/async-subagents?thread_id=${encodeURIComponent(threadId)}`
 export const AGUI_THREAD_STATE_API_PATH = (threadId: string) =>
   `/api/agui/threads/${encodeURIComponent(threadId)}/state`
 export const AGUI_THREAD_COMPACT_API_PATH = (threadId: string) =>

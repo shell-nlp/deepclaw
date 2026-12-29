@@ -269,6 +269,9 @@ export function getToolPreview(toolData: ToolData): string {
   const keys = Object.keys(args)
   if (keys.length === 0) return ''
 
+  if (toolData.toolCall?.name === 'task' && typeof args.description === 'string') {
+    return args.description.slice(0, 80)
+  }
   if ('command' in args) return String(args.command).slice(0, 80)
   if ('path' in args) return String(args.path).slice(0, 80)
   if ('file_path' in args) return String(args.file_path).slice(0, 80)

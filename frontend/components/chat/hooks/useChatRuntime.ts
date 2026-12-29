@@ -18,6 +18,7 @@ import {
   type AgUiSseFrame,
 } from '../utils/agui'
 import {
+  AGUI_BACKGROUND_TASKS_API_PATH,
   AGUI_THREAD_RUNS_API_PATH,
   AGUI_THREAD_STATE_API_PATH,
   KNOWLEDGE_AGENT_ID,
@@ -33,11 +34,14 @@ import {
   ChatRequestError,
   appendContentToken,
   appendReasoningToken,
+  buildSubagentNoticeFromToolResult,
   createChatError,
   createHttpChatError,
   createThreadRuntime,
   ensureToolItem,
+  extractAsyncSubagentNotices,
   mergeAssistantProcessSnapshot,
+  mergeAsyncSubagentNotices,
   recordToolDecisions,
   resumeAssistantMessage,
   isAbortError,
@@ -49,6 +53,7 @@ import {
 } from '../utils/chatRuntime'
 import type {
   AgentSummary,
+  AsyncSubagentNotice,
   ChannelManagementPage,
   ChatHistorySession,
   ChatStatus,
@@ -406,6 +411,10 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
         const snapshot = event.snapshot as Record<string, unknown> | undefined
         const snapshotMessages = eventType === 'STATE_SNAPSHOT' ? snapshot?.messages : event.messages
         const userMessageId = (currentRunInputRef.current?.messages as Array<{ id: string }> | undefined)?.[0]?.id
+        const notices = extractAsyncSubagentNotices(snapshotMessages)
+        if (notices.length > 0) {
+          setMessagesAndRef((prev) => mergeAsyncSubagentNotices(prev, notices))
+        }
         updateAssistantMessage((message) => mergeAssistantProcessSnapshot(
           message, snapshotMessages, userMessageId
         ))
@@ -504,6 +513,44 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
         const toolCallId = String(event.toolCallId || '')
         if (!toolCallId) return null
         if (processedToolCallIdsRef.current.has(toolCallId)) return null
+        const currentAssistant = messagesRef.current.find(
+          (message) => message.id === currentAssistantMessageIdRef.current
+        )
+        const currentTool = currentAssistant?.toolData?.find(
+          (tool) => tool.toolCall.id === toolCallId
+        )
+        const toolArgs = currentTool?.toolCall.args || {}
+        const toolName = currentTool?.toolCall.name || ''
+        const fallbackAgentName = typeof toolArgs.subagent_type === 'string'
+          ? toolArgs.subagent_type
+          : toolName
+        const fallbackTitle = typeof toolArgs.description === 'string'
+          ? toolArgs.description
+          : typeof toolArgs.query === 'string'
+            ? toolArgs.query
+            : undefined
+        const isSyncTask = toolName === 'task' && toolArgs.execution_mode === 'sync'
+        const canProduceTaskNotice = !isSyncTask && (
+          toolName === 'task'
+          || toolArgs.execution_mode === 'async'
+          || toolName.includes('start_async_task')
+        )
+        const resultNotice = canProduceTaskNotice
+          ? buildSubagentNoticeFromToolResult(
+            toolName,
+            event.content,
+            fallbackAgentName,
+            fallbackTitle
+          )
+          : null
+        if (resultNotice) {
+          setMessagesAndRef((prev) => mergeAsyncSubagentNotices(prev, [{
+            id: 'async_subagent_' + resultNotice.taskId,
+            role: 'subagent',
+            content: '',
+            subagentNotice: resultNotice,
+          }]))
+        }
         const now = Date.now()
         const startTime = toolCallStartTimesRef.current[toolCallId]
         const toolDuration = startTime !== undefined ? Math.max(0, now - startTime) : undefined
@@ -1154,6 +1201,79 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
       syncRuntimeToView,
     ]
   )
+
+  const hasRunningSubagents = messages.some((message) =>
+    message.role === 'subagent'
+    && message.subagentNotice
+    && !message.subagentNotice.taskId.startsWith('sync:')
+    && ['pending', 'running', 'waiting'].includes(message.subagentNotice.status)
+  )
+
+  useEffect(() => {
+    if (!hasRunningSubagents || !sessionId) return
+    let disposed = false
+    const poll = async () => {
+      try {
+        const response = await requestJson<{
+          items?: Array<{
+            task_id?: unknown
+            agent_name?: unknown
+            tool_name?: unknown
+            title?: unknown
+            summary?: unknown
+            status?: unknown
+            run_id?: unknown
+            created_at?: unknown
+          }>
+        }>(AGUI_BACKGROUND_TASKS_API_PATH(sessionId))
+        if (disposed || !Array.isArray(response.items)) return
+        const trackedTaskIds = new Set(
+          messagesRef.current.flatMap((message) => (
+            message.role === 'subagent' && message.subagentNotice
+              ? [message.subagentNotice.taskId]
+              : []
+          ))
+        )
+        const notices: Message[] = response.items.flatMap((item) => {
+          if (!item || typeof item.task_id !== 'string' || !item.task_id) return []
+          const status = typeof item.status === 'string' ? item.status : 'unknown'
+          if (!trackedTaskIds.has(item.task_id) && !['pending', 'running', 'waiting'].includes(status)) {
+            return []
+          }
+          const notice: AsyncSubagentNotice = {
+            taskId: item.task_id,
+            agentName: typeof item.agent_name === 'string' ? item.agent_name : 'background_worker',
+            status,
+            ...(typeof item.tool_name === 'string' && item.tool_name ? { toolName: item.tool_name } : {}),
+            ...(typeof item.title === 'string' && item.title ? { title: item.title } : {}),
+            ...(typeof item.summary === 'string' && item.summary ? { summary: item.summary } : {}),
+            ...(typeof item.run_id === 'string' && item.run_id ? { runId: item.run_id } : {}),
+          }
+          const createdAt = typeof item.created_at === 'string' ? Date.parse(item.created_at) : NaN
+          return [{
+            id: 'async_subagent_' + item.task_id,
+            role: 'subagent' as const,
+            content: '',
+            subagentNotice: notice,
+            ...(Number.isFinite(createdAt) ? { createdAt } : {}),
+          }]
+        })
+        if (notices.length > 0 && !disposed) {
+          setMessagesAndRef((prev) => mergeAsyncSubagentNotices(prev, notices))
+        }
+      } catch {
+        // 状态轮询失败不打断聊天，下一轮继续。
+      }
+    }
+    void poll()
+    const timer = window.setInterval(() => {
+      void poll()
+    }, 2000)
+    return () => {
+      disposed = true
+      window.clearInterval(timer)
+    }
+  }, [hasRunningSubagents, requestJson, sessionId, setMessagesAndRef])
 
   useEffect(() => {
     switchToThreadRef.current = switchToThread

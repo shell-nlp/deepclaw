@@ -1,6 +1,40 @@
 /* DeepClaw workspace: a deep-current navigation rail around a calm,
    instrument-like conversation surface. */
 
+.authBootScreen {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  background: #f5f8fd;
+  color: #53657a;
+}
+
+.authBootBrand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #172438;
+}
+
+.authBootBrand img {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+
+.authBootBrand strong {
+  font-size: 22px;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+}
+
+.authBootScreen p {
+  margin: 0;
+  font-size: 13px;
+}
+
 .container {
   position: fixed;
   inset: 0;
