@@ -7,9 +7,9 @@ import re
 from pathlib import Path
 from typing import Any
 
-from langchain.agents.middleware import AgentMiddleware
+from langchain.agents.middleware import AgentMiddleware, ExtendedModelResponse, ModelResponse
 from langchain_core.messages import HumanMessage
-from langgraph.types import Overwrite
+from langgraph.types import Command, Overwrite
 
 from deepclaw.constant import SKILL_RUNTIME_PATH, skill_user_key
 
@@ -78,31 +78,52 @@ class SkillSelectionMiddleware(AgentMiddleware):
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
             pool.submit(asyncio.run, coro).result()
 
-    def _build_update(
-        self,
-        *,
-        user_id: str,
-        state: dict[str, Any],
-    ) -> dict[str, Any] | None:
-        """读取选中技能正文并构造状态更新。
+    @staticmethod
+    def _selected_names(state: dict[str, Any] | None) -> list[str]:
+        """提取当前状态中的技能名称并保持顺序去重。
 
         Args:
-            user_id: 当前用户标识。
             state: 当前图状态。
 
         Returns:
-            包含注入消息和清空选择的状态更新；无选择时返回 None。
+            去重后的技能名称列表。
         """
         raw_names = state.get("selected_skills") if isinstance(state, dict) else None
         if not isinstance(raw_names, list):
-            return None
-        names = [name for name in raw_names if isinstance(name, str) and name]
-        if not names:
-            return None
+            return []
+        return list(dict.fromkeys(name for name in raw_names if isinstance(name, str) and name))
 
+    @staticmethod
+    def _response_has_tool_calls(response: Any) -> bool:
+        """判断模型响应是否仍需要继续调用工具。
+
+        Args:
+            response: 模型调用处理器返回的响应。
+
+        Returns:
+            响应中包含工具调用时返回 True。
+        """
+        messages = response.result if isinstance(response, ModelResponse) else [response]
+        return any(getattr(message, "tool_calls", None) for message in messages)
+
+    def _build_messages(
+        self,
+        *,
+        user_id: str,
+        names: list[str],
+    ) -> list[HumanMessage]:
+        """读取选中技能正文并构造临时注入消息。
+
+        Args:
+            user_id: 当前用户标识。
+            names: 去重且已排序的技能名称列表。
+
+        Returns:
+            包含技能正文的临时消息列表。
+        """
         skills_dir = self._runtime_root / skill_user_key(user_id) / "skills"
         messages: list[HumanMessage] = []
-        for name in dict.fromkeys(names):
+        for name in names:
             skill_file = (skills_dir / name / "SKILL.md").resolve()
             try:
                 skill_file.relative_to(skills_dir.resolve())
@@ -130,42 +151,60 @@ class SkillSelectionMiddleware(AgentMiddleware):
                     },
                 )
             )
+        return messages
 
-        update: dict[str, Any] = {"selected_skills": Overwrite([])}
-        if messages:
-            update["messages"] = messages
-        return update
-
-    def before_model(self, state, runtime):  # noqa: ANN001, ARG002
-        """在同步模型调用前注入选中技能正文。
+    def wrap_model_call(self, request, handler):  # noqa: ANN001
+        """在同步模型调用请求中临时注入选中技能正文。
 
         Args:
-            state: 当前图状态。
-            runtime: LangGraph 运行时对象。
+            request: 当前模型请求。
+            handler: 模型调用处理器。
 
         Returns:
-            状态更新；没有选中技能时返回 None。
+            模型响应；最终回答完成后清空技能选择。
         """
-        raw_names = state.get("selected_skills") if isinstance(state, dict) else None
-        if not isinstance(raw_names, list) or not raw_names:
-            return None
-        user_id = self._resolve_user_id(state, runtime)
+        state = request.state if isinstance(request.state, dict) else {}
+        names = self._selected_names(state)
+        if not names:
+            return handler(request)
+        user_id = self._resolve_user_id(state, getattr(request, "runtime", None))
         self._materialize_sync(user_id)
-        return self._build_update(user_id=user_id, state=state)
+        messages = self._build_messages(user_id=user_id, names=names)
+        skill_request = (
+            request.override(messages=[*request.messages, *messages]) if messages else request
+        )
+        response = handler(skill_request)
+        if self._response_has_tool_calls(response):
+            return response
+        return ExtendedModelResponse(
+            model_response=response,
+            command=Command(update={"selected_skills": Overwrite([])}),
+        )
 
-    async def abefore_model(self, state, runtime):  # noqa: ANN001, ARG002
-        """在异步模型调用前注入选中技能正文。
+    async def awrap_model_call(self, request, handler):  # noqa: ANN001
+        """在异步模型调用请求中临时注入选中技能正文。
 
         Args:
-            state: 当前图状态。
-            runtime: LangGraph 运行时对象。
+            request: 当前模型请求。
+            handler: 模型调用处理器。
 
         Returns:
-            状态更新；没有选中技能时返回 None。
+            模型响应；最终回答完成后清空技能选择。
         """
-        raw_names = state.get("selected_skills") if isinstance(state, dict) else None
-        if not isinstance(raw_names, list) or not raw_names:
-            return None
-        user_id = self._resolve_user_id(state, runtime)
+        state = request.state if isinstance(request.state, dict) else {}
+        names = self._selected_names(state)
+        if not names:
+            return await handler(request)
+        user_id = self._resolve_user_id(state, getattr(request, "runtime", None))
         await self._materialize(user_id)
-        return self._build_update(user_id=user_id, state=state)
+        messages = self._build_messages(user_id=user_id, names=names)
+        skill_request = (
+            request.override(messages=[*request.messages, *messages]) if messages else request
+        )
+        response = await handler(skill_request)
+        if self._response_has_tool_calls(response):
+            return response
+        return ExtendedModelResponse(
+            model_response=response,
+            command=Command(update={"selected_skills": Overwrite([])}),
+        )

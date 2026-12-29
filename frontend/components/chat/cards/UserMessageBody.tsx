@@ -2,16 +2,24 @@ import { memo, useState } from 'react'
 import styles from '../../ChatInterface.module.css'
 import { buildAuthorizationHeaders, getStoredAuthToken } from '../utils/auth'
 import { downloadChatFile, splitChatAttachments } from '../utils/chatFiles'
-import type { Message } from '../utils/types'
-import { MarkdownMessage } from './AssistantMessageBody'
+import type { Message, SkillRecord } from '../utils/types'
+import { getSlashCommandNames, MarkdownMessage } from './AssistantMessageBody'
 
 /** 渲染用户图片、文件卡片和正文。
  *
  * Args:
  *   message: 用户即时发送或从历史会话恢复的消息。
+ *   skills: 当前用户可见技能，用于识别正文中的技能命令。
  */
-export const UserMessageBody = memo(function UserMessageBody({ message }: { message: Message }) {
+export const UserMessageBody = memo(function UserMessageBody({
+  message,
+  skills = [],
+}: {
+  message: Message
+  skills?: SkillRecord[]
+}) {
   const { text, attachments } = splitChatAttachments(message.content)
+  const slash_commands = getSlashCommandNames(skills)
   const [downloadError, setDownloadError] = useState('')
 
   return (
@@ -46,7 +54,7 @@ export const UserMessageBody = memo(function UserMessageBody({ message }: { mess
           {downloadError && <p className={styles.composerImageError} role="alert">{downloadError}</p>}
         </div>
       )}
-      {text && <MarkdownMessage content={text} />}
+      {text && <MarkdownMessage content={text} slashCommands={slash_commands} />}
     </>
   )
 })

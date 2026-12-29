@@ -463,7 +463,7 @@ export function ChatView({
                       {formatMessageTime(msg)}
                     </span>
                   </div>
-                  <UserMessageBody message={msg} />
+                  <UserMessageBody message={msg} skills={skills} />
                   {renderUserActions(msg)}
                 </>
               ) : (

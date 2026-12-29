@@ -54,6 +54,7 @@ const {
 } = await import('../components/chat/shared/SlashCommandMenu.tsx')
 const { ComposerSkillChip } = await import('../components/chat/shared/ComposerSkillChip.tsx')
 const { MarkdownMessage } = await import('../components/chat/cards/AssistantMessageBody.tsx')
+const { UserMessageBody } = await import('../components/chat/cards/UserMessageBody.tsx')
 const { MessageActions } = await import('../components/chat/cards/MessageActions.tsx')
 const { ContextCompressionNotice, formatCompressionTokens } = await import('../components/chat/cards/ContextCompressionNotice.tsx')
 const { getContextCompression } = await import('../components/chat/utils/agui.ts')
@@ -306,6 +307,17 @@ test('回答正文中的技能命令渲染为标签', () => {
   assert.doesNotMatch(markup, /<code>\/news/)
   assert.match(markup, /新闻速览/)
   assert.doesNotMatch(markup, /data-slash-command="api"/)
+})
+
+test('用户消息中的技能命令渲染为标签', () => {
+  const markup = renderToStaticMarkup(React.createElement(UserMessageBody, {
+    message: { id: 'u1', content: '/news 这个技能是什么' },
+    skills: [{ skill_name: 'news' }],
+  }))
+  assert.match(markup, /data-slash-command="news"/)
+  assert.match(markup, />news</)
+  assert.match(markup, /这个技能是什么/)
+  assert.doesNotMatch(markup, />\/news</)
 })
 
 test('上下文压缩事件和完成提示正常渲染', () => {

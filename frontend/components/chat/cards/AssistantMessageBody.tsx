@@ -63,6 +63,16 @@ function file_link_renderer(tools?: ToolData[]) {
 }
 
 /**
+ * 汇总允许在消息正文中渲染为标签的命令与技能名称。
+ *
+ * Args:
+ *   skills: 当前用户可见技能。
+ */
+export function getSlashCommandNames(skills: readonly SkillRecord[] = []): string[] {
+  return Array.from(new Set(['new', 'compact', ...skills.map((skill) => skill.skill_name)]))
+}
+
+/**
  * 构建消息 Markdown 渲染器，支持文件链接校正与斜杠命令标签。
  *
  * Args:
@@ -184,9 +194,7 @@ export function AssistantMessageBody({
   onRecommendedQuestion,
   onRetryMessage,
 }: AssistantMessageBodyProps) {
-  const slash_commands = Array.from(
-    new Set(['new', 'compact', ...skills.map((skill) => skill.skill_name)]),
-  )
+  const slash_commands = getSlashCommandNames(skills)
   const reasoningBlocks = msg.reasoningBlocks?.length
     ? msg.reasoningBlocks
     : msg.reasoningContent
