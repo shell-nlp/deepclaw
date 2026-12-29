@@ -43,7 +43,17 @@ const { InterruptPanel } = await import('../components/chat/interrupt/InterruptP
 const { InterruptArgFields } = await import('../components/chat/interrupt/InterruptArgFields.tsx')
 const { ChannelJobList } = await import('../components/chat/management/ChannelJobPanel.tsx')
 const { DevicePicker } = await import('../components/chat/shared/DevicePicker.tsx')
-const { SlashCommandMenu, filterSlashCommands } = await import('../components/chat/shared/SlashCommandMenu.tsx')
+const {
+  SlashCommandMenu,
+  filterSlashCommands,
+  filterSlashMenuItems,
+  replaceSlashQuery,
+  extractSelectedSkillNames,
+  splitLeadingSkillTokens,
+  withLeadingSkillTokens,
+} = await import('../components/chat/shared/SlashCommandMenu.tsx')
+const { ComposerSkillChip } = await import('../components/chat/shared/ComposerSkillChip.tsx')
+const { MarkdownMessage } = await import('../components/chat/cards/AssistantMessageBody.tsx')
 const { MessageActions } = await import('../components/chat/cards/MessageActions.tsx')
 const { ContextCompressionNotice, formatCompressionTokens } = await import('../components/chat/cards/ContextCompressionNotice.tsx')
 const { getContextCompression } = await import('../components/chat/utils/agui.ts')
@@ -195,6 +205,107 @@ test('斜杠命令支持压缩和新聊天', () => {
   }))
   assert.match(markup, /压缩对话上下文/)
   assert.match(markup, /开启新聊天/)
+})
+
+test('斜杠菜单同时展示命令与已启用技能，并输出结构化技能名称', () => {
+  const skills = [
+    {
+      skill_name: 'report',
+      scope: 'user',
+      path: 'skills/report',
+      description: '生成报告',
+      file_count: 1,
+      enabled: true,
+      created_at: '',
+      updated_at: '',
+    },
+    {
+      skill_name: 'draft',
+      scope: 'shared',
+      path: 'skills/draft',
+      description: '起草文档',
+      file_count: 1,
+      enabled: true,
+      created_at: '',
+      updated_at: '',
+    },
+    {
+      skill_name: 'archived',
+      scope: 'shared',
+      path: 'skills/archived',
+      description: '停用技能',
+      file_count: 1,
+      enabled: false,
+      created_at: '',
+      updated_at: '',
+    },
+  ]
+
+  assert.deepEqual(
+    filterSlashMenuItems('/', skills).map((item) => item.kind === 'command' ? item.command.name : `/${item.skill.skill_name}`),
+    ['/compact', '/new', '/draft', '/report'],
+  )
+  assert.deepEqual(
+    filterSlashMenuItems('请写 /rep', skills).map((item) => item.kind),
+    ['skill'],
+  )
+  assert.deepEqual(
+    filterSlashMenuItems('请写 /rep', skills).filter((item) => item.kind === 'skill').map((item) => item.skill.skill_name),
+    ['report'],
+  )
+  assert.equal(replaceSlashQuery('请写 /rep', '/report '), '请写 /report ')
+  assert.deepEqual(
+    extractSelectedSkillNames('请写 /report，然后 /draft /archived /unknown /report', skills),
+    ['report', 'draft'],
+  )
+  assert.deepEqual(extractSelectedSkillNames('请写报告', skills), [])
+  assert.deepEqual(splitLeadingSkillTokens('/report /draft 请写 /rep', skills), {
+    names: ['report', 'draft'],
+    body: '请写 /rep',
+  })
+  assert.deepEqual(splitLeadingSkillTokens('/archived 请写', skills), {
+    names: [],
+    body: '/archived 请写',
+  })
+  assert.equal(
+    withLeadingSkillTokens(['report', 'draft'], '请写'),
+    '/report /draft 请写',
+  )
+  const chip = renderToStaticMarkup(React.createElement(ComposerSkillChip, {
+    name: 'report',
+    onRemove() {},
+  }))
+  assert.match(chip, /移除技能 report/)
+  assert.match(chip, />report</)
+
+  const markup = renderToStaticMarkup(React.createElement(SlashCommandMenu, {
+    inputValue: '/rep',
+    activeIndex: 0,
+    isProcessing: false,
+    skills,
+    onActiveIndexChange() {},
+    onSelect() {},
+  }))
+  assert.match(markup, /命令/)
+  assert.match(markup, /技能/)
+  assert.match(markup, /\/report/)
+  assert.match(markup, /生成报告/)
+  assert.doesNotMatch(markup, /\/archived/)
+})
+
+test('回答正文中的技能命令渲染为标签', () => {
+  const markup = renderToStaticMarkup(React.createElement(MarkdownMessage, {
+    content: '/news 是一个**新闻速览**技能\n\n使用 `/news` 查询，也支持 `/news 科技和财经`，路径 /api/files/x 保持不变。',
+    slashCommands: ['news'],
+  }))
+  assert.equal((markup.match(/inlineSlashCommand/g) ?? []).length, 3)
+  assert.match(markup, /data-slash-command="news"/)
+  assert.match(markup, />news</)
+  assert.match(markup, /科技和财经/)
+  assert.doesNotMatch(markup, />\/news</)
+  assert.doesNotMatch(markup, /<code>\/news/)
+  assert.match(markup, /新闻速览/)
+  assert.doesNotMatch(markup, /data-slash-command="api"/)
 })
 
 test('上下文压缩事件和完成提示正常渲染', () => {

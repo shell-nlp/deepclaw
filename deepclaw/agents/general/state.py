@@ -20,6 +20,8 @@ class StateSchema(AgentState):
     knowledge_enabled: NotRequired[bool]
     # 参与检索的知识库 passage 索引名称列表，由 retrieve_context 工具使用。
     index_names: NotRequired[list[str]]
+    # 用户本轮通过斜杠菜单选中的技能名称列表。
+    selected_skills: NotRequired[list[str]]
     # 透传给下游请求的 HTTP 请求头。
     header_info: NotRequired[dict[str, str]]
     # 当前已加载的 MCP 工具名称。

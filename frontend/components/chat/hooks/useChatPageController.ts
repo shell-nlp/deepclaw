@@ -745,6 +745,7 @@ export function useChatPageController() {
     setRunningThreadIds,
     internetSearch,
     deepThinking,
+    skills,
     selectedDeviceId: deviceState.selectedDeviceId,
     showInterrupt,
     setShowInterrupt,

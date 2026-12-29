@@ -33,6 +33,7 @@ class GeneralAgent(Agent):
             "mcp_config",
             "knowledge_enabled",
             "index_names",
+            "selected_skills",
             "device_id",
         }
     )
@@ -59,6 +60,7 @@ class GeneralAgent(Agent):
             CronMiddleware,
             MCPMiddleware,
             RecommendedQuestionsMiddleware,
+            SkillSelectionMiddleware,
         )
         from deepclaw.middleware.chart import ChartMiddleware
         from deepclaw.middleware.device_tools import DeviceToolsMiddleware
@@ -77,6 +79,7 @@ class GeneralAgent(Agent):
             BusinessMiddleware(),
             CronMiddleware(),
             MCPMiddleware(),
+            SkillSelectionMiddleware(),
             DeviceToolsMiddleware(),
             HumanInTheLoopMiddleware(
                 interrupt_on={

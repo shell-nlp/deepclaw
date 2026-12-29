@@ -2100,10 +2100,26 @@ textarea.interruptInput {
   cursor: default;
 }
 
+.slashCommandNameRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .slashCommandName {
   font-family: 'IBM Plex Mono', monospace;
   font-size: 13.5px;
   font-weight: 700;
+}
+
+.slashCommandKind {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(77, 107, 254, 0.1);
+  color: #4d6bfe;
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.5;
 }
 
 .slashCommandDescription {
@@ -2528,6 +2544,74 @@ textarea.interruptInput {
   outline: 2px solid #5679c2;
   outline-offset: 2px;
 }
+.composerInputRow {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.composerInputRow .input {
+  flex: 1 1 160px;
+  min-width: 120px;
+}
+
+.skillChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 4px 10px 4px 8px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 999px;
+  background: #f3f4f6;
+  color: #3f4754;
+  font-family: 'Manrope', sans-serif;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.skillChipIcon {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  color: #6d7684;
+}
+
+.skillChipName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composerSkillChip {
+  flex-shrink: 0;
+  height: 30px;
+  margin-top: 1px;
+  padding: 0 10px 0 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.composerSkillChip:hover {
+  border-color: rgba(15, 23, 42, 0.16);
+  background: #e9ebef;
+  color: #1f2937;
+}
+
+.composerSkillChip:focus-visible {
+  outline: 2px solid rgba(63, 91, 232, 0.35);
+  outline-offset: 1px;
+}
+
+.inlineSlashCommand {
+  margin: 0 2px;
+  vertical-align: middle;
+}
+
 .composerImages, .chatMessageImages { display: flex; flex-wrap: wrap; gap: 8px; }
 .composerImages { padding: 3px 4px 8px; }
 .composerImage { position: relative; width: 74px; height: 62px; }

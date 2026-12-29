@@ -24,6 +24,7 @@ def test_general_agent_exposes_common_middleware() -> None:
         "BusinessMiddleware",
         "CronMiddleware",
         "MCPMiddleware",
+        "SkillSelectionMiddleware",
         "DeviceToolsMiddleware",
         "HumanInTheLoopMiddleware",
         "ChartMiddleware",

@@ -13,7 +13,7 @@ class RagAgent(Agent):
         {"knowledge_base", "deep_thinking", "internet_search"}
     )
     allowed_state_keys = frozenset(
-        {"index_names", "internet_search", "deep_thinking"}
+        {"index_names", "selected_skills", "internet_search", "deep_thinking"}
     )
 
     @classmethod
@@ -45,6 +45,7 @@ class RagAgent(Agent):
         from deepclaw.middleware.common import BusinessMiddleware
         from deepclaw.middleware.files import FileMiddleware
         from deepclaw.middleware.rag import RAGMiddleware
+        from deepclaw.middleware.skill_selection import SkillSelectionMiddleware
         from deepclaw.tools.retriever import get_default_retriever
         from deepclaw.utils import get_chat_model
 
@@ -60,6 +61,7 @@ class RagAgent(Agent):
                     retrieve_router=True,
                 ),
                 BusinessMiddleware(),
+                SkillSelectionMiddleware(),
                 FileMiddleware(),
             ],
             checkpointer=checkpointer,

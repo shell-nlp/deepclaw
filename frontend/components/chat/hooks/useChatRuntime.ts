@@ -25,6 +25,7 @@ import {
 import { generateMessageId, getApiUrl, stringifyToolContent } from '../utils'
 import { redirectToLogin } from '../utils/auth'
 import { CHAT_ATTACHMENTS_HEADING } from '../utils/chatFiles'
+import { extractSelectedSkillNames } from '../utils/slashMenu'
 import {
   ChatRequestError,
   appendContentToken,
@@ -99,6 +100,7 @@ type UseChatRuntimeDeps = {
   setRunningThreadIds: Dispatch<SetStateAction<string[]>>
   internetSearch: boolean
   deepThinking: boolean
+  skills: import('../utils/types').SkillRecord[]
   selectedDeviceId?: string
   showInterrupt: boolean
   setShowInterrupt: Dispatch<SetStateAction<boolean>>
@@ -186,6 +188,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     setRunningThreadIds,
     internetSearch,
     deepThinking,
+    skills,
     selectedDeviceId,
     showInterrupt,
     setShowInterrupt,
@@ -1279,6 +1282,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
         // 显式写入空值，覆盖线程里上次持久化的知识库状态，确保关闭时模型看不到检索工具。
         knowledge_enabled: knowledgeActive,
         index_names: knowledgeActive ? knowledgeIndexNames : [],
+        selected_skills: extractSelectedSkillNames(query, skills),
       }
       const runInput = createAgUiRunInput({
         agentId: selectedAgentId,

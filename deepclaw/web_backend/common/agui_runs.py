@@ -40,6 +40,8 @@ _SENSITIVE_HEADER_NAMES = {
     "x-api-key",
 }
 
+_MAX_SELECTED_SKILLS = 8
+
 
 def get_agui_runs_path() -> str:
     """返回统一 AG-UI Runs 路径。
@@ -178,7 +180,68 @@ def _trusted_state(
     return state
 
 
-def _with_trusted_state(
+def _normalize_selected_skills(raw: Any) -> list[str]:
+    """规范化客户端提交的技能名称列表。
+
+    Args:
+        raw: 客户端 state 中的 selected_skills 原始值。
+
+    Returns:
+        去重并保持顺序的技能名称列表。
+
+    Raises:
+        HTTPException: 类型非法、包含空名称或数量超过上限时返回 422。
+    """
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise HTTPException(status_code=422, detail="selected_skills 必须是字符串列表")
+    names: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="selected_skills 必须是非空字符串列表",
+            )
+        normalized = item.strip()
+        if normalized not in names:
+            names.append(normalized)
+    if len(names) > _MAX_SELECTED_SKILLS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"单轮最多选择 {_MAX_SELECTED_SKILLS} 个技能",
+        )
+    return names
+
+
+async def _validate_selected_skills(names: list[str], user_id: str) -> None:
+    """校验选中技能对当前用户可见且处于启用状态。
+
+    Args:
+        names: 已规范化的技能名称列表。
+        user_id: 当前用户标识。
+
+    Raises:
+        HTTPException: 存在不可用技能时返回 422。
+    """
+    if not names:
+        return
+    from deepclaw.web_backend.skills.service import skill_manager
+
+    response = await skill_manager.list_skills(user_id=user_id)
+    available: set[str] = set()
+    for record in reversed(response.items):
+        if record.enabled:
+            available.add(record.skill_name)
+    unavailable = [name for name in names if name not in available]
+    if unavailable:
+        raise HTTPException(
+            status_code=422,
+            detail=f"技能不存在、已停用或无权使用：{', '.join(unavailable)}",
+        )
+
+
+async def _with_trusted_state(
     payload: RunAgentInput,
     request: Request,
     actor: CurrentActor,
@@ -195,7 +258,13 @@ def _with_trusted_state(
     Returns:
         更新后的 AG-UI 输入。
     """
-    state = _trusted_state(payload, request, actor, allowed_keys)
+    allowed = list(allowed_keys)
+    state = _trusted_state(payload, request, actor, allowed)
+    if "selected_skills" in allowed:
+        source = payload.state if isinstance(payload.state, dict) else {}
+        selected_skills = _normalize_selected_skills(source.get("selected_skills"))
+        await _validate_selected_skills(selected_skills, _actor_user_id(actor))
+        state["selected_skills"] = selected_skills
     model_id = getattr(payload, "model_id", None)
     if model_id:
         state["chat_model_id"] = model_id
@@ -472,7 +541,9 @@ async def create_agui_run(
         HTTPException: Run ID 冲突时返回 409。
     """
     try:
-        trusted_payload = _with_trusted_state(payload, request, actor, allowed_state_keys)
+        trusted_payload = await _with_trusted_state(
+            payload, request, actor, allowed_state_keys
+        )
         return await manager.create(trusted_payload)
     except ThreadOwnershipError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -616,7 +687,9 @@ async def resume_agui_run(
         Run Snapshot。
     """
     try:
-        trusted_payload = _with_trusted_state(payload, request, actor, allowed_state_keys)
+        trusted_payload = await _with_trusted_state(
+            payload, request, actor, allowed_state_keys
+        )
         return await manager.continue_run(
             run_id,
             trusted_payload,

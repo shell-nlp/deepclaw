@@ -1,6 +1,7 @@
 import asyncio
 import json
 import warnings
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -255,6 +256,50 @@ def test_create_run_keeps_knowledge_toggle_for_general_agent():
     assert response.status_code == 202
     assert manager.created.state["knowledge_enabled"] is False
     assert manager.created.state["index_names"] == []
+
+
+def test_create_run_validates_selected_skills(monkeypatch):
+    """验证创建 Run 时对选中技能进行规范化与启用范围校验。"""
+    from deepclaw.web_backend.skills.service import skill_manager
+
+    async def fake_list_skills(*, user_id, search=None):
+        """返回测试用技能清单。
+
+        Args:
+            user_id: 当前用户 ID。
+            search: 可选搜索词。
+        """
+        assert user_id == "test-user"
+        return SimpleNamespace(
+            items=[
+                SimpleNamespace(skill_name="shared", enabled=True),
+                SimpleNamespace(skill_name="personal", enabled=True),
+                SimpleNamespace(skill_name="disabled", enabled=False),
+            ]
+        )
+
+    monkeypatch.setattr(skill_manager, "list_skills", fake_list_skills)
+    client, manager, _ = build_client()
+    body = payload(agent_id="agent")
+    body["state"] = {"selected_skills": ["personal", " shared ", "personal"]}
+
+    response = client.post("/api/agui/runs", json=body)
+
+    assert response.status_code == 202
+    assert manager.created.state["selected_skills"] == ["personal", "shared"]
+
+    empty = client.post("/api/agui/runs", json=payload(agent_id="agent"))
+    assert empty.status_code == 202
+    assert manager.created.state["selected_skills"] == []
+
+    for invalid in (["disabled"], ["missing"], ["unknown", "personal"]):
+        body["state"] = {"selected_skills": invalid}
+        rejected = client.post("/api/agui/runs", json=body)
+        assert rejected.status_code == 422
+        assert "技能不存在、已停用或无权使用" in rejected.json()["detail"]
+
+    body["state"] = {"selected_skills": "personal"}
+    assert client.post("/api/agui/runs", json=body).status_code == 422
 
 
 def test_create_run_rejects_unknown_agent():

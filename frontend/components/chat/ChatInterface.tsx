@@ -304,6 +304,7 @@ export default function ChatInterface() {
               selectedKnowledgeBaseIds={selectedKnowledgeBaseIds}
               knowledgePickerOpen={knowledgePickerOpen}
               loadingKnowledgeBaseOptions={loadingKnowledgeBaseOptions}
+              skills={skills}
               showInterrupt={showInterrupt}
               interruptData={interruptData}
               inputValue={inputValue}

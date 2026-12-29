@@ -9,7 +9,16 @@ import type { InterruptEditedAction } from './interrupt/utils'
 import { AssistantMessageBody } from './cards/AssistantMessageBody'
 import { ContextCompressionNotice } from './cards/ContextCompressionNotice'
 import { MessageActions } from './cards/MessageActions'
-import { SlashCommandMenu, filterSlashCommands, type SlashCommand } from './shared/SlashCommandMenu'
+import { ComposerSkillChip } from './shared/ComposerSkillChip'
+import {
+  SlashCommandMenu,
+  filterSlashMenuItems,
+  replaceSlashQuery,
+  splitLeadingSkillTokens,
+  withLeadingSkillTokens,
+  type SlashCommand,
+  type SlashMenuItem,
+} from './shared/SlashCommandMenu'
 import { UserMessageBody } from './cards/UserMessageBody'
 import { useMessageFeedback } from './hooks/useMessageFeedback'
 import { splitChatAttachments } from './utils/chatFiles'
@@ -30,6 +39,7 @@ import type {
   InterruptData,
   KnowledgeBase,
   Message,
+  SkillRecord,
 } from './utils/types'
 
 function formatMessageTime(msg: Message): string {
@@ -88,6 +98,7 @@ interface ChatViewProps {
   selectedKnowledgeBaseIds: string[]
   knowledgePickerOpen: boolean
   loadingKnowledgeBaseOptions: boolean
+  skills?: SkillRecord[]
   showInterrupt: boolean
   interruptData: InterruptData | null
   inputValue: string
@@ -152,6 +163,7 @@ export function ChatView({
   selectedKnowledgeBaseIds,
   knowledgePickerOpen,
   loadingKnowledgeBaseOptions,
+  skills = [],
   showInterrupt,
   interruptData,
   inputValue,
@@ -210,11 +222,12 @@ export function ChatView({
   const [manualCompression, setManualCompression] = useState<ContextCompressionState | null>(null)
   const [manualCompressionBusy, setManualCompressionBusy] = useState(false)
   const manualCompressionTimer = useRef<number | null>(null)
-  const slashCommands = filterSlashCommands(inputValue)
-  const visibleSlashCommands = slashMenuDismissed ? [] : slashCommands
-  const activeSlashCommand = visibleSlashCommands[
-    Math.min(activeSlashCommandIndex, Math.max(0, visibleSlashCommands.length - 1))
+  const slashItems = filterSlashMenuItems(inputValue, skills, runtimeMode === 'deep')
+  const visibleSlashItems = slashMenuDismissed ? [] : slashItems
+  const activeSlashItem = visibleSlashItems[
+    Math.min(activeSlashCommandIndex, Math.max(0, visibleSlashItems.length - 1))
   ]
+  const composerSkills = splitLeadingSkillTokens(inputValue, skills)
 
   useEffect(() => () => {
     if (manualCompressionTimer.current !== null) {
@@ -250,6 +263,26 @@ export function ChatView({
     manualCompressionTimer.current = window.setTimeout(() => {
       setManualCompression((current) => current?.status !== 'failed' ? null : current)
     }, 6000)
+  }
+
+  /**
+   * 执行选中的斜杠命令或插入技能标记。
+   *
+   * Args:
+   *   item: 菜单中选中的命令或技能项。
+   */
+  const selectSlashItem = (item: SlashMenuItem) => {
+    if (item.kind === 'command') {
+      void executeSlashCommand(item.command)
+      return
+    }
+    const body = replaceSlashQuery(composerSkills.body, '')
+    const names = composerSkills.names.includes(item.skill.skill_name)
+      ? composerSkills.names
+      : [...composerSkills.names, item.skill.skill_name]
+    onInputChange(withLeadingSkillTokens(names, body))
+    setSlashMenuDismissed(true)
+    setActiveSlashCommandIndex(0)
   }
 
 
@@ -448,6 +481,7 @@ export function ChatView({
                     toolCallDurations={toolCallDurations}
                     isProcessing={isProcessing && msg.id === currentAssistantMessageId}
                     showTokenUsage={msg.id === latestAssistantMessageId}
+                    skills={skills}
                     onRecommendedQuestion={onRecommendedQuestion}
                     onRetryMessage={onRetryMessage}
                   />
@@ -506,11 +540,12 @@ export function ChatView({
         <div className={styles.inputContainer}>
           <SlashCommandMenu
             inputValue={inputValue}
-            activeIndex={Math.min(activeSlashCommandIndex, Math.max(0, visibleSlashCommands.length - 1))}
+            activeIndex={Math.min(activeSlashCommandIndex, Math.max(0, visibleSlashItems.length - 1))}
             isProcessing={isProcessing || messages.length === 0 || manualCompressionBusy}
+            skills={skills}
             canCompact={runtimeMode === 'deep'}
             onActiveIndexChange={setActiveSlashCommandIndex}
-            onSelect={(command) => void executeSlashCommand(command)}
+            onSelect={selectSlashItem}
           />
           <input ref={imageInput} type="file" hidden multiple accept={canAttachFiles ? CHAT_IMAGE_TYPES + ',' + CHAT_FILE_TYPES : CHAT_IMAGE_TYPES}
             onChange={(event) => {
@@ -540,16 +575,32 @@ export function ChatView({
             {uploadingFiles && <span className={styles.composerFile} role="status">正在上传文档…</span>}
           </div>}
           {imageError && <p className={styles.composerImageError} role="alert">{imageError}</p>}
+          <div className={styles.composerInputRow}>
+            {composerSkills.names.map((name) => (
+              <ComposerSkillChip
+                key={name}
+                name={name}
+                onRemove={() => {
+                  onInputChange(
+                    withLeadingSkillTokens(
+                      composerSkills.names.filter((skill_name) => skill_name !== name),
+                      composerSkills.body,
+                    ),
+                  )
+                  setSlashMenuDismissed(false)
+                }}
+              />
+            ))}
           <textarea
             ref={textareaRef}
             className={styles.input}
-            value={inputValue}
-            aria-controls={visibleSlashCommands.length ? 'slash-command-menu' : undefined}
-            aria-expanded={visibleSlashCommands.length > 0}
+            value={composerSkills.body}
+            aria-controls={visibleSlashItems.length ? 'slash-command-menu' : undefined}
+            aria-expanded={visibleSlashItems.length > 0}
             aria-autocomplete="list"
             onBlur={() => window.setTimeout(() => setSlashMenuDismissed(true), 100)}
             onChange={(event) => {
-              onInputChange(event.target.value)
+              onInputChange(withLeadingSkillTokens(composerSkills.names, event.target.value))
               setSlashMenuDismissed(false)
               setActiveSlashCommandIndex(0)
             }}
@@ -558,15 +609,27 @@ export function ChatView({
                 event.preventDefault()
                 return
               }
-              if (!event.nativeEvent.isComposing && visibleSlashCommands.length > 0) {
+              if (
+                event.key === 'Backspace' &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing &&
+                !composerSkills.body &&
+                composerSkills.names.length > 0
+              ) {
+                event.preventDefault()
+                onInputChange(withLeadingSkillTokens(composerSkills.names.slice(0, -1), ''))
+                setSlashMenuDismissed(false)
+                return
+              }
+              if (!event.nativeEvent.isComposing && visibleSlashItems.length > 0) {
                 if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                   event.preventDefault()
                   const delta = event.key === 'ArrowDown' ? 1 : -1
                   const nextIndex = (
-                    Math.min(activeSlashCommandIndex, visibleSlashCommands.length - 1) +
+                    Math.min(activeSlashCommandIndex, visibleSlashItems.length - 1) +
                     delta +
-                    visibleSlashCommands.length
-                  ) % visibleSlashCommands.length
+                    visibleSlashItems.length
+                  ) % visibleSlashItems.length
                   setActiveSlashCommandIndex(nextIndex)
                   return
                 }
@@ -575,9 +638,9 @@ export function ChatView({
                   setSlashMenuDismissed(true)
                   return
                 }
-                if (event.key === 'Enter' && !event.shiftKey && activeSlashCommand) {
+                if (event.key === 'Enter' && !event.shiftKey && activeSlashItem) {
                   event.preventDefault()
-                  void executeSlashCommand(activeSlashCommand)
+                  selectSlashItem(activeSlashItem)
                   return
                 }
               }
@@ -588,14 +651,17 @@ export function ChatView({
               if (files.length) void addImages(files)
             }}
             placeholder={
-              !canUseChat
-                ? '当前账号没有发送消息的权限。'
-                : knowledgeEnabled && chatDisabled
-                  ? '请选择知识库，或关闭知识库检索...'
-                  : '给 DeepClaw 发送消息...'
+              composerSkills.names.length > 0
+                ? ''
+                : !canUseChat
+                  ? '当前账号没有发送消息的权限。'
+                  : knowledgeEnabled && chatDisabled
+                    ? '请选择知识库，或关闭知识库检索...'
+                    : '给 DeepClaw 发送消息...'
             }
             rows={1}
           />
+          </div>
           <div className={styles.composerFooter}>
             <div className={styles.toggles}>
               <button type="button" className={styles.composerAddImage} aria-label={canAttachFiles ? '添加图片或文档' : '上传图片'}
@@ -654,8 +720,8 @@ export function ChatView({
               <button
                 className={styles.sendBtn}
                 onClick={() => {
-                  if (activeSlashCommand && visibleSlashCommands.length > 0) {
-                    void executeSlashCommand(activeSlashCommand)
+                  if (activeSlashItem && visibleSlashItems.length > 0) {
+                    selectSlashItem(activeSlashItem)
                   } else {
                     void onSendMessage()
                   }

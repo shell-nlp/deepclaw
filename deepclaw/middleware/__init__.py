@@ -6,6 +6,7 @@ from deepclaw.middleware.cron import CronMiddleware
 from deepclaw.middleware.mcp import MCPMiddleware
 from deepclaw.middleware.rag import RAGMiddleware
 from deepclaw.middleware.recommended_questions import RecommendedQuestionsMiddleware
+from deepclaw.middleware.skill_selection import SkillSelectionMiddleware
 from deepclaw.middleware.tool_search import DeferredToolMiddleware
 
 
@@ -17,4 +18,5 @@ __all__ = [
     "MCPMiddleware",
     "RAGMiddleware",
     "RecommendedQuestionsMiddleware",
+    "SkillSelectionMiddleware",
 ]
