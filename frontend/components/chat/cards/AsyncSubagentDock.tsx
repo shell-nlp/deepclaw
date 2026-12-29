@@ -81,6 +81,17 @@ function noticePreview(notice: AsyncSubagentNotice): string {
 }
 
 /**
+ * 判断任务是否由子智能体（task / start_async_task）发起。
+ *
+ * Args:
+ *   notice: 异步任务通知。
+ */
+function isSubagentNotice(notice: AsyncSubagentNotice): boolean {
+  const toolName = notice.toolName || ''
+  return toolName === 'task' || toolName.includes('start_async_task')
+}
+
+/**
  * 判断任务状态对应的视觉色调。
  *
  * Args:
@@ -116,13 +127,15 @@ export function AsyncSubagentDock({
   const completedCount = items.filter((item) => item.notice.status === 'success').length
   const orderedItems = [...items].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
 
-  const pillLabel = runningCount > 0
+  const basePillLabel = runningCount > 0
     ? `${runningCount} 个运行中`
     : adverseCount > 0
       ? `${adverseCount} 个需注意`
       : completedCount > 0
         ? `${completedCount} 个已完成`
         : `${items.length} 个已结束`
+  const allSubagents = items.every((item) => isSubagentNotice(item.notice))
+  const pillLabel = allSubagents ? `子智能体 · ${basePillLabel}` : basePillLabel
   const pillTone = runningCount > 0 ? 'running' : adverseCount > 0 ? 'adverse' : 'success'
 
   return (
@@ -131,6 +144,7 @@ export function AsyncSubagentDock({
         <div className={styles.popover} role="list" aria-label="异步子代理任务列表">
           {orderedItems.map((item) => {
             const tone = statusTone(item.notice.status)
+            const subagent = isSubagentNotice(item.notice)
             return (
               <div key={item.id} className={styles.row} role="listitem">
                 <span className={`${styles.rowIcon} ${styles[tone]}`} aria-hidden="true">
@@ -147,10 +161,16 @@ export function AsyncSubagentDock({
                   )}
                 </span>
                 <span className={styles.rowBody}>
-                  <span className={styles.rowTitle} title={item.notice.title || item.notice.agentName}>
-                    {item.notice.title || item.notice.agentName || '子智能体'}
+                  <span className={styles.rowHead}>
+                    <span className={`${styles.rowKind} ${subagent ? styles.rowKindAgent : styles.rowKindTool}`}>
+                      {subagent ? '子智能体' : '后台工具'}
+                    </span>
+                    <span className={styles.rowTitle} title={item.notice.title || item.notice.agentName}>
+                      {item.notice.title || item.notice.agentName || '子智能体'}
+                    </span>
                   </span>
                   <span className={styles.rowPreview}>
+                    {subagent && item.notice.agentName ? `${item.notice.agentName} · ` : ''}
                     {noticePreview(item.notice)}
                   </span>
                 </span>

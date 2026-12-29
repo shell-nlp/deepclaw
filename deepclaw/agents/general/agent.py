@@ -183,17 +183,17 @@ class GeneralAgent(Agent):
             backend = CubeSandbox()
             logger.info("使用 CubeSandbox 作为后端")
         elif resolved_backend_type == "local_shell":
-            from deepagents.backends.local_shell import LocalShellBackend
+            from deepclaw.sandbox.local_shell import DeepClawLocalShellBackend
 
             # 实际目录按运行用户动态解析，见下方 UserSkillsMiddleware。
             skills = [str(SKILL_RUNTIME_PATH)]
             memory = [str(WORKSPACE_PATH / "AGENTS.md")]
-            backend = LocalShellBackend(
+            backend = DeepClawLocalShellBackend(
                 root_dir=HOME_PATH,
                 virtual_mode=False,
                 inherit_env=True,
             )
-            logger.info("使用 LocalShellBackend 作为后端")
+            logger.info("使用 DeepClawLocalShellBackend 作为后端")
         elif resolved_backend_type == "store":
             # 技能由运行前同步写入 store（见 AgentRunManager），这里只声明 SkillsMiddleware 的读取源。
             skills = [SKILLS_VIRTUAL_ROOT]

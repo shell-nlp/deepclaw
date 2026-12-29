@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any, NotRequired
 
 from deepagents import create_deep_agent
@@ -548,6 +549,57 @@ def test_deepagents_task_defaults_to_background_without_agent_protocol(tmp_path)
             )
             assert sync_run["messages"][-1].content == "parent continued"
             assert await runtime.list_tasks("thread-deep-sync", "user-1") == []
+        finally:
+            await runtime.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_background_task_start_emits_tool_end_for_parent_callback(tmp_path) -> None:
+    """验证后台 task 启动时立即向父图回调回传 on_tool_end，供 AG-UI 发出 TOOL_CALL_RESULT。
+
+    Args:
+        tmp_path: pytest 临时目录。
+    """
+    async def scenario() -> None:
+        """在真实 DeepAgents 图上收集父流 on_tool_end 事件。
+
+        Args:
+            无。
+        """
+        store = SqlBackgroundTaskStore(
+            f"sqlite:///{(tmp_path / 'callback-result.db').as_posix()}"
+        )
+        runtime = BackgroundTaskRuntime(store, timeout_seconds=5, max_concurrent=2)
+        await runtime.startup()
+        try:
+            middleware = BackgroundTaskMiddleware(runtime_provider=lambda: runtime)
+            model = ScriptedModel(mode="deep")
+            graph = create_deep_agent(
+                model=model,
+                middleware=[middleware],
+                state_schema=BackgroundTaskTestState,
+                checkpointer=InMemorySaver(),
+            )
+            config = {
+                "configurable": {
+                    "thread_id": "thread-callback",
+                    "langgraph_auth_user": {"identity": "user-1"},
+                }
+            }
+            outputs = []
+            async for event in graph.astream_events(
+                {"messages": [HumanMessage(content="go")], "user_id": "user-1"},
+                config=config,
+                version="v2",
+            ):
+                if event.get("event") == "on_tool_end" and event.get("name") == "task":
+                    outputs.append(event["data"]["output"])
+            assert len(outputs) == 1
+            assert isinstance(outputs[0], ToolMessage)
+            payload = json.loads(outputs[0].content)
+            assert payload["status"] == "started"
+            assert payload["task_id"]
         finally:
             await runtime.shutdown()
 

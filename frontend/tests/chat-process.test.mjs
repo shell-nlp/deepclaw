@@ -1140,14 +1140,17 @@ test('子代理状态浮层按运行中和已完成显示 Orca 风格条目', ()
       notice: {
         taskId: 'task-1',
         agentName: 'reviewer',
+        toolName: 'task',
         status: 'running',
         title: '检查未提交改动',
       },
     }],
   }))
-  assert.match(runningHtml, /1 个运行中/)
+  assert.match(runningHtml, /子智能体 · 1 个运行中/)
   assert.match(runningHtml, /检查未提交改动/)
   assert.match(runningHtml, /工作中/)
+  assert.match(runningHtml, />子智能体</)
+  assert.match(runningHtml, /reviewer/)
 
 
   const completedHtml = renderToStaticMarkup(React.createElement(AsyncSubagentDock, {
@@ -1157,14 +1160,73 @@ test('子代理状态浮层按运行中和已完成显示 Orca 风格条目', ()
       notice: {
         taskId: 'task-1',
         agentName: 'reviewer',
+        toolName: 'task',
         status: 'success',
         title: '检查未提交改动',
         summary: '发现 1 个问题',
       },
     }],
   }))
-  assert.match(completedHtml, /1 个已完成/)
+  assert.match(completedHtml, /子智能体 · 1 个已完成/)
   assert.match(completedHtml, /发现 1 个问题/)
+  assert.match(completedHtml, />子智能体</)
+})
+
+
+test('异步 task 工具卡片进入分析与执行列表，同时保留底部子智能体胶囊', () => {
+  const history = toHistoryMessages([
+    { id: 'u1', role: 'user', content: '后台检查工作区' },
+    {
+      id: 'a1',
+      role: 'assistant',
+      content: '',
+      toolCalls: [{
+        id: 'task-bg-1',
+        type: 'function',
+        function: {
+          name: 'task',
+          arguments: JSON.stringify({
+            description: '后台检查工作区结构',
+            subagent_type: 'general-purpose',
+            execution_mode: 'async',
+          }),
+        },
+      }],
+    },
+    {
+      id: 't1',
+      role: 'tool',
+      tool_call_id: 'task-bg-1',
+      content: JSON.stringify({
+        status: 'started',
+        task_id: 'bg-1',
+        tool_name: 'task',
+        agent_name: 'general-purpose',
+        title: '后台检查工作区结构',
+        execution_mode: 'async',
+      }),
+    },
+  ])
+  const assistant = history.find((item) => item.role === 'ai')
+  const html = renderToStaticMarkup(React.createElement(ProcessSummary, {
+    msg: assistant,
+    reasoningBlocks: [],
+    isProcessing: false,
+  }))
+  assert.match(html, /异步子智能体/)
+  assert.match(html, /后台检查工作区结构/)
+  assert.match(html, /1 个工具调用/)
+
+  const subagentItems = history
+    .filter((item) => item.role === 'subagent' && item.subagentNotice)
+    .map((item) => ({ id: item.id, notice: item.subagentNotice }))
+  const dockHtml = renderToStaticMarkup(React.createElement(AsyncSubagentDock, {
+    initialExpanded: true,
+    items: subagentItems,
+  }))
+  assert.match(dockHtml, /子智能体 · 1 个运行中/)
+  assert.match(dockHtml, />子智能体</)
+  assert.match(dockHtml, /general-purpose/)
 })
 
 

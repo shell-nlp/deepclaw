@@ -263,6 +263,26 @@ export function escapeHtml(text: string): string {
   return div.innerHTML
 }
 
+/**
+ * 解析工具展示名称；task 按执行模式区分为异步子智能体或子智能体。
+ *
+ * Args:
+ *   toolData: 当前工具调用数据。
+ */
+export function getToolDisplayName(toolData: ToolData): string {
+  const toolCall = toolData.toolCall
+  if (toolCall?.tool_display_name) return toolCall.tool_display_name
+  const name = toolCall?.name || 'tool'
+  if (name === 'task') {
+    const mode = typeof toolCall?.args?.execution_mode === 'string'
+      ? toolCall.args.execution_mode.trim().toLowerCase()
+      : ''
+    return mode === 'sync' ? '子智能体' : '异步子智能体'
+  }
+  if (name.includes('start_async_task')) return '异步子智能体'
+  return name
+}
+
 export function getToolPreview(toolData: ToolData): string {
   const args = toolData.toolCall?.args
   if (!args || typeof args !== 'object') return ''

@@ -4,7 +4,7 @@ import { useState } from 'react'
 
 import styles from '../../ChatInterface.module.css'
 import type { ToolData } from '../utils/types'
-import { formatDuration, getToolPreview } from '../utils'
+import { formatDuration, getToolDisplayName, getToolPreview } from '../utils'
 
 interface ToolCardProps {
   toolData: ToolData
@@ -13,10 +13,7 @@ interface ToolCardProps {
 
 export function ToolCard({ toolData, duration }: ToolCardProps) {
   const [expanded, setExpanded] = useState(false)
-  const toolCallName = toolData.toolCall?.name
-  const toolName =
-    toolData.toolCall?.tool_display_name
-    || (toolCallName === 'task' ? '子智能体' : toolCallName || 'tool')
+  const toolName = getToolDisplayName(toolData)
 
   const argsStr = toolData.toolCall?.args
     ? JSON.stringify(toolData.toolCall.args, null, 2)

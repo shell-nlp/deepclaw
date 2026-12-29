@@ -14,6 +14,7 @@ from langchain.agents.middleware import (
     ToolCallRequest,
 )
 from langchain.tools import ToolRuntime, tool
+from langchain_core.callbacks import AsyncCallbackManager
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables.config import var_child_runnable_config
 from langchain_core.tools import BaseTool
@@ -191,6 +192,48 @@ def _detached_langchain_callbacks() -> Iterator[None]:
         yield
     finally:
         var_child_runnable_config.reset(token)
+
+
+async def _emit_background_task_tool_result(
+    callbacks: Any,
+    *,
+    tool_name: str,
+    tool_call: dict[str, Any],
+    result: ToolMessage,
+) -> None:
+    """把后台任务启动结果回传父图回调，让父 AG-UI 流立即发出 TOOL_CALL_RESULT。
+
+    Args:
+        callbacks: 父图运行配置中的回调管理器。
+        tool_name: 工具名称。
+        tool_call: 当前工具调用载荷。
+        result: 立即返回给父图的 ToolMessage。
+    """
+    if callbacks is None:
+        return
+    try:
+        manager = AsyncCallbackManager.configure(callbacks, None, None)
+        raw_args = tool_call.get("args")
+        args = dict(raw_args) if isinstance(raw_args, dict) else {}
+        tool_call_id = str(tool_call.get("id") or "")
+        run_manager = await manager.on_tool_start(
+            {"name": tool_name, "description": ""},
+            json.dumps(args, ensure_ascii=False),
+            name=tool_name,
+            inputs=args,
+            tool_call_id=tool_call_id,
+        )
+        await run_manager.on_tool_end(
+            result,
+            name=tool_name,
+            tool_call_id=tool_call_id,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(
+            "后台任务启动结果回传父回调失败: tool={} error={}",
+            tool_name,
+            exc,
+        )
 
 
 class BackgroundTaskMiddleware(AgentMiddleware):
@@ -379,6 +422,11 @@ class BackgroundTaskMiddleware(AgentMiddleware):
         # 只在副本里删除 callbacks 无法阻止后台模型调用把事件推回父 AG-UI 流，
         # 因此需要就地剥离该次工具调用配置里的 callbacks。
         runtime_config = runtime_template.config
+        parent_callbacks = (
+            runtime_config.get("callbacks")
+            if isinstance(runtime_config, dict)
+            else None
+        )
         if isinstance(runtime_config, dict):
             runtime_config.pop("callbacks", None)
         config = dict(runtime_config or {})
@@ -431,11 +479,21 @@ class BackgroundTaskMiddleware(AgentMiddleware):
             "execution_mode": EXECUTION_MODE_ASYNC,
             "message": "后台任务已启动，请继续处理其他工作；结果会在后续通知中出现。",
         }
-        return ToolMessage(
+        result = ToolMessage(
             content=json.dumps(payload, ensure_ascii=False),
             tool_call_id=str(request.tool_call.get("id") or ""),
             name=tool_name,
         )
+        # 父图在本中间件里直接拿到了 ToolMessage，没有经过 ToolNode 内部
+        # tool.ainvoke 的 on_tool_end；这里把“已启动”结果回传父回调，
+        # 父 AG-UI 流才能立即发出 TOOL_CALL_RESULT，前端任务胶囊无需等待快照。
+        await _emit_background_task_tool_result(
+            parent_callbacks,
+            tool_name=tool_name,
+            tool_call=tool_call,
+            result=result,
+        )
+        return result
 
     async def abefore_model(self, state: Any, runtime: Runtime) -> dict[str, Any] | None:
         """在模型调用前把已完成的后台任务通知注入父代理消息流。

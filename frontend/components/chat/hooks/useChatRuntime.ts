@@ -530,19 +530,16 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
             ? toolArgs.query
             : undefined
         const isSyncTask = toolName === 'task' && toolArgs.execution_mode === 'sync'
-        const canProduceTaskNotice = !isSyncTask && (
-          toolName === 'task'
-          || toolArgs.execution_mode === 'async'
-          || toolName.includes('start_async_task')
-        )
-        const resultNotice = canProduceTaskNotice
-          ? buildSubagentNoticeFromToolResult(
+        // 以工具结果载荷为准：后台任务句柄（status=started / execution_mode=async）
+        // 到达即生成任务通知；不依赖本帧是否已经拿到 TOOL_CALL_START 的参数。
+        const resultNotice = isSyncTask
+          ? null
+          : buildSubagentNoticeFromToolResult(
             toolName,
             event.content,
             fallbackAgentName,
             fallbackTitle
           )
-          : null
         if (resultNotice) {
           setMessagesAndRef((prev) => mergeAsyncSubagentNotices(prev, [{
             id: 'async_subagent_' + resultNotice.taskId,
