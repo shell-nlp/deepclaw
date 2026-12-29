@@ -825,6 +825,36 @@ export function mergeAsyncSubagentNotices(messages: Message[], notices: Message[
   return merged
 }
 
+/**
+ * 过滤状态快照中不应重新叠加的任务通知。
+ *
+ * 快照会携带线程里历史已完成任务的旧通知，这些任务不属于本轮当前任务列表时
+ * 必须丢弃，否则每次快照都会把已完成任务重新加回底部胶囊。
+ *
+ * Args:
+ *   previous: 当前前端消息列表。
+ *   notices: 从状态快照提取出的通知消息。
+ */
+export function filterSnapshotSubagentNotices(
+  previous: Message[],
+  notices: Message[]
+): Message[] {
+  if (notices.length === 0) return []
+  const trackedTaskIds = new Set(
+    previous.flatMap((message) => (
+      message.role === 'subagent' && message.subagentNotice
+        ? [message.subagentNotice.taskId]
+        : []
+    ))
+  )
+  return notices.filter((notice) => {
+    const taskNotice = notice.subagentNotice
+    if (!taskNotice) return false
+    if (trackedTaskIds.has(taskNotice.taskId)) return true
+    return ['pending', 'running', 'waiting'].includes(taskNotice.status)
+  })
+}
+
 export function toHistoryMessages(
   stateMessages: unknown,
   messageCreatedAt?: unknown,

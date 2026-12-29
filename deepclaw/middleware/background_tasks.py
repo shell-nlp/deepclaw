@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -12,10 +13,11 @@ from langchain.agents.middleware import (
     AgentMiddleware,
     ModelRequest,
     ToolCallRequest,
+    hook_config,
 )
 from langchain.tools import ToolRuntime, tool
 from langchain_core.callbacks import AsyncCallbackManager
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.runnables.config import var_child_runnable_config
 from langchain_core.tools import BaseTool
 from langchain_core.utils.function_calling import convert_to_openai_function
@@ -59,6 +61,7 @@ DEFAULT_SYNC_ONLY_TOOL_NAMES = frozenset(
     }
 )
 ALREADY_ASYNC_TOOL_PREFIXES = ("device_",)
+BACKGROUND_TASK_WAIT_POLL_SECONDS = 0.25
 
 
 def _default_runtime_provider() -> BackgroundTaskScheduler:
@@ -139,6 +142,25 @@ def _resolve_runtime_context(
         user = getattr(server_info, "user", None)
         user_id = _extract_user_id(user)
     return resolved_thread, user_id
+
+
+def _model_finished_without_tools(state: Any) -> bool:
+    """判断最近一次模型响应是否尝试结束当前回合。
+
+    Args:
+        state: 当前 Agent state。
+    """
+    messages = (
+        state.get("messages")
+        if isinstance(state, dict)
+        else getattr(state, "messages", None)
+    )
+    if not isinstance(messages, (list, tuple)):
+        return False
+    for message in reversed(messages):
+        if isinstance(message, AIMessage):
+            return not bool(getattr(message, "tool_calls", None))
+    return False
 
 
 def _derive_task_display(
@@ -494,6 +516,98 @@ class BackgroundTaskMiddleware(AgentMiddleware):
             result=result,
         )
         return result
+
+    @staticmethod
+    async def _wait_until_tasks_terminal(
+        scheduler: BackgroundTaskScheduler,
+        *,
+        parent_thread_id: str,
+        owner_user_id: str,
+    ) -> None:
+        """阻塞等待指定父 Thread 下的全部后台任务进入终态。
+
+        Args:
+            scheduler: 后台任务调度器。
+            parent_thread_id: 父 Thread ID。
+            owner_user_id: 任务所属用户 ID。
+        """
+        while True:
+            tasks = await scheduler.list_tasks(
+                parent_thread_id,
+                owner_user_id,
+                limit=200,
+            )
+            if not any(not task.is_terminal() for task in tasks):
+                return
+            await asyncio.sleep(BACKGROUND_TASK_WAIT_POLL_SECONDS)
+
+    @hook_config(can_jump_to=["model"])
+    def after_model(self, state: Any, runtime: Runtime) -> dict[str, Any] | None:
+        """同步执行路径不在模型响应后阻塞等待后台任务。
+
+        Args:
+            state: 当前 Agent state。
+            runtime: LangGraph Runtime。
+        """
+        return None
+
+    @hook_config(can_jump_to=["model"])
+    async def aafter_model(
+        self,
+        state: Any,
+        runtime: Runtime,
+    ) -> dict[str, Any] | None:
+        """后台任务未全部结束时阻塞主代理收尾，完成后注入通知并继续推理。
+
+        Args:
+            state: 当前 Agent state。
+            runtime: LangGraph Runtime。
+        """
+        if not _model_finished_without_tools(state):
+            return None
+        parent_thread_id, owner_user_id = _resolve_runtime_context(runtime, state=state)
+        if not parent_thread_id or not owner_user_id:
+            return None
+        scheduler = self._runtime_provider()
+        try:
+            tasks = await scheduler.list_tasks(
+                parent_thread_id,
+                owner_user_id,
+                limit=200,
+            )
+            has_active = any(not task.is_terminal() for task in tasks)
+            if not has_active and not any(
+                task.is_terminal() and task.notification_delivered_at is None
+                for task in tasks
+            ):
+                return None
+            if has_active:
+                await self._wait_until_tasks_terminal(
+                    scheduler,
+                    parent_thread_id=parent_thread_id,
+                    owner_user_id=owner_user_id,
+                )
+            claimed = await scheduler.claim_notifications(
+                parent_thread_id=parent_thread_id,
+                owner_user_id=owner_user_id,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "等待后台任务或领取通知失败 thread={} user={} error={}",
+                parent_thread_id,
+                owner_user_id,
+                exc,
+            )
+            return None
+        if not claimed:
+            return None
+        return {
+            "messages": [
+                build_background_task_notification(task)
+                for task in claimed
+            ],
+            "jump_to": "model",
+        }
 
     async def abefore_model(self, state: Any, runtime: Runtime) -> dict[str, Any] | None:
         """在模型调用前把已完成的后台任务通知注入父代理消息流。

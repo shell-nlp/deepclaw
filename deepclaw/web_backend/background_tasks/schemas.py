@@ -33,6 +33,12 @@ class BackgroundTaskResponse(BaseModel):
     updated_at: str | None = None
 
 
+class BackgroundTaskDetailResponse(BackgroundTaskResponse):
+    """单个后台任务的详情响应，包含完整输出正文。"""
+
+    result_text: str | None = None
+
+
 class BackgroundTaskListResponse(BaseModel):
     """父 Thread 下的后台任务列表响应。"""
 

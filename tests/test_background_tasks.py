@@ -156,6 +156,17 @@ async def slow_test_tool(x: int, runtime: ToolRuntime) -> str:
 
 
 @tool
+async def cancellable_test_tool(delay: float = 1.0) -> str:
+    """测试用可取消慢工具。
+
+    Args:
+        delay: 等待秒数。
+    """
+    await asyncio.sleep(delay)
+    return "finished"
+
+
+@tool
 async def ask_user(question: str) -> str:
     """测试用交互工具，模拟必须同步执行的 ask_user。
 
@@ -398,6 +409,7 @@ def test_background_task_middleware_exposes_mode_and_injects_notification(tmp_pa
                     ],
                 ),
                 AIMessage(content="continuing"),
+                AIMessage(content="after background notification"),
             ]
             first = await graph.ainvoke(
                 {
@@ -411,12 +423,20 @@ def test_background_task_middleware_exposes_mode_and_injects_notification(tmp_pa
                     }
                 },
             )
-            assert first["messages"][-1].content == "continuing"
+            assert first["messages"][-1].content == "after background notification"
             tasks = await runtime.list_tasks("thread-2", "user-1")
             assert len(tasks) == 1
             assert tasks[0].tool_name == "slow_test_tool"
             finished = await _wait_for_terminal(runtime, tasks[0].task_id)
             assert finished.result_text == "value=9, thread=thread-2"
+            first_notifications = [
+                get_notification_metadata(message)
+                for message in first["messages"]
+                if get_notification_metadata(message)
+            ]
+            assert len(first_notifications) == 1
+            assert first_notifications[0]["source"] == "background_task"
+            assert first_notifications[0]["data"]["task_id"] == tasks[0].task_id
 
             model.scripted_messages = [AIMessage(content="notified")]
             second = await graph.ainvoke(
@@ -437,8 +457,7 @@ def test_background_task_middleware_exposes_mode_and_injects_notification(tmp_pa
                 for message in second["messages"]
                 if get_notification_metadata(message)
             ]
-            assert notifications
-            assert notifications[0]["source"] == "background_task"
+            assert len(notifications) == 1
             assert notifications[0]["data"]["task_id"] == tasks[0].task_id
 
             model.scripted_messages = [
@@ -511,7 +530,7 @@ def test_deepagents_task_defaults_to_background_without_agent_protocol(tmp_path)
                 {"messages": [HumanMessage(content="go")], "user_id": "user-1"},
                 config=config,
             )
-            assert first["messages"][-1].content == "parent continued"
+            assert first["messages"][-1].content == "notified"
             tasks = await runtime.list_tasks("thread-deep", "user-1")
             assert len(tasks) == 1
             assert tasks[0].tool_name == "task"
@@ -519,6 +538,13 @@ def test_deepagents_task_defaults_to_background_without_agent_protocol(tmp_path)
             finished = await _wait_for_terminal(runtime, tasks[0].task_id)
             assert finished.status == BackgroundTaskStatus.SUCCESS
             assert finished.result_text == "subagent result"
+            first_notices = [
+                get_notification_metadata(message)
+                for message in first["messages"]
+                if get_notification_metadata(message)
+            ]
+            assert len(first_notices) == 1
+            assert first_notices[0]["data"]["task_id"] == tasks[0].task_id
 
             model.scripted_messages = [AIMessage(content="notified")]
             second = await graph.ainvoke(
@@ -531,11 +557,9 @@ def test_deepagents_task_defaults_to_background_without_agent_protocol(tmp_path)
                 for message in second["messages"]
                 if get_notification_metadata(message)
             ]
-            assert any(
-                item["source"] == "background_task"
-                and item["data"]["task_id"] == tasks[0].task_id
-                for item in notices
-            )
+            assert len(notices) == 1
+            assert notices[0]["source"] == "background_task"
+            assert notices[0]["data"]["task_id"] == tasks[0].task_id
 
             model.force_task_sync = True
             sync_run = await graph.ainvoke(
@@ -637,6 +661,8 @@ class StreamingReasoningModel(BaseChatModel):
         """
         last = messages[-1]
         if isinstance(last, HumanMessage):
+            if "background-task-notification" in str(last.content):
+                return AIMessage(content="notified"), "parent-notified-reasoning"
             if "research" in str(last.content):
                 return AIMessage(content="subagent result"), "subagent-reasoning"
             return (
@@ -762,11 +788,183 @@ def test_background_task_subagent_events_do_not_leak_into_parent_stream(tmp_path
             assert "subagent-reasoning" not in reasoning
             assert "parent-reasoning" in reasoning
             assert "parent-final-reasoning" in reasoning
+            assert "parent-notified-reasoning" in reasoning
             tasks = await runtime.list_tasks("thread-stream", "user-1")
             assert len(tasks) == 1
             finished = await _wait_for_terminal(runtime, tasks[0].task_id)
             assert finished.status == BackgroundTaskStatus.SUCCESS
             assert finished.result_text == "subagent result"
+        finally:
+            await runtime.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_background_task_middleware_blocks_final_answer_until_completion(tmp_path) -> None:
+    """验证主代理在后台任务完成前不会结束当前回合，完成后继续生成最终答复。
+
+    Args:
+        tmp_path: pytest 临时目录。
+    """
+    async def scenario() -> None:
+        """执行阻塞等待断言。
+
+        Args:
+            无。
+        """
+        store = SqlBackgroundTaskStore(
+            f"sqlite:///{(tmp_path / 'blocking.db').as_posix()}"
+        )
+        runtime = BackgroundTaskRuntime(store, timeout_seconds=5, max_concurrent=2)
+        await runtime.startup()
+        try:
+            middleware = BackgroundTaskMiddleware(runtime_provider=lambda: runtime)
+            model = ScriptedModel()
+            graph = create_agent(
+                model,
+                tools=[slow_test_tool],
+                middleware=[middleware],
+                state_schema=BackgroundTaskTestState,
+                checkpointer=InMemorySaver(),
+            )
+            model.scripted_messages = [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "slow_test_tool",
+                            "args": {"x": 7, "execution_mode": EXECUTION_MODE_ASYNC},
+                            "id": "block-call",
+                            "type": "tool_call",
+                        }
+                    ],
+                ),
+                AIMessage(content="premature final"),
+                AIMessage(content="final after task done"),
+            ]
+            loop = asyncio.get_running_loop()
+            started = loop.time()
+            result = await graph.ainvoke(
+                {"messages": [HumanMessage(content="run")], "user_id": "user-1"},
+                config={
+                    "configurable": {
+                        "thread_id": "thread-block",
+                        "langgraph_auth_user": {"identity": "user-1"},
+                    }
+                },
+            )
+            elapsed = loop.time() - started
+            assert elapsed >= 0.07
+            assert result["messages"][-1].content == "final after task done"
+            tasks = await runtime.list_tasks("thread-block", "user-1")
+            assert len(tasks) == 1
+            assert tasks[0].is_terminal()
+            assert tasks[0].notification_delivered_at is not None
+            notices = [
+                get_notification_metadata(message)
+                for message in result["messages"]
+                if get_notification_metadata(message)
+            ]
+            assert len(notices) == 1
+            assert notices[0]["data"]["task_id"] == tasks[0].task_id
+        finally:
+            await runtime.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_background_task_user_cancel_wakes_parent_and_notifies(tmp_path) -> None:
+    """验证用户手动停止任务后，等待中的主代理立即被通知并继续收尾。
+
+    Args:
+        tmp_path: pytest 临时目录。
+    """
+    async def scenario() -> None:
+        """执行用户手动停止断言。
+
+        Args:
+            无。
+        """
+        store = SqlBackgroundTaskStore(
+            f"sqlite:///{(tmp_path / 'cancel-wake.db').as_posix()}"
+        )
+        runtime = BackgroundTaskRuntime(store, timeout_seconds=10, max_concurrent=2)
+        await runtime.startup()
+        try:
+            middleware = BackgroundTaskMiddleware(runtime_provider=lambda: runtime)
+            model = ScriptedModel()
+            graph = create_agent(
+                model,
+                tools=[cancellable_test_tool],
+                middleware=[middleware],
+                state_schema=BackgroundTaskTestState,
+                checkpointer=InMemorySaver(),
+            )
+            model.scripted_messages = [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "cancellable_test_tool",
+                            "args": {
+                                "delay": 5,
+                                "execution_mode": EXECUTION_MODE_ASYNC,
+                            },
+                            "id": "cancel-call",
+                            "type": "tool_call",
+                        }
+                    ],
+                ),
+                AIMessage(content="premature final"),
+                AIMessage(content="final after user stop"),
+            ]
+            config = {
+                "configurable": {
+                    "thread_id": "thread-cancel",
+                    "langgraph_auth_user": {"identity": "user-1"},
+                }
+            }
+            run_task = asyncio.create_task(
+                graph.ainvoke(
+                    {"messages": [HumanMessage(content="run")], "user_id": "user-1"},
+                    config=config,
+                )
+            )
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + 3
+            task_record = None
+            while loop.time() < deadline:
+                tasks = await runtime.list_tasks("thread-cancel", "user-1")
+                if tasks:
+                    task_record = tasks[0]
+                    break
+                await asyncio.sleep(0.01)
+            assert task_record is not None
+            cancelled = await runtime.cancel_task(
+                task_record.task_id,
+                owner_user_id="user-1",
+                parent_thread_id="thread-cancel",
+                cancelled_by_user=True,
+            )
+            assert cancelled is not None
+            assert cancelled.status == BackgroundTaskStatus.CANCELLED
+            assert cancelled.error == "用户手动停止了该子代理任务。"
+            assert cancelled.metadata.get("cancelled_by") == "user"
+            result = await asyncio.wait_for(run_task, timeout=3)
+            assert result["messages"][-1].content == "final after user stop"
+            notice_messages = [
+                message
+                for message in result["messages"]
+                if get_notification_metadata(message)
+            ]
+            assert len(notice_messages) == 1
+            metadata = get_notification_metadata(notice_messages[0])
+            assert metadata is not None
+            assert metadata["data"]["task_id"] == task_record.task_id
+            assert metadata["data"]["status"] == "cancelled"
+            notification_text = str(notice_messages[0].content)
+            assert "用户手动停止了该子代理任务。" in notification_text
+            assert "不要自动重试" in notification_text
         finally:
             await runtime.shutdown()
 
@@ -797,6 +995,33 @@ def test_background_task_notification_builder_escapes_result() -> None:
     assert metadata["data"]["task_id"] == "bg-notify"
     assert "&lt;/result&gt;" in str(message.content)
 
+def test_background_task_notification_builder_marks_user_cancel() -> None:
+    """验证用户手动停止任务的通知明确告知主代理不要自动重试。
+
+    Args:
+        无。
+    """
+    task = BackgroundTaskRecord(
+        task_id="bg-user-cancel",
+        parent_thread_id="thread-1",
+        owner_user_id="user-1",
+        tool_name="task",
+        agent_name="reviewer",
+        title="review",
+        status=BackgroundTaskStatus.CANCELLED,
+        error="用户手动停止了该子代理任务。",
+        summary="用户手动停止了该子代理任务。",
+        metadata={"cancelled_by": "user"},
+    )
+    message = build_background_task_notification(task)
+    metadata = get_notification_metadata(message)
+    assert metadata is not None
+    assert metadata["data"]["status"] == "cancelled"
+    text = str(message.content)
+    assert "用户手动停止了该子代理任务。" in text
+    assert "不要自动重试" in text
+
+
 def test_background_task_router_registers_generic_and_compat_paths() -> None:
     """验证通用后台任务路由和旧异步子代理兼容路径都已注册。
 
@@ -807,8 +1032,34 @@ def test_background_task_router_registers_generic_and_compat_paths() -> None:
 
     paths = {getattr(route, "path", "") for route in router.routes}
     assert "/api/agui/background-tasks" in paths
+    assert "/api/agui/background-tasks/{task_id}" in paths
     assert "/api/agui/background-tasks/{task_id}/cancel" in paths
     assert "/api/agui/async-subagents" in paths
+
+
+def test_background_task_detail_response_includes_markdown_result() -> None:
+    """验证后台任务详情响应保留完整 Markdown 输出正文。
+
+    Args:
+        无。
+    """
+    from deepclaw.web_backend.background_tasks.router import _task_detail_response
+
+    task = BackgroundTaskRecord(
+        task_id="bg-detail",
+        parent_thread_id="thread-1",
+        owner_user_id="user-1",
+        tool_name="task",
+        agent_name="reviewer",
+        title="只读测试任务 D",
+        status=BackgroundTaskStatus.SUCCESS,
+        summary="报告（只读，未创建或修改任何文件）",
+        result_text="# 报告\n\n- 未创建或修改任何文件\n",
+    )
+    response = _task_detail_response(task)
+    assert response.task_id == "bg-detail"
+    assert response.summary == "报告（只读，未创建或修改任何文件）"
+    assert response.result_text == "# 报告\n\n- 未创建或修改任何文件\n"
 
 def test_background_task_control_tool_checks_owner_and_returns_result(tmp_path) -> None:
     """验证模型控制工具能读取本人任务结果并隔离其他用户。

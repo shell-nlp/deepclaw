@@ -33,7 +33,7 @@ registerHooks({
     return nextLoad(url, context)
   },
 })
-const { toHistoryMessages, mergeAssistantProcessSnapshot, recordToolDecisions, resumeAssistantMessage, createThreadRuntime, mergeAsyncSubagentNotices } = await import('../components/chat/utils/chatRuntime.ts')
+const { toHistoryMessages, mergeAssistantProcessSnapshot, recordToolDecisions, resumeAssistantMessage, createThreadRuntime, mergeAsyncSubagentNotices, filterSnapshotSubagentNotices } = await import('../components/chat/utils/chatRuntime.ts')
 const { normalizeChatFileLink } = await import('../components/chat/utils/chatFiles.ts')
 const { useChatRuntime } = await import('../components/chat/hooks/useChatRuntime.ts')
 const { getAssistantMessageItems, getAnswerContentBlockIds } = await import('../components/chat/utils/assistantMessage.ts')
@@ -1132,8 +1132,11 @@ test('启动工具与完成通知聚合为同一条子代理任务', () => {
 })
 
 test('子代理状态浮层按运行中和已完成显示 Orca 风格条目', () => {
+  const requestJson = async () => ({})
   const runningHtml = renderToStaticMarkup(React.createElement(AsyncSubagentDock, {
     initialExpanded: true,
+    threadId: 'thread-1',
+    requestJson,
     items: [{
       id: 'task-1',
       createdAt: Date.now(),
@@ -1151,10 +1154,13 @@ test('子代理状态浮层按运行中和已完成显示 Orca 风格条目', ()
   assert.match(runningHtml, /工作中/)
   assert.match(runningHtml, />子智能体</)
   assert.match(runningHtml, /reviewer/)
+  assert.match(runningHtml, />停止<\/button>/)
 
 
   const completedHtml = renderToStaticMarkup(React.createElement(AsyncSubagentDock, {
     initialExpanded: true,
+    threadId: 'thread-1',
+    requestJson,
     items: [{
       id: 'task-1',
       notice: {
@@ -1170,6 +1176,7 @@ test('子代理状态浮层按运行中和已完成显示 Orca 风格条目', ()
   assert.match(completedHtml, /子智能体 · 1 个已完成/)
   assert.match(completedHtml, /发现 1 个问题/)
   assert.match(completedHtml, />子智能体</)
+  assert.doesNotMatch(completedHtml, /停止<\/button>/)
 })
 
 
@@ -1387,4 +1394,41 @@ test('普通工具 execution_mode=async 也进入后台任务浮层', () => {
   assert.equal(subagents[0].subagentNotice.summary, '资料已整理')
 
 
+})
+
+test('状态快照不会把历史已完成任务重新叠加到当前任务列表', () => {
+  const current = [
+    {
+      id: 'async_subagent_running',
+      role: 'subagent',
+      content: '',
+      subagentNotice: { taskId: 'running', agentName: 'general-purpose', toolName: 'task', status: 'running' },
+    },
+    {
+      id: 'async_subagent_done',
+      role: 'subagent',
+      content: '',
+      subagentNotice: { taskId: 'done', agentName: 'general-purpose', toolName: 'task', status: 'success' },
+    },
+  ]
+  const snapshotNotices = [
+    current[0],
+    current[1],
+    {
+      id: 'async_subagent_old',
+      role: 'subagent',
+      content: '',
+      subagentNotice: { taskId: 'old', agentName: 'general-purpose', toolName: 'task', status: 'success' },
+    },
+    {
+      id: 'async_subagent_new',
+      role: 'subagent',
+      content: '',
+      subagentNotice: { taskId: 'new', agentName: 'general-purpose', toolName: 'task', status: 'pending' },
+    },
+  ]
+  const filtered = filterSnapshotSubagentNotices(current, snapshotNotices)
+  assert.deepEqual(filtered.map((item) => item.subagentNotice.taskId), ['running', 'done', 'new'])
+  const merged = mergeAsyncSubagentNotices(current, filtered)
+  assert.deepEqual(merged.map((item) => item.subagentNotice.taskId), ['running', 'done', 'new'])
 })

@@ -561,7 +561,7 @@ export function ChatView({
             <ContextCompressionNotice state={manualCompression} />
           </div>
         ) : null}
-        <AsyncSubagentDock items={subagentItems} />
+        <AsyncSubagentDock items={subagentItems} threadId={sessionId} requestJson={requestJson} />
         <div className={styles.inputContainer}>
           <SlashCommandMenu
             inputValue={inputValue}

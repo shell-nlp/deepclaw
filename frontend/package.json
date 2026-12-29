@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "node --test \"tests/*.test.mjs\""
   },
   "dependencies": {
     "dompurify": "^3.5.0",

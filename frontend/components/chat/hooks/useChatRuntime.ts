@@ -1,6 +1,6 @@
 'use client'
 
-import { KeyboardEvent, useCallback, useEffect } from 'react'
+import { KeyboardEvent, useCallback, useEffect, useRef } from 'react'
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 
 import {
@@ -40,6 +40,7 @@ import {
   createThreadRuntime,
   ensureToolItem,
   extractAsyncSubagentNotices,
+  filterSnapshotSubagentNotices,
   mergeAssistantProcessSnapshot,
   mergeAsyncSubagentNotices,
   recordToolDecisions,
@@ -413,7 +414,10 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
         const userMessageId = (currentRunInputRef.current?.messages as Array<{ id: string }> | undefined)?.[0]?.id
         const notices = extractAsyncSubagentNotices(snapshotMessages)
         if (notices.length > 0) {
-          setMessagesAndRef((prev) => mergeAsyncSubagentNotices(prev, notices))
+          setMessagesAndRef((prev) => {
+            const relevant = filterSnapshotSubagentNotices(prev, notices)
+            return relevant.length > 0 ? mergeAsyncSubagentNotices(prev, relevant) : prev
+          })
         }
         updateAssistantMessage((message) => mergeAssistantProcessSnapshot(
           message, snapshotMessages, userMessageId

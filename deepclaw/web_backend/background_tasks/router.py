@@ -11,6 +11,7 @@ from deepclaw.web_backend.agent.run_store import (
 )
 from deepclaw.web_backend.background_tasks.runtime import get_background_task_runtime
 from deepclaw.web_backend.background_tasks.schemas import (
+    BackgroundTaskDetailResponse,
     BackgroundTaskListResponse,
     BackgroundTaskResponse,
     iso_time,
@@ -44,6 +45,56 @@ def _task_response(task: BackgroundTaskRecord) -> BackgroundTaskResponse:
         created_at=iso_time(task.created_at),
         updated_at=iso_time(task.updated_at),
     )
+
+
+def _task_detail_response(task: BackgroundTaskRecord) -> BackgroundTaskDetailResponse:
+    """把领域任务记录转换为包含完整输出的详情响应。
+
+    Args:
+        task: 后台任务记录。
+    """
+    return BackgroundTaskDetailResponse(
+        **_task_response(task).model_dump(),
+        result_text=task.result_text,
+    )
+
+
+@router.get(
+    "/background-tasks/{task_id}",
+    response_model=BackgroundTaskDetailResponse,
+    summary="查看后台任务详情",
+    description="返回当前用户某个父 Thread 下后台任务的完整输出正文。",
+)
+async def get_background_task(
+    task_id: str,
+    thread_id: str = Query(..., description="父 Thread ID"),
+    actor: CurrentActor = Depends(require_permission("/api/agui/runs", "read")),
+    run_store: RunStore = Depends(get_run_store),
+) -> BackgroundTaskDetailResponse:
+    """查询指定后台任务的完整输出。
+
+    Args:
+        task_id: 后台任务 ID。
+        thread_id: 父 AG-UI Thread ID。
+        actor: 当前已认证用户。
+        run_store: AG-UI Thread 存储。
+    """
+    parent = await get_or_backfill_thread(
+        run_store,
+        thread_id,
+        user_id=_actor_user_id(actor),
+    )
+    if parent is None:
+        raise HTTPException(status_code=404, detail="Thread 不存在。")
+    runtime = get_background_task_runtime()
+    task = await runtime.get_task(
+        task_id,
+        owner_user_id=parent.owner_user_id,
+        parent_thread_id=thread_id,
+    )
+    if task is None:
+        raise HTTPException(status_code=404, detail="后台任务不存在。")
+    return _task_detail_response(task)
 
 
 @router.get(
@@ -121,6 +172,7 @@ async def cancel_background_task(
         task_id,
         owner_user_id=parent.owner_user_id,
         parent_thread_id=thread_id,
+        cancelled_by_user=True,
     )
     if task is None:
         raise HTTPException(status_code=404, detail="后台任务不存在。")

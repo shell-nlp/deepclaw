@@ -180,6 +180,16 @@ def build_background_task_notification(task: BackgroundTaskRecord) -> HumanMessa
         )
     if task.status == BackgroundTaskStatus.SUCCESS:
         next_step = "任务已经完成。请结合结果继续处理，必要时向用户说明。"
+    elif (
+        task.status == BackgroundTaskStatus.CANCELLED
+        and task.metadata.get("cancelled_by") == "user"
+    ):
+        next_step = (
+            "该子智能体任务已被用户手动停止。请尊重用户决定，不要自动重试同一任务；"
+            "请向用户说明已停止，并等待用户进一步指示。"
+        )
+    elif task.status == BackgroundTaskStatus.CANCELLED:
+        next_step = "任务已取消。请根据情况决定是否重试或告知用户。"
     else:
         next_step = "任务未成功完成。请根据错误信息决定重试、换方案或告知用户。"
     blocks.append({"type": "text", "text": next_step})

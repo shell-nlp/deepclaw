@@ -103,6 +103,7 @@ class BackgroundTaskScheduler(Protocol):
         *,
         owner_user_id: str | None = None,
         parent_thread_id: str | None = None,
+        cancelled_by_user: bool = False,
     ) -> BackgroundTaskRecord | None:
         """取消后台任务。
 
@@ -110,6 +111,7 @@ class BackgroundTaskScheduler(Protocol):
             task_id: 后台任务 ID。
             owner_user_id: 可选的归属用户过滤条件。
             parent_thread_id: 可选的父 Thread 过滤条件。
+            cancelled_by_user: 是否由用户手动停止。
         """
 
     async def claim_notifications(

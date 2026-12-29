@@ -7,6 +7,10 @@ export const AGUI_THREAD_RUNS_API_PATH = (threadId: string) =>
   `/api/agui/threads/${encodeURIComponent(threadId)}/runs`
 export const AGUI_BACKGROUND_TASKS_API_PATH = (threadId: string) =>
   `/api/agui/background-tasks?thread_id=${encodeURIComponent(threadId)}`
+export const AGUI_BACKGROUND_TASK_DETAIL_API_PATH = (threadId: string, taskId: string) =>
+  `/api/agui/background-tasks/${encodeURIComponent(taskId)}?thread_id=${encodeURIComponent(threadId)}`
+export const AGUI_BACKGROUND_TASK_CANCEL_API_PATH = (threadId: string, taskId: string) =>
+  `/api/agui/background-tasks/${encodeURIComponent(taskId)}/cancel?thread_id=${encodeURIComponent(threadId)}`
 export const AGUI_ASYNC_SUBAGENTS_API_PATH = (threadId: string) =>
   `/api/agui/async-subagents?thread_id=${encodeURIComponent(threadId)}`
 export const AGUI_THREAD_STATE_API_PATH = (threadId: string) =>

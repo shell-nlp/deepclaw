@@ -457,6 +457,7 @@ class BackgroundTaskRuntime:
         *,
         owner_user_id: str | None = None,
         parent_thread_id: str | None = None,
+        cancelled_by_user: bool = False,
     ) -> BackgroundTaskRecord | None:
         """取消后台任务并尝试终止当前进程内执行。
 
@@ -464,6 +465,7 @@ class BackgroundTaskRuntime:
             task_id: 后台任务 ID。
             owner_user_id: 可选的归属用户过滤条件。
             parent_thread_id: 可选的父 Thread 过滤条件。
+            cancelled_by_user: 是否由用户手动停止。
         """
         task = await self.get_task(
             task_id,
@@ -476,7 +478,12 @@ class BackgroundTaskRuntime:
             return task
         now = time.time()
         task.status = BackgroundTaskStatus.CANCELLED
-        task.error = "任务已取消。"
+        if cancelled_by_user:
+            task.error = "用户手动停止了该子代理任务。"
+            task.metadata = {**task.metadata, "cancelled_by": "user"}
+        else:
+            task.error = "任务已取消。"
+        task.summary = clip_text(task.error, 240)
         task.updated_at = now
         task.heartbeat_at = now
         task.finished_at = now
