@@ -195,6 +195,22 @@ async def _resolve_payload_runtime_mode(
     return requested
 
 
+def _allowed_state_keys_for_mode(agent: type, runtime_mode: str) -> set[str]:
+    """按运行模式计算允许客户端提交的 state 字段。
+
+    Args:
+        agent: 目标智能体类。
+        runtime_mode: 当前 Thread 固定的运行模式。
+
+    Returns:
+        过滤掉非深度模式不可用字段后的 state 字段集合。
+    """
+    allowed = set(agent.allowed_state_keys)
+    if runtime_mode != "deep":
+        allowed.discard("selected_skills")
+    return allowed
+
+
 async def _resolve_run_manager(
     *,
     request: Request,
@@ -370,7 +386,7 @@ async def create_run(
         payload,
         request,
         actor,
-        agent.allowed_state_keys,
+        _allowed_state_keys_for_mode(agent, runtime_mode),
     )
 
 
@@ -455,7 +471,7 @@ async def resume_run(
         payload,
         request,
         actor,
-        agent.allowed_state_keys,
+        _allowed_state_keys_for_mode(agent, manager.runtime_mode),
     )
 
 

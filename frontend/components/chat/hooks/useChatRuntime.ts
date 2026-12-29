@@ -25,7 +25,10 @@ import {
 import { generateMessageId, getApiUrl, stringifyToolContent } from '../utils'
 import { redirectToLogin } from '../utils/auth'
 import { CHAT_ATTACHMENTS_HEADING } from '../utils/chatFiles'
-import { extractSelectedSkillNames } from '../utils/slashMenu'
+import {
+  availableSkillsForRuntimeMode,
+  extractSelectedSkillNames,
+} from '../utils/slashMenu'
 import {
   ChatRequestError,
   appendContentToken,
@@ -1282,7 +1285,10 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
         // 显式写入空值，覆盖线程里上次持久化的知识库状态，确保关闭时模型看不到检索工具。
         knowledge_enabled: knowledgeActive,
         index_names: knowledgeActive ? knowledgeIndexNames : [],
-        selected_skills: extractSelectedSkillNames(query, skills),
+        selected_skills: extractSelectedSkillNames(
+          query,
+          availableSkillsForRuntimeMode(runtimeMode, skills),
+        ),
       }
       const runInput = createAgUiRunInput({
         agentId: selectedAgentId,

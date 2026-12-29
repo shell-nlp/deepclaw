@@ -280,7 +280,7 @@ def test_create_run_validates_selected_skills(monkeypatch):
 
     monkeypatch.setattr(skill_manager, "list_skills", fake_list_skills)
     client, manager, _ = build_client()
-    body = payload(agent_id="agent")
+    body = payload(agent_id="agent", runtime_mode="deep")
     body["state"] = {"selected_skills": ["personal", " shared ", "personal"]}
 
     response = client.post("/api/agui/runs", json=body)
@@ -288,7 +288,10 @@ def test_create_run_validates_selected_skills(monkeypatch):
     assert response.status_code == 202
     assert manager.created.state["selected_skills"] == ["personal", "shared"]
 
-    empty = client.post("/api/agui/runs", json=payload(agent_id="agent"))
+    empty = client.post(
+        "/api/agui/runs",
+        json=payload(agent_id="agent", runtime_mode="deep"),
+    )
     assert empty.status_code == 202
     assert manager.created.state["selected_skills"] == []
 
@@ -300,6 +303,18 @@ def test_create_run_validates_selected_skills(monkeypatch):
 
     body["state"] = {"selected_skills": "personal"}
     assert client.post("/api/agui/runs", json=body).status_code == 422
+
+    standard = payload(agent_id="agent")
+    standard["state"] = {"selected_skills": ["personal"]}
+    standard_response = client.post("/api/agui/runs", json=standard)
+    assert standard_response.status_code == 202
+    assert "selected_skills" not in manager.created.state
+
+    rag = payload(agent_id="rag")
+    rag["state"] = {"selected_skills": ["personal"]}
+    rag_response = client.post("/api/agui/runs", json=rag)
+    assert rag_response.status_code == 202
+    assert "selected_skills" not in manager.created.state
 
 
 def test_create_run_rejects_unknown_agent():

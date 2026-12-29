@@ -254,9 +254,11 @@ export function AgentConfigView({
           </section>
 
           <footer className={styles.footer}>
-            <span className={dirty ? styles.dirty : styles.savedState}>
-              {dirty ? '有未保存的更改' : `当前版本 v${saved_config?.revision ?? 1}`}
-            </span>
+            {dirty ? (
+              <span className={styles.dirty}>有未保存的更改</span>
+            ) : (
+              <span aria-hidden="true" />
+            )}
             <button
               type="button"
               className={styles.saveButton}

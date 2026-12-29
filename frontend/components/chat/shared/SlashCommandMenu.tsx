@@ -5,6 +5,7 @@ import type { SkillRecord } from '../utils/types'
 
 export {
   SLASH_COMMANDS,
+  availableSkillsForRuntimeMode,
   extractSelectedSkillNames,
   filterSlashCommands,
   filterSlashMenuItems,

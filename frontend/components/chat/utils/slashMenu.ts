@@ -24,6 +24,20 @@ const LEADING_OR_SPACED_SKILL_TOKEN =
   /(?:^|\s)\/([^\s/，。；：！？、,.!?;:)\]}"']+)/g
 
 /**
+ * 按运行模式返回当前可用的技能列表。
+ *
+ * Args:
+ *   runtimeMode: 当前会话运行模式。
+ *   skills: 当前用户可见的技能列表。
+ */
+export function availableSkillsForRuntimeMode(
+  runtimeMode: string,
+  skills: readonly SkillRecord[],
+): SkillRecord[] {
+  return runtimeMode === 'deep' ? [...skills] : []
+}
+
+/**
  * 从输入框末尾提取斜杠菜单查询词。
  *
  * Args:

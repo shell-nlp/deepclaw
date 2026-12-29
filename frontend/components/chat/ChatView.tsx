@@ -12,6 +12,7 @@ import { MessageActions } from './cards/MessageActions'
 import { ComposerSkillChip } from './shared/ComposerSkillChip'
 import {
   SlashCommandMenu,
+  availableSkillsForRuntimeMode,
   filterSlashMenuItems,
   replaceSlashQuery,
   splitLeadingSkillTokens,
@@ -222,12 +223,14 @@ export function ChatView({
   const [manualCompression, setManualCompression] = useState<ContextCompressionState | null>(null)
   const [manualCompressionBusy, setManualCompressionBusy] = useState(false)
   const manualCompressionTimer = useRef<number | null>(null)
-  const slashItems = filterSlashMenuItems(inputValue, skills, runtimeMode === 'deep')
+  const deepRuntime = runtimeMode === 'deep'
+  const activeSkills = availableSkillsForRuntimeMode(runtimeMode, skills)
+  const slashItems = filterSlashMenuItems(inputValue, activeSkills, deepRuntime)
   const visibleSlashItems = slashMenuDismissed ? [] : slashItems
   const activeSlashItem = visibleSlashItems[
     Math.min(activeSlashCommandIndex, Math.max(0, visibleSlashItems.length - 1))
   ]
-  const composerSkills = splitLeadingSkillTokens(inputValue, skills)
+  const composerSkills = splitLeadingSkillTokens(inputValue, activeSkills)
 
   useEffect(() => () => {
     if (manualCompressionTimer.current !== null) {
@@ -463,7 +466,7 @@ export function ChatView({
                       {formatMessageTime(msg)}
                     </span>
                   </div>
-                  <UserMessageBody message={msg} skills={skills} />
+                  <UserMessageBody message={msg} skills={activeSkills} />
                   {renderUserActions(msg)}
                 </>
               ) : (
@@ -481,7 +484,7 @@ export function ChatView({
                     toolCallDurations={toolCallDurations}
                     isProcessing={isProcessing && msg.id === currentAssistantMessageId}
                     showTokenUsage={msg.id === latestAssistantMessageId}
-                    skills={skills}
+                    skills={activeSkills}
                     onRecommendedQuestion={onRecommendedQuestion}
                     onRetryMessage={onRetryMessage}
                   />
@@ -542,8 +545,8 @@ export function ChatView({
             inputValue={inputValue}
             activeIndex={Math.min(activeSlashCommandIndex, Math.max(0, visibleSlashItems.length - 1))}
             isProcessing={isProcessing || messages.length === 0 || manualCompressionBusy}
-            skills={skills}
-            canCompact={runtimeMode === 'deep'}
+            skills={activeSkills}
+            canCompact={deepRuntime}
             onActiveIndexChange={setActiveSlashCommandIndex}
             onSelect={selectSlashItem}
           />

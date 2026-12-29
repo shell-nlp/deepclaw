@@ -60,7 +60,6 @@ class GeneralAgent(Agent):
             CronMiddleware,
             MCPMiddleware,
             RecommendedQuestionsMiddleware,
-            SkillSelectionMiddleware,
         )
         from deepclaw.middleware.chart import ChartMiddleware
         from deepclaw.middleware.device_tools import DeviceToolsMiddleware
@@ -79,7 +78,6 @@ class GeneralAgent(Agent):
             BusinessMiddleware(),
             CronMiddleware(),
             MCPMiddleware(),
-            SkillSelectionMiddleware(),
             DeviceToolsMiddleware(),
             HumanInTheLoopMiddleware(
                 interrupt_on={
@@ -220,12 +218,14 @@ class GeneralAgent(Agent):
             middleware.insert(device_index, DeferredToolMiddleware())
 
         if deep_agent:
+            from deepclaw.middleware import SkillSelectionMiddleware
             from deepclaw.middleware.deep_agent_prompt import (
                 DeepAgentPromptMiddleware,
             )
 
             middleware.extend(
                 [
+                    SkillSelectionMiddleware(),
                     DeepAgentPromptMiddleware(),
                 ]
             )

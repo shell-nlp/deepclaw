@@ -45,6 +45,7 @@ const { ChannelJobList } = await import('../components/chat/management/ChannelJo
 const { DevicePicker } = await import('../components/chat/shared/DevicePicker.tsx')
 const {
   SlashCommandMenu,
+  availableSkillsForRuntimeMode,
   filterSlashCommands,
   filterSlashMenuItems,
   replaceSlashQuery,
@@ -246,6 +247,8 @@ test('斜杠菜单同时展示命令与已启用技能，并输出结构化技�
     filterSlashMenuItems('/', skills).map((item) => item.kind === 'command' ? item.command.name : `/${item.skill.skill_name}`),
     ['/compact', '/new', '/draft', '/report'],
   )
+  assert.deepEqual(availableSkillsForRuntimeMode('standard', skills), [])
+  assert.deepEqual(availableSkillsForRuntimeMode('deep', skills), skills)
   assert.deepEqual(
     filterSlashMenuItems('请写 /rep', skills).map((item) => item.kind),
     ['skill'],
