@@ -1327,6 +1327,12 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     const userMessageId = generateMessageId()
     const userMessageCreatedAt = Date.now()
     if (!regenerate) {
+      setMessagesAndRef((prev) => prev.filter(
+        (message) =>
+          message.role !== 'subagent'
+          || !message.subagentNotice
+          || !['success', 'error', 'timeout', 'cancelled'].includes(message.subagentNotice.status)
+      ))
       addMessage({
         id: userMessageId,
         role: 'user',

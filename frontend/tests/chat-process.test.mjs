@@ -1226,7 +1226,7 @@ test('异步 task 工具卡片进入分析与执行列表，同时保留底部�
   }))
   assert.match(dockHtml, /子智能体 · 1 个运行中/)
   assert.match(dockHtml, />子智能体</)
-  assert.match(dockHtml, /general-purpose/)
+  assert.doesNotMatch(dockHtml, /general-purpose/)
 })
 
 

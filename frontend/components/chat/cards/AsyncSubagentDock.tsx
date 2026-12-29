@@ -170,7 +170,9 @@ export function AsyncSubagentDock({
                     </span>
                   </span>
                   <span className={styles.rowPreview}>
-                    {subagent && item.notice.agentName ? `${item.notice.agentName} · ` : ''}
+                    {subagent && item.notice.agentName && item.notice.agentName !== 'general-purpose'
+                      ? `${item.notice.agentName} · `
+                      : ''}
                     {noticePreview(item.notice)}
                   </span>
                 </span>
