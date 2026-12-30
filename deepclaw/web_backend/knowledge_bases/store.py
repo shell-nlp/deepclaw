@@ -17,9 +17,9 @@ from deepclaw.utils.db import (
     build_async_sessionmaker,
     create_async_engine_from_url,
     create_metadata_tables,
-    uses_managed_postgres,
+    uses_managed_database,
 )
-from deepclaw.web_backend.db import resolve_metadata_db_url, should_import_home_sqlite
+from deepclaw.web_backend.db import resolve_database_url, should_import_home_sqlite
 from deepclaw.web_backend.knowledge_bases.models import (
     KnowledgeBaseDocumentMetadata,
     KnowledgeBaseMetadata,
@@ -438,7 +438,7 @@ class SQLModelKnowledgeBaseMetadataStore:
     def __init__(self, db_url: str | None = None):
         should_import_home_db = db_url is None
         if db_url is None:
-            db_url = resolve_metadata_db_url()
+            db_url = resolve_database_url()
 
         self.db_url = db_url
         self.engine = create_async_engine_from_url(db_url)
@@ -465,7 +465,7 @@ class SQLModelKnowledgeBaseMetadataStore:
         async with self._init_lock:
             if self._init_done:
                 return
-            if not uses_managed_postgres(self.db_url):
+            if not uses_managed_database(self.db_url):
                 async with self.engine.begin() as conn:
                     if self.db_url.startswith("postgresql"):
                         await conn.execute(text("SELECT pg_advisory_xact_lock(787017331)"))

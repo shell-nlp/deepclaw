@@ -16,13 +16,33 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.pool import NullPool
 
 from deepclaw.settings import settings
-from deepclaw.utils.db import postgres_conninfo
+from deepclaw.utils.db import database_backend, postgres_conninfo
 from deepclaw.web_backend.postgres_bootstrap import initialize_postgres
+
+
+def _postgres_database_url() -> str:
+    """读取并校验 PostgreSQL 专用迁移使用的 DATABASE_URL。
+
+    Args:
+        无。
+
+    Returns:
+        PostgreSQL 类型的 DATABASE_URL。
+
+    Raises:
+        RuntimeError: 未配置或不是 PostgreSQL 类型的 DATABASE_URL 时抛出。
+    """
+    database_url = settings.DATABASE_URL
+    if not database_url:
+        raise RuntimeError("PostgreSQL 迁移要求设置 PostgreSQL 类型的 DATABASE_URL。")
+    if database_backend(database_url) != "postgresql":
+        raise RuntimeError("PostgreSQL 迁移当前只支持 PostgreSQL 类型的 DATABASE_URL。")
+    return database_url
 
 
 def _migration_config() -> Config:
     """定位随应用版本分发的 Alembic 迁移。"""
-    config = Config(attributes={"schema": settings.PG_DATABASE_SCHEMA or "public"})
+    config = Config(attributes={"schema": settings.DATABASE_SCHEMA or "public"})
     config.set_main_option("script_location", str(Path(__file__).with_name("migrations")))
     return config
 
@@ -60,9 +80,7 @@ def _run(*, upgrade: bool) -> None:
     Args:
         upgrade: 是否应用迁移。
     """
-    database_url = settings.PG_DATABASE_URL
-    if not database_url:
-        raise RuntimeError("生产数据库迁移要求设置 PG_DATABASE_URL。")
+    database_url = _postgres_database_url()
     config = _migration_config()
     schema = config.attributes["schema"]
     engine = create_engine(
@@ -102,13 +120,12 @@ def check_postgres_version() -> None:
 
 def migrate_postgres() -> None:
     """执行数据库初始化和版本迁移，供一次性发布任务使用。"""
-    if not settings.PG_DATABASE_URL:
-        raise RuntimeError("数据库迁移要求设置 PG_DATABASE_URL。")
+    database_url = _postgres_database_url()
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
     with asyncio.Runner(loop_factory=loop_factory) as runner:
         runner.run(initialize_postgres(
-            settings.PG_DATABASE_URL,
-            settings.PG_DATABASE_SCHEMA,
+            database_url,
+            settings.DATABASE_SCHEMA,
             enable_vector_store=settings.VECTOR_STORE_BACKEND == "pgsql",
         ))
     _run(upgrade=True)

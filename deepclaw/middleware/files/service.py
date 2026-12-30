@@ -27,9 +27,9 @@ from deepclaw.settings import settings
 from deepclaw.utils.db import (
     build_async_sessionmaker,
     create_async_engine_from_url,
-    uses_managed_postgres,
+    uses_managed_database,
 )
-from deepclaw.web_backend.db import resolve_metadata_db_url
+from deepclaw.web_backend.db import resolve_database_url
 
 BUCKET = "chat-files"
 SUMMARY_FILENAME = "summary-v1.json"
@@ -156,7 +156,7 @@ class FileService:
         async with self._lock:
             if self._initialized:
                 return
-            if not uses_managed_postgres(self.db_url):
+            if not uses_managed_database(self.db_url):
                 async with self.engine.begin() as connection:
                     if connection.dialect.name == "postgresql":
                         await connection.execute(text("SELECT pg_advisory_xact_lock(44587231)"))
@@ -493,7 +493,7 @@ def get_file_service() -> FileService:
     Args:
         无。
     """
-    return FileService(resolve_metadata_db_url(), create_object_storage(settings))
+    return FileService(resolve_database_url(), create_object_storage(settings))
 
 
 async def close_file_service() -> None:

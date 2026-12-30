@@ -3,6 +3,8 @@
 from psycopg import AsyncConnection, OperationalError, sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+from deepclaw.utils.db import postgres_libpq_url
+
 
 async def initialize_postgres(
     database_url: str, schema_name: str | None, *, enable_vector_store: bool,
@@ -14,12 +16,12 @@ async def initialize_postgres(
         schema_name: 可选的应用 schema。
         enable_vector_store: 是否在目标库初始化向量检索所需扩展。
     """
-    database_url = database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+    database_url = postgres_libpq_url(database_url)
     connection_parameters = conninfo_to_dict(database_url)
     connect_timeout = int(connection_parameters.get("connect_timeout", 5))
     database_name = connection_parameters.get("dbname")
     if not database_name:
-        raise RuntimeError("PG_DATABASE_URL 必须指定目标数据库名。")
+        raise RuntimeError("PostgreSQL 类型的 DATABASE_URL 必须指定目标数据库名。")
     try:
         conn = await AsyncConnection.connect(database_url, connect_timeout=connect_timeout)
     except OperationalError:

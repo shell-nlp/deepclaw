@@ -81,7 +81,7 @@ def auth_migration_home(tmp_path, monkeypatch):
         monkeypatch.setattr(auth_store_module, "HOME_PATH", migration_home)
         monkeypatch.setattr(db_module, "HOME_PATH", migration_home)
         monkeypatch.setattr(
-            db_module, "settings", SimpleNamespace(PG_DATABASE_URL=None, SQLITE_DB_PATH=None)
+            db_module, "settings", SimpleNamespace(DATABASE_URL=None, DATABASE_MANAGED_MIGRATIONS=False)
         )
         yield migration_home
 
@@ -237,7 +237,7 @@ def test_auth_store_defaults_to_pg_database_url_when_configured(monkeypatch):
         db_module,
         "settings",
         SimpleNamespace(
-            PG_DATABASE_URL="postgresql://admin:admin@localhost:55432/deepclaw"
+            DATABASE_URL="postgresql://admin:admin@localhost:55432/deepclaw"
         ),
     )
     monkeypatch.setattr(

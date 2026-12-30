@@ -98,7 +98,7 @@ Windows 安装版通过 Rust 更新模块连接已配对服务器的 `/api/devic
 
 | 项目 | 当前实现 |
 | --- | --- |
-| 数据库 | 配置 `PG_DATABASE_URL` 时共享 PostgreSQL；本地回退统一业务元数据库 `.deepclaw/deepclaw.db` |
+| 数据库 | 配置 PostgreSQL 类型的 `DATABASE_URL` 时共享 PostgreSQL；未配置时统一使用本地 SQLite `.deepclaw/deepclaw.db` |
 | 任务路由 | 数据库队列，每连接约 1 秒轮询；暂不依赖 Redis |
 | 连接 | 数据库原子连接租约，同一设备只接收一个活动连接；心跳与连接标识防止旧连接覆盖 |
 | 凭据 | 五分钟高熵单次配对码；设备专用令牌，服务端只存散列；Windows 由 DPAPI 加密保存，Linux 由系统 Secret Service 保存 |

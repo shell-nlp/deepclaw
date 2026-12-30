@@ -6,7 +6,7 @@ from deepclaw.utils.db import (
     build_async_sessionmaker,
     create_async_engine_from_url,
     create_metadata_tables,
-    uses_managed_postgres,
+    uses_managed_database,
 )
 from deepclaw.web_backend.auth.models import AuthUser
 from deepclaw.web_backend.auth.rbac.models import (
@@ -16,7 +16,7 @@ from deepclaw.web_backend.auth.rbac.models import (
     RbacRoleRule,
     utc_now,
 )
-from deepclaw.web_backend.db import resolve_metadata_db_url
+from deepclaw.web_backend.db import resolve_database_url
 
 _store: "RbacPolicyStore | None" = None
 
@@ -47,8 +47,8 @@ class RbacPolicyStore:
     def __init__(self, db_url: str | None = None, auth_db_url: str | None = None) -> None:
         from sqlalchemy.pool import NullPool
 
-        self.db_url = db_url or resolve_metadata_db_url()
-        self.auth_db_url = auth_db_url or resolve_metadata_db_url()
+        self.db_url = db_url or resolve_database_url()
+        self.auth_db_url = auth_db_url or resolve_database_url()
         self._same_auth_database = self.db_url == self.auth_db_url
         # 策略可能在任何事件循环中读取，NullPool 避免连接绑定到已关闭的循环。
         self.engine = create_async_engine_from_url(
@@ -63,7 +63,7 @@ class RbacPolicyStore:
         Args:
             无。
         """
-        if uses_managed_postgres(self.db_url):
+        if uses_managed_database(self.db_url):
             return
 
         async with self.engine.begin() as connection:

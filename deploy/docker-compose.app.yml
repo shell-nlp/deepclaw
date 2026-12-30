@@ -5,7 +5,7 @@ x-backend: &backend
   env_file:
     - path: ${BACKEND_ENV_FILE:-${DEFAULT_BACKEND_ENV_FILE:-deploy/environments/pro/backend.env}}
   environment:
-    PG_DATABASE_MANAGED_MIGRATIONS: "true"
+    DATABASE_MANAGED_MIGRATIONS: "true"
   networks:
     - application
 
@@ -20,7 +20,7 @@ services:
     <<: *backend
     restart: unless-stopped
     environment:
-      PG_DATABASE_MANAGED_MIGRATIONS: "true"
+      DATABASE_MANAGED_MIGRATIONS: "true"
       HOST: "0.0.0.0"
       PORT: "7869"
       SYSTEM_LOG_DIR: /var/log/deepclaw

@@ -11,9 +11,9 @@ from deepclaw.model_config import apply_active_model_config, load_initial_model_
 from deepclaw.utils.db import (
     build_async_sessionmaker,
     create_async_engine_from_url,
-    uses_managed_postgres,
+    uses_managed_database,
 )
-from deepclaw.web_backend.db import resolve_metadata_db_url
+from deepclaw.web_backend.db import resolve_database_url
 
 
 class ModelCatalog(SQLModel, table=True):
@@ -60,7 +60,7 @@ class ModelCatalogStore:
                     await session.exec(text("BEGIN IMMEDIATE"))
                 else:
                     await session.exec(text("SELECT pg_advisory_xact_lock(1938317041)"))
-                if not uses_managed_postgres(self.db_url):
+                if not uses_managed_database(self.db_url):
                     await connection.run_sync(ModelCatalog.__table__.create, checkfirst=True)
                 row = (await session.exec(select(ModelCatalog).where(ModelCatalog.id == 1))).first()
                 if row is None:
@@ -128,7 +128,7 @@ def get_model_catalog_store() -> ModelCatalogStore:
     Args:
         无。
     """
-    return ModelCatalogStore(resolve_metadata_db_url())
+    return ModelCatalogStore(resolve_database_url())
 
 
 async def find_chat_model(model_id: str | None) -> dict[str, Any] | None:

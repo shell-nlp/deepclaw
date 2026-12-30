@@ -13,7 +13,7 @@ def test_resolve_database_url_falls_back_to_settings(monkeypatch):
     monkeypatch.setattr(
         nl2sql_module,
         "settings",
-        SimpleNamespace(PG_DATABASE_URL="postgresql://settings-host:5432/app"),
+        SimpleNamespace(DATABASE_URL="postgresql://settings-host:5432/app"),
         raising=False,
     )
     monkeypatch.setattr(nl2sql_module, "DATABASE_URL", None, raising=False)

@@ -66,7 +66,7 @@ checkpoint 统一持久化，前后端分离部署（前端通过 pnpm 独立启
 | 多执行后端 | 支持 `local_shell`、`store`、`opensandbox`、`cube_sandbox` 四种执行模式 |
 | 多用户沙箱隔离 | `opensandbox` 模式下每个用户拥有独立的 OpenSandbox 容器，工作区与会话历史隔离，公共技能/记忆可按配置共享 |
 | 前端界面 | Next.js + React 聊天 UI，构建后由 FastAPI 的 `/` 统一托管 |
-| 可观测性 | 可选接入 Phoenix tracing、Postgres 长期记忆和 Tavily 搜索 |
+| 可观测性 | 可选接入 Phoenix tracing 和 Tavily 搜索；会话状态默认本地 SQLite 持久化，多实例可切 PostgreSQL 共享 |
 
 ## 界面预览
 
@@ -178,7 +178,7 @@ checkpoint 统一持久化，前后端分离部署（前端通过 pnpm 独立启
 | 智能体 | LangGraph, LangChain, DeepAgents, ag-ui-langgraph |
 | 协议 | AG-UI（HTTP + SSE） |
 | RAG | PostgreSQL + pgvector + pg_search，或 Elasticsearch（Dense Vector + BM25），检索统一走 BM25 + 向量 + RRF 混合检索 |
-| 状态存储 | LangGraph checkpoint（PostgreSQL / 内存）、Run/Thread 事件表（PostgreSQL / SQLite / 内存）、AsyncPostgresStore / InMemoryStore |
+| 状态存储 | LangGraph checkpoint 与 Store（PostgreSQL / SQLite）、Run/Thread 事件表（PostgreSQL / SQLite） |
 | 前端 | Next.js 15, React 19, TypeScript, CSS Modules |
 | 执行后端 | Local Shell, Store Backend, OpenSandbox（Docker 容器沙箱）, CubeSandbox（E2B 兼容 MicroVM） |
 | 认证 | 不透明访问令牌（`hashlib.scrypt` 密码哈希 + SHA-256 令牌哈希）；OIDC 单点登录基于 authlib |
@@ -427,12 +427,14 @@ EMBEDDING_MODEL_NAME=qwen3-embedding
 存储与检索按部署形态配置：
 
 ```dotenv
-# 只跑通用 Agent：可以不配 PostgreSQL，Run/Thread/检查点使用内存，重启即丢失
+# 只跑通用 Agent：可以不配 PostgreSQL，Run/Thread/检查点/长期记忆默认落本地 SQLite，重启保留
 # 知识库/RAG 需要向量库，二选一：
 
 # 方案 A：PostgreSQL + pgvector
-PG_DATABASE_URL=postgresql://admin:admin@localhost:5432/deepclaw
+DATABASE_URL=postgresql://admin:admin@localhost:5432/deepclaw
 VECTOR_STORE_BACKEND=pgsql
+
+# SQLite 示例（PostgreSQL 可省略）：DATABASE_URL=sqlite:///D:/deepclaw-data/deepclaw.db
 
 # 方案 B：Elasticsearch
 # VECTOR_STORE_BACKEND=elasticsearch
@@ -450,8 +452,8 @@ OBJECT_STORAGE_PROVIDER=local
 # 旧 MinIO 配置继续兼容
 ```
 
-> 只有配置了 `PG_DATABASE_URL`，Run / Thread / 检查点才会落到共享库，多实例部署才能共享会话状态；
-> 未配置时使用内存检查点，重启即丢失。
+> 未配置 `DATABASE_URL` 时，会话状态默认持久化到本地 SQLite，单机重启不会丢失；
+> 多实例部署共享会话状态需要配置 PostgreSQL 类型的 `DATABASE_URL`。
 
 ### 4. 启动主服务（本地方式）
 
@@ -802,9 +804,9 @@ curl http://localhost:7869/api/agui/threads/demo-thread/state -H "Authorization:
 
 | 变量 | 说明 |
 |------|------|
-| `PG_DATABASE_URL` | PostgreSQL 连接串。配置后 Run/Thread、检查点、长期记忆、认证、渠道与知识库元数据统一落库，多实例可共享 |
-| `PG_DATABASE_SCHEMA` | 可选的应用 schema，例如 `app`。缺失时由开发启动或生产迁移任务创建 |
-| `PG_DATABASE_MANAGED_MIGRATIONS` | 生产为 `true`，启动只核对迁移版本。开发默认 `false`，启动时自动建表 |
+| `DATABASE_URL` | 统一数据库连接（SQLAlchemy URL），支持 PostgreSQL 与 SQLite。未配置时默认使用 `.deepclaw/deepclaw.db`；配置后 Run/Thread、检查点、长期记忆、认证、渠道与知识库元数据统一落库 |
+| `DATABASE_SCHEMA` | 可选；当前仅 PostgreSQL 支持，例如 `app`。缺失时由开发启动或生产迁移任务创建 |
+| `DATABASE_MANAGED_MIGRATIONS` | 当前仅 PostgreSQL 支持；生产为 `true`，启动只核对迁移版本。开发默认 `false`，启动时自动建表 |
 | `VECTOR_STORE_BACKEND` | 向量库后端：`sqlite`（默认，SQLite + sqlite-vec 单文件）、`pgsql`（PostgreSQL + pgvector）、`elasticsearch`，或 `none`（不启用知识库） |
 | `SQLITE_VECTOR_DB_PATH` | `VECTOR_STORE_BACKEND=sqlite` 时的数据库文件路径，默认 `.deepclaw/vector.db` |
 | `ES_URL` | `VECTOR_STORE_BACKEND=elasticsearch` 时的 Elasticsearch 地址 |
@@ -835,12 +837,11 @@ BACKEND_TYPE=local_shell
 | 通用对话、工具调用、图表、技能、MCP | 可用 |
 | 登录鉴权、RBAC、用户管理 | 可用（`.deepclaw/auth.db` + `.deepclaw/rbac.db`） |
 | 渠道绑定、设备配对、定时任务 | 可用（各自 SQLite） |
-| 会话历史与 Thread | 仅进程内内存，重启即丢失；要持久化才需要 `PG_DATABASE_URL` |
+| 会话历史与 Thread | 可用（`.deepclaw/deepclaw.db`，含检查点与长期记忆，重启保留；多实例共享需 PostgreSQL 类型的 `DATABASE_URL`） |
 | 知识库 / RAG | 可用，向量与切片都存在 `.deepclaw/vector.db` |
 | 沙箱隔离执行 | 不可用，需 OpenSandbox（`BACKEND_TYPE=opensandbox`） |
 
-> 想保留会话历史但不装 PostgreSQL 时，可以把 `PG_DATABASE_URL` 指向任意一个 PostgreSQL 实例；
-> 只要它是 PG，检查点、Run/Thread 与元数据都会自动落库，不需要额外服务。
+> 单机本地运行默认已经持久化会话历史，无需安装 PostgreSQL；需要多实例共享时，再把 `DATABASE_URL` 指向 PostgreSQL。
 ### 智能体管理
 
 管理员可从侧边栏进入「智能体管理」，选择所有新会话默认使用的轻量或深度模式，并配置 `BACKEND_TYPE` 执行后端。配置保存在统一元数据数据库；已有会话保持创建时固定的模式，后续智能体运行使用新的执行后端。
@@ -868,10 +869,10 @@ BACKEND_TYPE=local_shell
 | `USE_COPILOTKIT` | 启用 CopilotKit 中间件 |
 | `MCP_CONFIG` | 首次启动写入全局 MCP 配置的种子（JSON）；后续由管理员在 MCP 管理中维护 |
 | `PHOENIX_COLLECTOR_ENDPOINT` | 启用 Phoenix tracing |
-| `PG_AGENT_POOL_MIN_SIZE` | LangGraph 检查点和长期记忆连接池的最小连接数，默认 `2` |
-| `PG_CHECKPOINTER_POOL_MAX_SIZE` | 检查点连接池最大连接数，默认 `20` |
-| `PG_STORE_POOL_MAX_SIZE` | 长期记忆连接池最大连接数，默认 `20` |
-| `PG_AGENT_POOL_TIMEOUT_SECONDS` | LangGraph 连接池获取连接的等待上限，默认 `30` 秒 |
+| `DATABASE_AGENT_POOL_MIN_SIZE` | PostgreSQL 模式下 LangGraph 检查点和长期记忆连接池的最小连接数，默认 `2`；SQLite 不生效 |
+| `DATABASE_CHECKPOINTER_POOL_MAX_SIZE` | PostgreSQL 模式下检查点连接池最大连接数，默认 `20`；SQLite 不生效 |
+| `DATABASE_STORE_POOL_MAX_SIZE` | PostgreSQL 模式下长期记忆连接池最大连接数，默认 `20`；SQLite 不生效 |
+| `DATABASE_AGENT_POOL_TIMEOUT_SECONDS` | PostgreSQL 模式下 LangGraph 连接池获取连接的等待上限，默认 `30` 秒；SQLite 不生效 |
 | `TIKTOKEN_CACHE_DIR` | tokenizer 缓存目录；Docker 镜像内置 `/opt/tiktoken-cache`，离线运行无需下载 |
 | `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | 首次启动时自举的管理员账号；代码默认密码为空，部署配置应设置强口令 |
 | `CORS_ALLOW_ORIGINS` | 跨域允许来源，逗号分隔；默认 `*`，通配模式关闭浏览器凭据 |
@@ -985,8 +986,8 @@ CUBE_SANDBOX_USE_VOLUMES=true
 
 - 前后端分离：后端只提供 API，不再挂载 `frontend/out`；前端通过 `cd frontend && pnpm dev` 独立启动。
 - 默认工作区位于 `.deepclaw/workspace`，技能包、图表与上传的原始文件都在这里。
-- 未配置 `PG_DATABASE_URL` 时，认证、渠道、知识库元数据各自回退到 `.deepclaw/` 下的 SQLite，
-  检查点使用内存实现，**重启后会话丢失，也无法多实例共享**。
+- 未配置 `DATABASE_URL` 时，认证、渠道、知识库、Run/Thread、LangGraph 检查点与长期记忆统一落 `.deepclaw/deepclaw.db`，
+  **单机重启后会话仍保留**；配置 SQLite 类型的 `DATABASE_URL` 时直接使用该 SQLite 文件，多实例共享仍需 PostgreSQL。
 - 未携带令牌访问统一返回 `401`，所有业务接口都要求登录；只有用户管理等管理能力进一步要求管理员角色。
 - 所有数据库操作都基于 SQLModel 异步会话，不要在 Web 层引入同步数据库调用。
 - 沙箱模式（`BACKEND_TYPE=opensandbox`）需要先启动 OpenSandbox Server 并正确配置 `.sandbox.toml`，详见上方的「沙箱模式」章节。

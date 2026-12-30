@@ -84,7 +84,7 @@ def _inline_column_comments(ddl: str) -> str:
 
 def _resolve_database_url() -> str | None:
     """解析 NL2SQL 目标库连接串。"""
-    return os.getenv("NL2SQL_DATABASE_URL") or settings.PG_DATABASE_URL
+    return os.getenv("NL2SQL_DATABASE_URL") or settings.DATABASE_URL
 
 
 def _resolve_schema(schema: str | None = None) -> str | None:
@@ -473,7 +473,7 @@ class NL2SQLMiddleware(AgentMiddleware[None, None, None]):
         resolved_schema = _resolve_schema(schema)
         logger.info(f"database_url: {database_url}")
         if not database_url:
-            return "-- 未配置数据库连接（NL2SQL_DATABASE_URL / PG_DATABASE_URL）"
+            return "-- 未配置数据库连接（NL2SQL_DATABASE_URL / DATABASE_URL）"
 
         # 后续可按 user_id 解析授权表列表并与配置白名单合并
         _ = user_id
@@ -495,7 +495,7 @@ class NL2SQLMiddleware(AgentMiddleware[None, None, None]):
             """列出数据库中可用的表名"""
             database_url = _resolve_database_url()
             if not database_url:
-                return {"error": "未配置数据库连接（NL2SQL_DATABASE_URL / PG_DATABASE_URL）"}
+                return {"error": "未配置数据库连接（NL2SQL_DATABASE_URL / DATABASE_URL）"}
             try:
                 tables = list_tables(database_url, schema=resolved_schema)
                 tables = _filter_allowed_tables(tables, allowed_tables)
@@ -537,7 +537,7 @@ class NL2SQLMiddleware(AgentMiddleware[None, None, None]):
             """
             database_url = _resolve_database_url()
             if not database_url:
-                return {"error": "未配置数据库连接（NL2SQL_DATABASE_URL / PG_DATABASE_URL）"}
+                return {"error": "未配置数据库连接（NL2SQL_DATABASE_URL / DATABASE_URL）"}
             raw_names = [name.strip() for name in table_names.split(",") if name.strip()]
             if not raw_names:
                 return {"error": "请指定要查看的表名"}

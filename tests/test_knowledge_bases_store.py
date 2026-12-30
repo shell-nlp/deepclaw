@@ -55,7 +55,7 @@ def test_sqlmodel_metadata_store_defaults_to_pg_database_url_when_configured(mon
         db_module,
         "settings",
         SimpleNamespace(
-            PG_DATABASE_URL="postgresql://admin:admin@localhost:55432/deepclaw"
+            DATABASE_URL="postgresql://admin:admin@localhost:55432/deepclaw"
         ),
     )
     monkeypatch.setattr(
@@ -84,7 +84,7 @@ def test_sqlmodel_metadata_store_imports_existing_home_sqlite_data(tmp_path, mon
         monkeypatch.setattr(
             db_module,
             "settings",
-            SimpleNamespace(PG_DATABASE_URL=None, SQLITE_DB_PATH="metadata.db"),
+            SimpleNamespace(DATABASE_URL=f"sqlite:///{(tmp_path / 'metadata.db').as_posix()}"),
         )
         monkeypatch.setattr(kb_store_module, "HOME_PATH", tmp_path)
 

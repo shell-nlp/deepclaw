@@ -11,9 +11,9 @@ from deepclaw.settings import settings
 from deepclaw.utils.db import (
     build_async_sessionmaker,
     create_async_engine_from_url,
-    uses_managed_postgres,
+    uses_managed_database,
 )
-from deepclaw.web_backend.db import resolve_metadata_db_url
+from deepclaw.web_backend.db import resolve_database_url
 
 
 class McpGlobalConfig(SQLModel, table=True):
@@ -65,7 +65,7 @@ class McpGlobalConfigStore:
                     await session.exec(text("BEGIN IMMEDIATE"))
                 else:
                     await session.exec(text("SELECT pg_advisory_xact_lock(1938317042)"))
-                if not uses_managed_postgres(self.db_url):
+                if not uses_managed_database(self.db_url):
                     await connection.run_sync(McpGlobalConfig.__table__.create, checkfirst=True)
                 row = (await session.exec(select(McpGlobalConfig).where(McpGlobalConfig.id == 1))).first()
                 if row is None:
@@ -134,4 +134,4 @@ class McpGlobalConfigStore:
 @lru_cache(maxsize=1)
 def get_mcp_config_store() -> McpGlobalConfigStore:
     """获取当前进程的全局 MCP 配置存储。"""
-    return McpGlobalConfigStore(resolve_metadata_db_url())
+    return McpGlobalConfigStore(resolve_database_url())

@@ -1,7 +1,7 @@
 from typing import Any, Literal
 
 from dotenv import find_dotenv, load_dotenv
-from pydantic import Field, model_validator
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 获取.env文件路径（Docker 下 env 变量由 compose 注入，不需要 .env 文件）
@@ -55,19 +55,48 @@ class Settings(BaseSettings):
     BACKGROUND_TASK_RECOVERY_STALE_SECONDS: int = Field(default=30, ge=5, le=3600)
     # 后台任务结果写入存储并注入模型上下文的最大字符数。
     BACKGROUND_TASK_RESULT_MAX_CHARS: int = Field(default=20000, ge=100, le=200000)
-    # postgres数据库配置
-    PG_DATABASE_URL: str | None = None
-    PG_DATABASE_SCHEMA: str | None = Field(default=None, pattern=r"^([a-z_][a-z0-9_]{0,62})?$")
-    PG_DATABASE_MANAGED_MIGRATIONS: bool = False
-    # LangGraph 检查点与长期记忆各自使用连接池；按单 worker 并发量调整。
-    PG_AGENT_POOL_MIN_SIZE: int = Field(default=2, ge=1, le=50)
-    PG_CHECKPOINTER_POOL_MAX_SIZE: int = Field(default=20, ge=1, le=100)
-    PG_STORE_POOL_MAX_SIZE: int = Field(default=20, ge=1, le=100)
-    PG_AGENT_POOL_TIMEOUT_SECONDS: float = Field(default=30, ge=1, le=300)
+    # 统一数据库配置；支持 PostgreSQL 与 SQLite 的 SQLAlchemy URL，旧 PG_* 变量兼容读取。
+    DATABASE_URL: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("DATABASE_URL", "PG_DATABASE_URL"),
+    )
+    DATABASE_SCHEMA: str | None = Field(
+        default=None,
+        pattern=r"^([a-z_][a-z0-9_]{0,62})?$",
+        validation_alias=AliasChoices("DATABASE_SCHEMA", "PG_DATABASE_SCHEMA"),
+    )
+    DATABASE_MANAGED_MIGRATIONS: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("DATABASE_MANAGED_MIGRATIONS", "PG_DATABASE_MANAGED_MIGRATIONS"),
+    )
+    # LangGraph 检查点与长期记忆各自使用连接池；按单 worker 并发量调整，SQLite 不使用连接数参数。
+    DATABASE_AGENT_POOL_MIN_SIZE: int = Field(
+        default=2,
+        ge=1,
+        le=50,
+        validation_alias=AliasChoices("DATABASE_AGENT_POOL_MIN_SIZE", "PG_AGENT_POOL_MIN_SIZE"),
+    )
+    DATABASE_CHECKPOINTER_POOL_MAX_SIZE: int = Field(
+        default=20,
+        ge=1,
+        le=100,
+        validation_alias=AliasChoices("DATABASE_CHECKPOINTER_POOL_MAX_SIZE", "PG_CHECKPOINTER_POOL_MAX_SIZE"),
+    )
+    DATABASE_STORE_POOL_MAX_SIZE: int = Field(
+        default=20,
+        ge=1,
+        le=100,
+        validation_alias=AliasChoices("DATABASE_STORE_POOL_MAX_SIZE", "PG_STORE_POOL_MAX_SIZE"),
+    )
+    DATABASE_AGENT_POOL_TIMEOUT_SECONDS: float = Field(
+        default=30,
+        ge=1,
+        le=300,
+        validation_alias=AliasChoices("DATABASE_AGENT_POOL_TIMEOUT_SECONDS", "PG_AGENT_POOL_TIMEOUT_SECONDS"),
+    )
     SYSTEM_LOG_BACKEND: Literal["file"] = "file"
     SYSTEM_LOG_DIR: str | None = None
     SYSTEM_LOG_RETENTION_DAYS: int = Field(default=15, ge=1, le=90)
-    SQLITE_DB_PATH: str | None = None
     # 默认 sqlite：单文件 sqlite-vec，无需任何中间件；也可选 pgsql / elasticsearch / none
     VECTOR_STORE_BACKEND: Literal["elasticsearch", "pgsql", "sqlite", "none"] = "sqlite"
     # sqlite-vec 数据库文件路径；留空时落在 HOME_PATH/vector.db
@@ -177,6 +206,7 @@ class Settings(BaseSettings):
         env_file=env_path or None,
         env_file_encoding="utf-8",
         extra="ignore",  # 改为ignore，允许额外环境变量
+        populate_by_name=True,
     )
 
     @model_validator(mode="after")

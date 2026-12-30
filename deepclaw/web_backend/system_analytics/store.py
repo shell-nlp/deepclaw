@@ -11,11 +11,11 @@ from deepclaw.utils.db import (
     build_async_sessionmaker,
     create_async_engine_from_url,
     create_metadata_tables,
-    uses_managed_postgres,
+    uses_managed_database,
 )
 from deepclaw.utils.time_utils import shanghai_tz
 from deepclaw.web_backend.auth.models import AuthUser
-from deepclaw.web_backend.db import resolve_metadata_db_url
+from deepclaw.web_backend.db import resolve_database_url
 from deepclaw.web_backend.system_analytics.models import ChatUsageRecord, UserPresenceSession
 from deepclaw.web_backend.system_analytics.schemas import (
     AccountUsageItemResponse,
@@ -48,7 +48,7 @@ class SystemAnalyticsStore:
     """
 
     def __init__(self, db_url: str | None = None) -> None:
-        self.db_url = db_url or resolve_metadata_db_url()
+        self.db_url = db_url or resolve_database_url()
         self.engine = create_async_engine_from_url(self.db_url)
         self.async_session = build_async_sessionmaker(self.engine)
         self._init_done = False
@@ -62,7 +62,7 @@ class SystemAnalyticsStore:
         """
         if self._init_done:
             return
-        if not uses_managed_postgres(self.db_url):
+        if not uses_managed_database(self.db_url):
             async with self.engine.begin() as connection:
                 await connection.run_sync(create_metadata_tables)
         await self._backfill_usage_from_runs()

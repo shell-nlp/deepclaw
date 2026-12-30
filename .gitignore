@@ -9,6 +9,8 @@ wheels/
 # Virtual environments
 .venv
 *.db
+*.db-wal
+*.db-shm
 
 # 本地环境变量，禁止提交
 .env

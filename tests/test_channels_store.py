@@ -14,7 +14,7 @@ def test_channel_store_defaults_to_pg_database_url_when_configured(monkeypatch):
         db_module,
         "settings",
         SimpleNamespace(
-            PG_DATABASE_URL="postgresql://admin:admin@localhost:55432/deepclaw"
+            DATABASE_URL="postgresql://admin:admin@localhost:55432/deepclaw"
         ),
     )
     monkeypatch.setattr(

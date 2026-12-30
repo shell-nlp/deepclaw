@@ -13,9 +13,9 @@ from deepclaw.settings import settings
 from deepclaw.utils.db import (
     build_async_sessionmaker,
     create_async_engine_from_url,
-    uses_managed_postgres,
+    uses_managed_database,
 )
-from deepclaw.web_backend.db import resolve_metadata_db_url
+from deepclaw.web_backend.db import resolve_database_url
 
 
 BACKEND_TYPES = frozenset({"local_shell", "store", "opensandbox", "cube_sandbox"})
@@ -81,7 +81,7 @@ class AgentGlobalConfigStore:
                     await session.exec(text("BEGIN IMMEDIATE"))
                 else:
                     await session.exec(text("SELECT pg_advisory_xact_lock(1938317043)"))
-                if not uses_managed_postgres(self.db_url):
+                if not uses_managed_database(self.db_url):
                     await connection.run_sync(
                         AgentGlobalConfig.__table__.create,
                         checkfirst=True,
@@ -183,4 +183,4 @@ def get_agent_config_store() -> AgentGlobalConfigStore:
     Args:
         无。
     """
-    return AgentGlobalConfigStore(resolve_metadata_db_url())
+    return AgentGlobalConfigStore(resolve_database_url())

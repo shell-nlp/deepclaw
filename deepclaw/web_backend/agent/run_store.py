@@ -10,7 +10,7 @@ from typing import Any, AsyncGenerator, Protocol
 
 from ag_ui.core import RunAgentInput
 from loguru import logger
-from sqlalchemy import JSON, Column, DateTime, Index, UniqueConstraint, insert, inspect, text, update
+from sqlalchemy import JSON, Column, DateTime, Index, MetaData, String, Table, UniqueConstraint, insert, inspect, select as sql_select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Field, SQLModel, delete, select
 
@@ -19,12 +19,20 @@ from deepclaw.utils.db import (
     build_async_sessionmaker,
     create_async_engine_from_url,
     create_metadata_tables,
-    uses_managed_postgres,
+    postgres_libpq_url,
+    uses_managed_database,
 )
+from deepclaw.web_backend.db import resolve_database_url
 from deepclaw.web_backend.system_analytics.models import ChatUsageRecord
 
 
 PERSISTENT_THREAD_EXPIRES_AT = datetime(9999, 12, 30)
+_checkpoint_threads_table = Table(
+    "checkpoints",
+    MetaData(),
+    Column("thread_id", String),
+    Column("checkpoint_ns", String),
+)
 
 
 def utc_now() -> datetime:
@@ -194,7 +202,7 @@ class _RunNotifyBus:
             db_url: PostgreSQL 连接 URL，可带 SQLAlchemy 的 `+asyncpg` 驱动后缀。
             on_notify: 收到 run_id 通知时执行的唤醒回调。
         """
-        self._db_url = db_url.replace("postgresql+asyncpg://", "postgresql://")
+        self._db_url = postgres_libpq_url(db_url)
         self._on_notify = on_notify
         self._task: asyncio.Task[None] | None = None
         self._conn: Any | None = None
@@ -1219,20 +1227,8 @@ class AgUiThreadRecord(SQLModel, table=True):
     expires_at: datetime = Field(default_factory=utc_now, sa_type=DateTime, index=True)
 
 
-class AgUiCheckpointRecord(SQLModel, table=True):
-    """LangGraph checkpoint 的只读映射，用于恢复 Thread 索引。"""
-
-    __tablename__ = "checkpoints"
-    __table_args__ = {"extend_existing": True}
-
-    thread_id: str = Field(primary_key=True)
-    checkpoint_ns: str = Field(primary_key=True, default="")
-    checkpoint_id: str = Field(primary_key=True)
-    checkpoint: dict[str, Any] = Field(sa_column=Column(JSON))
-
-
 class SqlRunStore(BaseRunStore):
-    """基于 SQLModel 的 Run 存储，当前用于 PostgreSQL。"""
+    """基于 SQLModel 的 Run 存储，支持 PostgreSQL 与 SQLite。"""
 
     def __init__(
         self,
@@ -1323,7 +1319,7 @@ class SqlRunStore(BaseRunStore):
         async with self._init_lock:
             if self._init_done:
                 return
-            if uses_managed_postgres(self.db_url):
+            if uses_managed_database(self.db_url):
                 self._init_done = True
                 return
             async with self.engine.begin() as connection:
@@ -1636,11 +1632,11 @@ class SqlRunStore(BaseRunStore):
         await self._ensure_init()
         async with self.async_session() as session:
             checkpoint_result = await session.exec(
-                select(AgUiCheckpointRecord.thread_id)
-                .where(AgUiCheckpointRecord.checkpoint_ns == "")
+                sql_select(_checkpoint_threads_table.c.thread_id)
+                .where(_checkpoint_threads_table.c.checkpoint_ns == "")
                 .distinct()
             )
-            thread_ids = list(checkpoint_result.all())
+            thread_ids = [row[0] for row in checkpoint_result.all()]
             thread_result = await session.exec(select(AgUiThreadRecord.thread_id))
             existing_ids = set(thread_result.all())
 
@@ -2231,28 +2227,21 @@ _run_store: RunStore | None = None
 
 
 def create_run_store() -> RunStore:
-    """根据当前配置创建 Run 存储。
+    """根据当前配置创建持久化 Run 存储。
 
     Args:
         无。
 
     Returns:
-        PostgreSQL Run 存储；未配置 PostgreSQL 时返回内存 Run 存储。
+        配置 PostgreSQL 时连接 PostgreSQL，否则使用统一业务元数据 SQLite。
     """
-    if settings.PG_DATABASE_URL:
-        return SqlRunStore(
-            settings.PG_DATABASE_URL,
-            retention_seconds=settings.AGUI_RUN_RETENTION_SECONDS,
-            thread_retention_seconds=settings.AGUI_THREAD_RETENTION_SECONDS,
-            max_events_per_run=settings.AGUI_RUN_MAX_EVENTS,
-            cleanup_interval_seconds=settings.AGUI_RUN_CLEANUP_INTERVAL_SECONDS,
-            poll_interval_seconds=settings.AGUI_RUN_POLL_INTERVAL_SECONDS,
-        )
-    return InMemoryRunStore(
+    return SqlRunStore(
+        resolve_database_url(),
         retention_seconds=settings.AGUI_RUN_RETENTION_SECONDS,
         thread_retention_seconds=settings.AGUI_THREAD_RETENTION_SECONDS,
         max_events_per_run=settings.AGUI_RUN_MAX_EVENTS,
         cleanup_interval_seconds=settings.AGUI_RUN_CLEANUP_INTERVAL_SECONDS,
+        poll_interval_seconds=settings.AGUI_RUN_POLL_INTERVAL_SECONDS,
     )
 
 

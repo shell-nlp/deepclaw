@@ -1,4 +1,5 @@
 import asyncio
+import sqlite3
 from contextlib import aclosing
 from types import SimpleNamespace
 
@@ -20,7 +21,6 @@ from deepclaw.web_backend.agui.router import (
 )
 from deepclaw.web_backend.agent.run_manager import AgentRunManager
 from deepclaw.web_backend.agent.run_store import (
-    AgUiCheckpointRecord,
     InMemoryRunStore,
     PERSISTENT_THREAD_EXPIRES_AT,
     RunState,
@@ -644,17 +644,26 @@ def test_restore_threads_from_checkpoints(tmp_path):
             f"sqlite:///{tmp_path / 'thread-backfill.db'}",
             thread_retention_seconds=0,
         )
-        await store.initialize()
-        async with store.async_session() as session:
-            session.add(
-                AgUiCheckpointRecord(
-                    thread_id="thread-restored",
-                    checkpoint_ns="",
-                    checkpoint_id="checkpoint-1",
-                    checkpoint={"channel_values": {"user_id": "user-1"}},
+        with sqlite3.connect(tmp_path / "thread-backfill.db") as connection:
+            connection.execute(
+                """
+                CREATE TABLE checkpoints (
+                    thread_id TEXT NOT NULL,
+                    checkpoint_ns TEXT NOT NULL DEFAULT '',
+                    checkpoint_id TEXT NOT NULL,
+                    parent_checkpoint_id TEXT,
+                    type TEXT,
+                    checkpoint BLOB,
+                    metadata BLOB,
+                    PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id)
                 )
+                """
             )
-            await session.commit()
+            connection.execute(
+                "INSERT INTO checkpoints (thread_id, checkpoint_ns, checkpoint_id) VALUES (?, ?, ?)",
+                ("thread-restored", "", "checkpoint-1"),
+            )
+        await store.initialize()
 
         restored = await restore_threads_from_checkpoints(
             store,
@@ -678,3 +687,41 @@ def test_persistent_thread_sentinel_is_database_safe():
     assert PERSISTENT_THREAD_EXPIRES_AT.year == 9999
     assert PERSISTENT_THREAD_EXPIRES_AT.month == 12
     assert PERSISTENT_THREAD_EXPIRES_AT.day <= 30
+def test_create_run_store_persists_threads_in_sqlite(monkeypatch, tmp_path):
+    """验证未配置 PostgreSQL 时 Run/Thread 默认写入 SQLite 并在重新创建后保留。
+
+    Args:
+        monkeypatch: pytest 环境补丁工具。
+        tmp_path: 隔离测试数据库的临时目录。
+    """
+    from deepclaw.web_backend.agent import run_store as run_store_module
+
+    async def scenario():
+        """创建两个 RunStore 实例验证 Thread 持久化。
+
+        Args:
+            无。
+        """
+        first = run_store_module.create_run_store()
+        assert isinstance(first, SqlRunStore)
+        await first.create_thread(
+            ThreadState(
+                thread_id="sqlite-thread",
+                owner_user_id="user-1",
+                agent_id="agent",
+                title="SQLite 持久会话",
+            )
+        )
+        await first.close()
+
+        second = run_store_module.create_run_store()
+        try:
+            thread = await second.get_thread("sqlite-thread", user_id="user-1")
+            assert thread is not None
+            assert thread.title == "SQLite 持久会话"
+        finally:
+            await second.close()
+
+    monkeypatch.setattr(run_store_module.settings, "DATABASE_URL", None)
+    monkeypatch.setattr(run_store_module.settings, "DATABASE_URL", f"sqlite:///{(tmp_path / "metadata.db").as_posix()}")
+    asyncio.run(scenario())

@@ -121,14 +121,14 @@
   - 渠道 runtime 生命周期接入与关闭清理
 
 - `deepclaw/web_backend/postgres_migrate.py`
-  生产迁移和版本核对入口。`migrations/versions/` 保存 Alembic revision，管理生产业务元数据与 LangGraph 表。新版本通过新增 revision 交付结构和数据变化。发布入口为 `deploy/deploy.sh`，见 `docs/生产发布与数据库迁移.md`。开发默认仍在启动时建表；`PG_DATABASE_MANAGED_MIGRATIONS=true` 时各存储跳过运行时建表，只核对已迁移版本。
+  生产迁移和版本核对入口。`migrations/versions/` 保存 Alembic revision，管理生产业务元数据与 LangGraph 表。新版本通过新增 revision 交付结构和数据变化。发布入口为 `deploy/deploy.sh`，见 `docs/生产发布与数据库迁移.md`。开发默认仍在启动时建表；`DATABASE_MANAGED_MIGRATIONS=true` 时各存储跳过运行时建表，只核对已迁移版本。
 - `deepclaw/web_backend/db.py`
   Web 侧统一异步数据库辅助入口。负责：
   - 同步/异步数据库 URL 转换
   - `auth` / `rbac` / `channels` / `devices` / `knowledge_bases` 默认元数据数据库选择
-  - 优先使用 `PG_DATABASE_URL`，未配置时共用 `DEEPCLAW_HOME/deepclaw.db`。可在 `.env` 用 `SQLITE_DB_PATH` 覆盖，相对路径以 `DEEPCLAW_HOME` 为基准。
-  - `sqlite_migration.py` 在 SQLite 模式启动时将历史分库中身份、策略、设备、渠道、知识库及旧 cron 表一次性迁入统一库，迁移成功后可清理旧文件。向量索引仍使用 `SQLITE_VECTOR_DB_PATH`。
-  - LangGraph 检查点与长期记忆使用独立 PostgreSQL 连接池，默认最小 2、最大各 20、等待上限 30 秒，分别由 `PG_AGENT_POOL_MIN_SIZE`、`PG_CHECKPOINTER_POOL_MAX_SIZE`、`PG_STORE_POOL_MAX_SIZE` 和 `PG_AGENT_POOL_TIMEOUT_SECONDS` 调整。连接设置 `application_name`，运行失败日志记录原始错误、稳定错误码、耗时、线程、智能体和连接池状态。
+  - 统一使用 `DATABASE_URL`（SQLAlchemy URL）选择 PostgreSQL 或 SQLite；未配置时默认使用 `DEEPCLAW_HOME/deepclaw.db`。SQLite URL 直接指定数据库文件，Run/Thread、业务元数据、LangGraph 检查点与长期记忆统一落该文件。
+  - `sqlite_migration.py` 在 SQLite 模式启动时将历史分库中身份、策略、设备、渠道、知识库、旧 cron 表与旧 `agent_state.db` 检查点/Store 数据一次性迁入统一库，并移除旧版四字段空 `checkpoints` 镜像表。向量索引仍使用 `SQLITE_VECTOR_DB_PATH`。
+  - LangGraph 检查点与长期记忆按数据库类型选择官方适配器：PostgreSQL 使用独立连接池，默认最小 2、最大各 20、等待上限 30 秒，分别由 `DATABASE_AGENT_POOL_MIN_SIZE`、`DATABASE_CHECKPOINTER_POOL_MAX_SIZE`、`DATABASE_STORE_POOL_MAX_SIZE` 和 `DATABASE_AGENT_POOL_TIMEOUT_SECONDS` 调整；SQLite 使用 `AsyncSqliteSaver` / `AsyncSqliteStore` 并复用 `DATABASE_URL` 指向的同一数据库文件，连接数参数不生效。`DATABASE_SCHEMA` 与 `DATABASE_MANAGED_MIGRATIONS` 当前仅支持 PostgreSQL；旧 `PG_*` 环境变量名可兼容读取。`close_agent_env()` 负责关闭连接。PostgreSQL 连接设置 `application_name`，运行失败日志记录原始错误、稳定错误码、耗时、线程、智能体和连接池状态。
 
 - `deepclaw/web_backend/common/agui_runs.py`
   AG-UI Run 公共执行逻辑、统一 Runs 路径解析、渠道 Agent URL 与 runtime-config 路由。
@@ -147,7 +147,7 @@
 - `deepclaw/web_backend/agent/run_manager.py`
   基于 `RunStore` 的 Run 管理器，负责 Run 执行、`Last-Event-ID` 重放、恢复、取消与事件流编排。每次执行前会把当前用户身份写入 LangGraph config 的 `configurable["langgraph_auth_user"]`：LangGraph 只有在该键存在时才构造 `Runtime.server_info`，Store 的 `filesystem` 命名空间才能按用户隔离；同时（全局智能体配置的 `backend_type=store` 时）在启动图之前调用 `sync_skills_store()` 把本地技能同步进该用户命名空间，避免依赖中间件顺序。
 - `deepclaw/web_backend/agent/run_store.py`
-  Run/Thread 存储抽象层，定义 Thread owner、按 Thread 查询 Run、Run 状态、事件追加/重放、过期清理和订阅接口；Run/事件按 `AGUI_RUN_RETENTION_SECONDS` 清理，Thread 索引默认不自动过期。启动时会从 LangGraph checkpoint 回填缺失的 Thread 索引；当前提供 `InMemoryRunStore` 与 PostgreSQL/SQLite `SqlRunStore`，后续可新增 Redis 实现。
+  Run/Thread 存储抽象层，定义 Thread owner、按 Thread 查询 Run、Run 状态、事件追加/重放、过期清理和订阅接口；Run/事件按 `AGUI_RUN_RETENTION_SECONDS` 清理，Thread 索引默认不自动过期。默认通过 `create_run_store()` 创建 `SqlRunStore`：配置 PostgreSQL 时连接 PostgreSQL，否则连接统一业务元数据 SQLite，重启后 Run/Thread 索引仍保留；`InMemoryRunStore` 仅供测试或显式注入。启动时会从 LangGraph checkpoint 回填缺失的 Thread 索引；后续可新增 Redis 实现。
   `SqlRunStore.append_events()` 用单条 `UPDATE ... RETURNING` 分配事件序号后批量插入，并在同一事务内 `pg_notify`：提交才投递、回滚不投递。`_RunNotifyBus` 用独立于连接池的专用 asyncpg 连接 `LISTEN`，把唤醒事件分发到订阅等待者，因此多实例部署下订阅端不再等轮询；`AGUI_RUN_POLL_INTERVAL_SECONDS` 只是通知丢失或 `SqlRunStore` 的 SQLite 模式（无跨进程通知通道）下的兜底；`InMemoryRunStore` 直接推送到订阅队列，不经过轮询。`subscribe()` 每轮在同一个会话内同时读取 Run 状态与新事件，避免终态与事件可见性错位。
 
 - `deepclaw/background_tasks/` / `deepclaw/web_backend/background_tasks/` / `deepclaw/middleware/background_tasks.py`
@@ -176,7 +176,7 @@
   聊天回答反馈（点赞/点踩）。`chat_message_feedback` 按 `(user_id, thread_id, answer_index)` 唯一，记录评价结果与截断后的提问、回答摘要；`POST /api/chat/feedback` 写入、更新或取消当前用户对某条回答的评价，`GET /api/chat/feedback?thread_id=` 返回自己在该会话内的评价用于刷新后恢复按钮选中态，两者由 `chat.feedback` 控制；`GET /api/system/chat-feedback` 与 `POST /api/system/chat-feedback/delete` 供管理员分页查看和批量删除全量反馈，由 `system.feedback.view` 控制。迁移为 `0010_chat_message_feedback`。
 
 - `deepclaw/web_backend/auth/rbac/`
-  基于 Casbin 的 RBAC + ABAC 授权层。`rbac_model.conf` 定义「角色继承 + 资源归属」匹配规则，`rbac_policy.csv` 是基础策略（内置 user、admin，admin 继承 user）；`enforcer.py` 提供进程级单例、主体/资源属性对象与 `is_allowed()`，`dependencies.py` 提供 `require_permission(path, action, owner=...)` 依赖，`store.py` + `models.py` 把策略落到 `rbac_policy_rules` / `rbac_role_rules`（另有 `rbac_catalog_roles` 角色目录与 `rbac_policy_revision` 版本表），默认复用统一业务元数据数据库（`PG_DATABASE_URL`，否则 `DEEPCLAW_HOME/deepclaw.db`，可由 `SQLITE_DB_PATH` 覆盖）；`adapter.py` 的 `bootstrap_policy_store()` 负责建表、空库播种并补齐新增基础策略，`bootstrap.py` 在启动时调用它，`router.py` 提供 `/api/auth/rbac/*` 策略管理接口。角色目录与权限目录分两层：`store.py` 维护 `rbac_catalog_roles` 角色实体（内置 `user` / `admin` 只读，其余可增删改并统计在用账号数），`permissions.py` 定义可在界面勾选的功能权限及其真实 Casbin 路径动作映射，`router.py` 提供 `/api/auth/rbac/catalog/roles`（角色目录 CRUD 与 `PUT .../permissions` 原子替换）与 `/api/auth/rbac/catalog/permissions`（界面权限目录）。前端「角色管理」独立成页，`management/RbacManagementView.tsx` 负责左侧角色清单与右侧按模块分组的权限矩阵，`hooks/useRoleCatalog.ts` 同时加载角色目录与权限目录；用户管理页的角色下拉复用同一目录。权限目录只收录后端真实挂了 `require_permission` 的功能，避免界面可勾选而服务端不鉴权；`tests/test_rbac_permission_consistency.py` 双向校验「代码里的守卫都在目录里」与「目录里的规则都有真实守卫」。知识库、技能、渠道、设备路由使用 `require_permission(..., allow_guest=True)`：游客直接放行保持原有归属隔离，登录用户按角色策略判定。多进程部署下策略写入会递增 `rbac_policy_revision`，`lifespan.watch_rbac_revision()` 每 `REVISION_POLL_SECONDS`（默认 2 秒）比对版本号并重建授权引擎，避免只有收到写请求的进程生效。`RBAC_STORE_ENABLED=True` 时从数据库装载策略，失败回退策略文件；`RBAC_MODEL_PATH` / `RBAC_POLICY_PATH` 可外部覆盖模型与基础策略（需同时配置）。启动时在 `validate_runtime_settings()` 中加载，策略损坏直接启动失败。管理员专属接口、渠道 `scope=all` 与 RBAC 管理接口均走策略判定；资源归属仍由各模块的 owner 判断保留。注意 Casbin 的 `Enforcer(model)` 不会重建 g 规则链接，必须用 adapter 构造，否则角色继承静默失效。
+  基于 Casbin 的 RBAC + ABAC 授权层。`rbac_model.conf` 定义「角色继承 + 资源归属」匹配规则，`rbac_policy.csv` 是基础策略（内置 user、admin，admin 继承 user）；`enforcer.py` 提供进程级单例、主体/资源属性对象与 `is_allowed()`，`dependencies.py` 提供 `require_permission(path, action, owner=...)` 依赖，`store.py` + `models.py` 把策略落到 `rbac_policy_rules` / `rbac_role_rules`（另有 `rbac_catalog_roles` 角色目录与 `rbac_policy_revision` 版本表），默认复用统一业务元数据数据库（`DATABASE_URL`，否则默认 `DEEPCLAW_HOME/deepclaw.db`）；`adapter.py` 的 `bootstrap_policy_store()` 负责建表、空库播种并补齐新增基础策略，`bootstrap.py` 在启动时调用它，`router.py` 提供 `/api/auth/rbac/*` 策略管理接口。角色目录与权限目录分两层：`store.py` 维护 `rbac_catalog_roles` 角色实体（内置 `user` / `admin` 只读，其余可增删改并统计在用账号数），`permissions.py` 定义可在界面勾选的功能权限及其真实 Casbin 路径动作映射，`router.py` 提供 `/api/auth/rbac/catalog/roles`（角色目录 CRUD 与 `PUT .../permissions` 原子替换）与 `/api/auth/rbac/catalog/permissions`（界面权限目录）。前端「角色管理」独立成页，`management/RbacManagementView.tsx` 负责左侧角色清单与右侧按模块分组的权限矩阵，`hooks/useRoleCatalog.ts` 同时加载角色目录与权限目录；用户管理页的角色下拉复用同一目录。权限目录只收录后端真实挂了 `require_permission` 的功能，避免界面可勾选而服务端不鉴权；`tests/test_rbac_permission_consistency.py` 双向校验「代码里的守卫都在目录里」与「目录里的规则都有真实守卫」。知识库、技能、渠道、设备路由使用 `require_permission(..., allow_guest=True)`：游客直接放行保持原有归属隔离，登录用户按角色策略判定。多进程部署下策略写入会递增 `rbac_policy_revision`，`lifespan.watch_rbac_revision()` 每 `REVISION_POLL_SECONDS`（默认 2 秒）比对版本号并重建授权引擎，避免只有收到写请求的进程生效。`RBAC_STORE_ENABLED=True` 时从数据库装载策略，失败回退策略文件；`RBAC_MODEL_PATH` / `RBAC_POLICY_PATH` 可外部覆盖模型与基础策略（需同时配置）。启动时在 `validate_runtime_settings()` 中加载，策略损坏直接启动失败。管理员专属接口、渠道 `scope=all` 与 RBAC 管理接口均走策略判定；资源归属仍由各模块的 owner 判断保留。注意 Casbin 的 `Enforcer(model)` 不会重建 g 规则链接，必须用 adapter 构造，否则角色继承静默失效。
 - `deepclaw/web_backend/channels/`
   渠道共享模型、会话存储、消息处理服务、共享会话接口与总装配入口。
   `jobs.py` 定义独立的 `channel_jobs` 持久化任务表、`channel_leases` 数据库租约表及存储；消息按渠道、绑定、消息 ID 去重，同一会话在所有服务实例之间通过租约串行执行。`service.py` 编排执行与投递，`delivery.py` 隔离渠道发送故障，`recovery.py` 恢复原 Run 或补发已完成结果；流式进度按约 0.5 秒或终止事件保存，不逐 token 写库。`jobs_router.py` 提供任务查询及只补发/人工结束操作，接口响应不包含原始消息、正文或凭据。
@@ -208,7 +208,7 @@
 
 - `deepclaw/web_backend/devices/installer.py`：公开安装包发布状态 `/api/devices/installer` 与 Windows x64 附件下载 `/api/devices/installer/windows-x64`，只分发 `.deepclaw/downloads/DeepClaw-Setup-x64.exe`。`desktop/scripts/publish-installer.mjs` 在 `pnpm package:win` 完成后自动发布；Docker 需只读挂载下载目录，详见 `docs/local-devices.md`。网页下载组件位于 `management/devices/DeviceDownload.tsx`，状态查询由 `hooks/useDeviceInstaller.ts` 承载。
 
-- `deepclaw/web_backend/devices/`：设备配对、用户归属管理、WSS 连接和共享数据库任务队列。`store.py` 使用 SQLModel 原生异步会话，只延迟创建 `devices`、`device_pairings`、`device_tasks`；默认复用统一业务元数据数据库（`PG_DATABASE_URL`，否则 `DEEPCLAW_HOME/deepclaw.db`）。应用关闭释放已创建连接池。
+- `deepclaw/web_backend/devices/`：设备配对、用户归属管理、WSS 连接和共享数据库任务队列。`store.py` 使用 SQLModel 原生异步会话，只延迟创建 `devices`、`device_pairings`、`device_tasks`；默认复用统一业务元数据数据库（`DATABASE_URL`，否则 `DEEPCLAW_HOME/deepclaw.db`）。应用关闭释放已创建连接池。
 - `deepclaw/middleware/device_tools.py`：每次模型调用按可信用户身份、在线授权和本轮 `device_id` 动态注入当前设备实际启用的带 `device_` 前缀工具，最多 7 个：`device_read`、`device_write`、`device_edit`、`device_shell`、`device_grep`、`device_find`、`device_ls`。`device_edit` 使用唯一且不重叠的 `old_text/new_text`；`device_shell` 是 Bash/PowerShell 合并入口，`shell=auto` 按平台选择。执行再次校验，禁止回退服务端操作客户端路径。网页 `device_id=null` 禁用本轮设备工具。
 - `TODO-20261225-01`：设备图片读取代码已完成，待真实图片模型在线验收；未获明确授权前不要扩展图片压缩或多模型兼容。
 - `desktop/`：Tauri v2 + Rust + React + TypeScript 本机助手。`src-tauri/src/runner.rs` 承载连接、SQLite 去重、权限和任务串行，`src-tauri/src/executor.rs` 执行 `read/write/edit/shell/grep/find/ls`，`src/renderer` 为控制台。默认启用全量 7 个工具，客户端提供轻量 4 个（`read/write/edit/shell`）与全量 7 个快捷预设；旧版三个能力组只做兼容。总开关由本机控制，重启、断线后关闭。操作审批只有「请求批准」（默认，写入、编辑和命令逐次确认）和「完全访问权限」（已开启能力自动执行）两档。启动时把 WebView2 数据目录固定到 `%LOCALAPPDATA%\com.deepclaw.assistant\webview2`，已有 `WEBVIEW2_USER_DATA_FOLDER` 时尊重覆盖，避免更新后旧缓存锁影响启动。Shell 只允许 `auto/bash/powershell` 固定适配模式，不接受任意可执行路径；命令拥有当前账户权限，授权工作目录不是进程沙箱。
@@ -399,10 +399,9 @@ uv venv .tmpvenv && uv pip install --python .tmpvenv/Scripts/python.exe .
 - `BACKGROUND_TASK_HEARTBEAT_SECONDS`（后台任务租约心跳刷新间隔，默认 10 秒）
 - `BACKGROUND_TASK_RECOVERY_STALE_SECONDS`（启动恢复只清理心跳早于该秒数的遗留任务，默认 30 秒）
 - `BACKGROUND_TASK_RESULT_MAX_CHARS`（后台结果写入存储并注入模型上下文的最大字符数，默认 20000）
-- `PG_DATABASE_URL`
-- `PG_DATABASE_SCHEMA`（可选，应用 PostgreSQL schema，使用小写字母、数字和下划线，以字母或下划线开头）
-- `PG_DATABASE_MANAGED_MIGRATIONS`（生产发布为 true。开发默认 false，启动时自动建表）
-- `SQLITE_DB_PATH`（未配置 `PG_DATABASE_URL` 时的统一 SQLite 元数据库文件名，默认 `deepclaw.db`，相对路径以 `DEEPCLAW_HOME` 为基准）
+- `DATABASE_URL`（统一 SQLAlchemy 数据库连接，支持 PostgreSQL 与 SQLite；未配置时默认 `DEEPCLAW_HOME/deepclaw.db`）
+- `DATABASE_SCHEMA`（可选，当前仅 PostgreSQL 支持；应用 schema，使用小写字母、数字和下划线，以字母或下划线开头）
+- `DATABASE_MANAGED_MIGRATIONS`（当前仅 PostgreSQL 支持的生产迁移开关；生产发布为 true，开发默认 false 并在启动时自动建表）
 - `VECTOR_STORE_BACKEND`（`sqlite` 默认 / `pgsql` / `elasticsearch` / `none`；`sqlite` 走 SQLite + sqlite-vec 单文件，无需中间件）
 - `SQLITE_VECTOR_DB_PATH`（sqlite 后端的数据库文件路径，默认 `HOME_PATH/vector.db`）
 - `LANGSMITH_API_KEY`
@@ -662,7 +661,7 @@ node --test "tests/*.test.mjs"
 - 知识库读写统一要求登录：`/api/rag/knowledge-bases/*` 的写接口与读接口使用同一个归属解析（取当前登录用户的 ID）。前端能力由 `getActorCapabilities()` 推导：登录用户若服务端返回 `permissions`，则按其中是否包含对应路径动作为准，未返回权限列表（旧后端）时回退为可用
 - 账号以 `username` 作为唯一登录标识（归一化为小写），`email` 改为可空的可选资料字段，不参与登录；旧库升级时会把存量 `email` 回填为 `username` 并放宽 `email` 的 NOT NULL 约束。首次启动若无管理员，按 `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` 自举；代码中的管理员密码默认为空。创建账号、注册和重置密码统一要求至少 12 位、至少三类字符，并拒绝常见弱口令、连续字符、字符重复度过高和包含账号名的口令。
 - 认证是不透明令牌（`la_` + 随机串，`sha256` 后入库），不是 JWT；`AuthStore.get_actor_by_token()` 刷新 `last_used_at` 时按 `ACCESS_TOKEN_LAST_USED_THROTTLE`（60 秒）节流，同一令牌在窗口内重复校验不会写库，这是刻意的性能设计，不是漏写
-- `auth`、`rbac`、`channels`、`devices`、`knowledge_bases` 元数据默认优先使用 `PG_DATABASE_URL`；未配置时统一回退到 `DEEPCLAW_HOME` 下的 SQLite（默认 `deepclaw.db`，可由 `SQLITE_DB_PATH` 覆盖），并在默认初始化路径上兼容导入历史分库的 SQLite 数据
+- `auth`、`rbac`、`channels`、`devices`、`knowledge_bases` 元数据默认优先使用 `DATABASE_URL`；未配置时统一回退到 `DEEPCLAW_HOME` 下的 SQLite（默认 `deepclaw.db`），并在默认初始化路径上兼容导入历史分库的 SQLite 数据
 
 ## 文档协作原则（本项目）
 

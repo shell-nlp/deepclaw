@@ -7,6 +7,7 @@ from deepclaw.common.vector_store.elasticsearch import ElasticsearchVectorStore
 from deepclaw.common.vector_store.sqlite_vec import SqliteVecVectorStore
 from deepclaw.constant import HOME_PATH
 from deepclaw.settings import settings
+from deepclaw.utils.db import database_backend
 
 VectorStoreBackend = Literal["elasticsearch", "pgsql", "sqlite", "none"]
 
@@ -61,15 +62,15 @@ def create_vector_store(
             embedding_model=embedding_model,
         )
 
-    if not settings.PG_DATABASE_URL:
-        raise ValueError("未配置 PG_DATABASE_URL，无法创建 PgVectorStore")
+    if not settings.DATABASE_URL or database_backend(settings.DATABASE_URL) != "postgresql":
+        raise ValueError("未配置 PostgreSQL 类型的 DATABASE_URL，无法创建 PgVectorStore")
     pg_vector_store_cls = _load_pg_vector_store()
 
     return pg_vector_store_cls(
-        database_url=settings.PG_DATABASE_URL,
+        database_url=settings.DATABASE_URL,
         embedding_model=embedding_model,
         embedding_dimensions=embedding_dimensions,
-        schema_name=settings.PG_DATABASE_SCHEMA or "public",
+        schema_name=settings.DATABASE_SCHEMA or "public",
     )
 
 def create_default_vector_store(

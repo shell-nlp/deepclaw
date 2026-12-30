@@ -16,7 +16,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Json
 
 from deepclaw.common.vector_store.base import AbstractVectorStore
-from deepclaw.utils.db import postgres_conninfo, uses_managed_postgres
+from deepclaw.utils.db import postgres_conninfo, uses_managed_database
 
 
 class PgVectorStore(AbstractVectorStore):
@@ -250,7 +250,7 @@ class PgVectorStore(AbstractVectorStore):
         ) PARTITION BY LIST (index_name);
         """
         with self._connect() as conn, conn.cursor() as cur:
-            if not uses_managed_postgres(self.database_url):
+            if not uses_managed_database(self.database_url):
                 cur.execute("CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_search;")
             cur.execute(sql)
         if not self._dimension_verified:

@@ -15,9 +15,9 @@ from deepclaw.middleware.files.service import ChatFile
 from deepclaw.utils.db import (
     build_async_sessionmaker,
     create_async_engine_from_url,
-    uses_managed_postgres,
+    uses_managed_database,
 )
-from deepclaw.web_backend.db import resolve_metadata_db_url
+from deepclaw.web_backend.db import resolve_database_url
 
 RUN_TIMEOUT = timedelta(minutes=5)
 
@@ -143,7 +143,7 @@ class ScheduleStore:
         async with self.init_lock:
             if self.initialized:
                 return
-            if not uses_managed_postgres(self.db_url):
+            if not uses_managed_database(self.db_url):
                 async with self.engine.begin() as connection:
                     dialect = connection.dialect.name
                     if dialect == "postgresql":
@@ -557,5 +557,5 @@ def get_schedule_store() -> ScheduleStore:
     Args:
         无。
     """
-    return ScheduleStore(resolve_metadata_db_url())
+    return ScheduleStore(resolve_database_url())
 

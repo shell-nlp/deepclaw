@@ -9,10 +9,10 @@ from sqlmodel import select
 from deepclaw.utils.db import (
     build_async_sessionmaker,
     create_async_engine_from_url,
-    uses_managed_postgres,
+    uses_managed_database,
 )
 from deepclaw.web_backend.auth.models import utc_now
-from deepclaw.web_backend.db import resolve_metadata_db_url
+from deepclaw.web_backend.db import resolve_database_url
 from deepclaw.web_backend.skills.models import SkillPreference
 
 
@@ -24,7 +24,7 @@ class SkillPreferenceStore:
     """
 
     def __init__(self, db_url: str | None = None) -> None:
-        self.db_url = db_url or resolve_metadata_db_url()
+        self.db_url = db_url or resolve_database_url()
         # SQLite 在测试或多事件循环下使用 NullPool，避免跨事件循环复用连接。
         poolclass = NullPool if self.db_url.startswith("sqlite") else None
         self.engine = create_async_engine_from_url(self.db_url, poolclass=poolclass)
@@ -43,7 +43,7 @@ class SkillPreferenceStore:
         async with self._lock:
             if self._init_done:
                 return
-            if not uses_managed_postgres(self.db_url):
+            if not uses_managed_database(self.db_url):
                 async with self.engine.begin() as connection:
                     await connection.run_sync(
                         SkillPreference.__table__.create,

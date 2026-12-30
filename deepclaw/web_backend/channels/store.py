@@ -24,9 +24,9 @@ from deepclaw.utils.db import (
     build_async_sessionmaker,
     create_async_engine_from_url,
     create_metadata_tables,
-    uses_managed_postgres,
+    uses_managed_database,
 )
-from deepclaw.web_backend.db import resolve_metadata_db_url, should_import_home_sqlite
+from deepclaw.web_backend.db import resolve_database_url, should_import_home_sqlite
 from deepclaw.constant import HOME_PATH
 
 
@@ -64,7 +64,7 @@ class ChannelStore:
     def __init__(self, db_url: Optional[str] = None):
         should_import_home_db = db_url is None
         if db_url is None:
-            db_url = resolve_metadata_db_url()
+            db_url = resolve_database_url()
 
         self.db_url = db_url
         self.engine = create_async_engine_from_url(db_url)
@@ -99,7 +99,7 @@ class ChannelStore:
         Args:
             无。
         """
-        if not uses_managed_postgres(self.db_url):
+        if not uses_managed_database(self.db_url):
             async with self.engine.begin() as conn:
                 await conn.run_sync(create_metadata_tables)
             await self._ensure_channel_session_schema()

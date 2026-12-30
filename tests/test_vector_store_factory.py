@@ -18,7 +18,7 @@ def test_create_default_vector_store_uses_configured_elasticsearch_backend(monke
             ES_URL="http://localhost:9200",
             ES_URSR="demo",
             ES_PWD="secret",
-            PG_DATABASE_URL=None,
+            DATABASE_URL=None,
         ),
     )
     monkeypatch.setattr(factory, "ElasticsearchVectorStore", FakeStore)
@@ -49,8 +49,8 @@ def test_create_default_vector_store_uses_configured_pgsql_backend(monkeypatch):
             ES_URL=None,
             ES_URSR=None,
             ES_PWD=None,
-            PG_DATABASE_URL="postgresql://admin:admin@localhost:55432/deepclaw",
-            PG_DATABASE_SCHEMA=None,
+            DATABASE_URL="postgresql://admin:admin@localhost:55432/deepclaw",
+            DATABASE_SCHEMA=None,
         ),
     )
 
@@ -82,7 +82,7 @@ def test_create_default_vector_store_rejects_disabled_backend(monkeypatch):
             ES_URL=None,
             ES_URSR=None,
             ES_PWD=None,
-            PG_DATABASE_URL=None,
+            DATABASE_URL=None,
         ),
     )
 

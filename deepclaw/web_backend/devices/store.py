@@ -13,9 +13,9 @@ from sqlalchemy.exc import IntegrityError
 from deepclaw.utils.db import (
     build_async_sessionmaker,
     create_async_engine_from_url,
-    uses_managed_postgres,
+    uses_managed_database,
 )
-from deepclaw.web_backend.db import resolve_metadata_db_url
+from deepclaw.web_backend.db import resolve_database_url
 from deepclaw.web_backend.devices.models import Device, DevicePairing, DeviceTask
 from deepclaw.web_backend.devices.schemas import DevicePolicyRequest, DeviceEventRequest
 
@@ -88,7 +88,7 @@ class DeviceStore:
         Args:
             db_url: 测试或部署使用的数据库地址。
         """
-        self.db_url = db_url or resolve_metadata_db_url()
+        self.db_url = db_url or resolve_database_url()
         self.engine = create_async_engine_from_url(self.db_url)
         self.sessions = build_async_sessionmaker(self.engine)
         self._ready = False
@@ -104,7 +104,7 @@ class DeviceStore:
             return
         async with self._lock:
             if not self._ready:
-                if not uses_managed_postgres(self.db_url):
+                if not uses_managed_database(self.db_url):
                     async with self.engine.begin() as connection:
                         await connection.run_sync(SQLModel.metadata.create_all, tables=[Device.__table__, DevicePairing.__table__, DeviceTask.__table__])
                 self._ready = True

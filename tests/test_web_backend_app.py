@@ -2,10 +2,9 @@ import importlib
 import asyncio
 import sys
 import types
-from pathlib import Path
 
 import pytest
-from fastapi import APIRouter
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 
@@ -208,8 +207,8 @@ def test_init_agent_env_uses_checked_postgres_connection_pools(monkeypatch):
     monkeypatch.setitem(sys.modules, "langgraph.checkpoint.postgres.aio", checkpoint_module)
     monkeypatch.setitem(sys.modules, "langgraph.store.postgres.aio", store_module)
     monkeypatch.setattr(lifespan_module, "AsyncConnectionPool", FakeCheckpointerPool)
-    monkeypatch.setattr(lifespan_module.settings, "PG_DATABASE_URL", "postgresql://example")
-    monkeypatch.setattr(lifespan_module.settings, "PG_DATABASE_SCHEMA", "app")
+    monkeypatch.setattr(lifespan_module.settings, "DATABASE_URL", "postgresql://example")
+    monkeypatch.setattr(lifespan_module.settings, "DATABASE_SCHEMA", "app")
     repaired_databases = []
     monkeypatch.setattr(lifespan_module, "repair_dev_checkpoints", repaired_databases.append)
 
@@ -306,7 +305,7 @@ def test_validate_runtime_settings_allows_disabled_vector_store(monkeypatch):
 
     _, lifespan_module = _load_app_module(monkeypatch)
     monkeypatch.setattr(lifespan_module.settings, "VECTOR_STORE_BACKEND", "none")
-    monkeypatch.setattr(lifespan_module.settings, "PG_DATABASE_URL", None)
+    monkeypatch.setattr(lifespan_module.settings, "DATABASE_URL", None)
     monkeypatch.setattr(lifespan_module.settings, "ES_URL", None)
 
     lifespan_module.validate_runtime_settings()
@@ -365,10 +364,119 @@ def test_validate_runtime_settings_rejects_incomplete_rustfs(monkeypatch):
 
 
 def test_validate_runtime_settings_rejects_pgsql_without_database(monkeypatch):
-    """验证选择 pgsql 但缺少 PG_DATABASE_URL 时启动快速失败。"""
+    """验证选择 pgsql 但缺少 DATABASE_URL 时启动快速失败。"""
     _, lifespan_module = _load_app_module(monkeypatch)
     monkeypatch.setattr(lifespan_module.settings, "VECTOR_STORE_BACKEND", "pgsql")
-    monkeypatch.setattr(lifespan_module.settings, "PG_DATABASE_URL", None)
+    monkeypatch.setattr(lifespan_module.settings, "DATABASE_URL", None)
 
-    with pytest.raises(RuntimeError, match="PG_DATABASE_URL"):
+    with pytest.raises(RuntimeError, match="DATABASE_URL"):
         lifespan_module.validate_runtime_settings()
+
+
+def test_init_agent_env_persists_local_sqlite_state(monkeypatch, tmp_path):
+    """验证未配置 PostgreSQL 时检查点与长期记忆在重新初始化后仍可恢复。
+
+    Args:
+        monkeypatch: pytest 环境补丁工具。
+        tmp_path: 隔离测试数据库的临时目录。
+    """
+    from typing import Annotated, TypedDict
+
+    from langchain_core.messages import AIMessage, HumanMessage
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+    from langgraph.graph import END, START, StateGraph
+    from langgraph.graph.message import add_messages
+    from langgraph.store.sqlite.aio import AsyncSqliteStore
+
+    _, lifespan_module = _load_app_module(monkeypatch)
+
+    class ChatState(TypedDict):
+        """最小聊天图状态。"""
+
+        messages: Annotated[list, add_messages]
+
+    def add_reply(state: ChatState) -> dict[str, list[AIMessage]]:
+        """追加固定助手回复。
+
+        Args:
+            state: 当前聊天图状态。
+
+        Returns:
+            包含助手消息的状态增量。
+        """
+        return {"messages": [AIMessage(content="pong")]}
+
+    async def scenario():
+        """执行两次初始化并恢复会话状态。
+
+        Args:
+            无。
+        """
+        builder = StateGraph(ChatState)
+        builder.add_node("reply", add_reply)
+        builder.add_edge(START, "reply")
+        builder.add_edge("reply", END)
+        config = {"configurable": {"thread_id": "persisted-thread"}}
+
+        first_app = FastAPI()
+        try:
+            await lifespan_module.init_agent_env(first_app)
+            assert isinstance(first_app.state.checkpointer, AsyncSqliteSaver)
+            assert isinstance(first_app.state.store, AsyncSqliteStore)
+            graph = builder.compile(checkpointer=first_app.state.checkpointer)
+            await graph.ainvoke(
+                {"messages": [HumanMessage(content="hello")]},
+                config,
+            )
+            await first_app.state.store.aput(
+                ("memories", "user-1"),
+                "note",
+                {"text": "kept"},
+            )
+        finally:
+            await lifespan_module.close_agent_env(first_app)
+
+        second_app = FastAPI()
+        try:
+            await lifespan_module.init_agent_env(second_app)
+            graph = builder.compile(checkpointer=second_app.state.checkpointer)
+            snapshot = await graph.aget_state(config)
+            assert [message.content for message in snapshot.values["messages"]] == ["hello", "pong"]
+            item = await second_app.state.store.aget(
+                ("memories", "user-1"),
+                "note",
+            )
+            assert item is not None
+            assert item.value == {"text": "kept"}
+        finally:
+            await lifespan_module.close_agent_env(second_app)
+
+    monkeypatch.setattr(
+        lifespan_module.settings,
+        "DATABASE_URL",
+        f"sqlite:///{(tmp_path / 'deepclaw.db').as_posix()}",
+    )
+    asyncio.run(scenario())
+
+def test_validate_runtime_settings_rejects_postgres_only_options_on_sqlite(monkeypatch, tmp_path):
+    """验证 SQLite 模式下拒绝声明仅支持 PostgreSQL 的配置。
+
+    Args:
+        monkeypatch: pytest 环境与属性补丁工具。
+        tmp_path: 隔离测试数据库的临时目录。
+    """
+    _, lifespan_module = _load_app_module(monkeypatch)
+    monkeypatch.setattr(lifespan_module.settings, "VECTOR_STORE_BACKEND", "none")
+    monkeypatch.setattr(
+        lifespan_module.settings,
+        "DATABASE_URL",
+        f"sqlite:///{(tmp_path / 'deepclaw.db').as_posix()}",
+    )
+    monkeypatch.setattr(lifespan_module.settings, "DATABASE_SCHEMA", "app")
+    monkeypatch.setattr(lifespan_module.settings, "DATABASE_MANAGED_MIGRATIONS", True)
+
+    with pytest.raises(RuntimeError) as exc_info:
+        lifespan_module.validate_runtime_settings()
+
+    assert "DATABASE_SCHEMA 当前仅支持 PostgreSQL" in str(exc_info.value)
+    assert "DATABASE_MANAGED_MIGRATIONS 当前仅支持 PostgreSQL" in str(exc_info.value)

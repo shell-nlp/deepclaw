@@ -1,7 +1,7 @@
 import asyncio
 import os
 from time import perf_counter
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -33,12 +33,13 @@ from deepclaw.web_backend.auth.rbac import (
 )
 from deepclaw.web_backend.auth.service import get_auth_service
 from deepclaw.web_backend.channels.lifespan import channel_lifespan
+from deepclaw.web_backend.db import require_sqlite_database_path, resolve_database_url
 from deepclaw.web_backend.common.agui_runs import (
     get_agui_agents_path,
     get_agui_runs_path,
 )
 from deepclaw.web_backend.knowledge_bases.service import get_knowledge_base_manager
-from deepclaw.utils.db import postgres_conninfo
+from deepclaw.utils.db import database_backend, postgres_conninfo
 from deepclaw.web_backend.pg_pool_diagnostics import register_postgres_pool, unregister_postgres_pool
 from deepclaw.web_backend.postgres_bootstrap import initialize_postgres
 from deepclaw.web_backend.postgres_migrate import check_postgres_version, repair_dev_checkpoints
@@ -54,9 +55,21 @@ def validate_runtime_settings() -> None:
     """
     problems: list[str] = []
 
-    if settings.VECTOR_STORE_BACKEND == "pgsql" and not settings.PG_DATABASE_URL:
+    database_type: str | None = None
+    try:
+        database_url = resolve_database_url()
+        database_type = database_backend(database_url)
+    except (RuntimeError, ValueError) as exc:
+        problems.append(str(exc))
+
+    if database_type is not None and database_type != "postgresql":
+        if settings.DATABASE_SCHEMA:
+            problems.append("DATABASE_SCHEMA 当前仅支持 PostgreSQL。")
+        if settings.DATABASE_MANAGED_MIGRATIONS:
+            problems.append("DATABASE_MANAGED_MIGRATIONS 当前仅支持 PostgreSQL。")
+    if settings.VECTOR_STORE_BACKEND == "pgsql" and database_type != "postgresql":
         problems.append(
-            "VECTOR_STORE_BACKEND=pgsql 时必须配置 PG_DATABASE_URL；"
+            "VECTOR_STORE_BACKEND=pgsql 时必须配置 PostgreSQL 类型的 DATABASE_URL；"
             "不启用知识库时请设置 VECTOR_STORE_BACKEND=none。"
         )
     # 默认的 sqlite 后端不需要任何外部连接，仅依赖本地文件，无需额外校验。
@@ -103,7 +116,7 @@ def validate_runtime_settings() -> None:
         if settings.RBAC_STORE_ENABLED:
             bootstrap_rbac_policy()
         get_enforcer()
-    except RuntimeError as exc:
+    except (RuntimeError, ValueError) as exc:
         problems.append(str(exc))
 
     # SSO 启用时 state 签名密钥与种子配置必须在启动阶段校验通过。
@@ -137,17 +150,19 @@ async def init_agent_env(app: FastAPI) -> None:
     """
     checkpointer = None
     store = None
-    if settings.PG_DATABASE_URL:
+    database_url = resolve_database_url()
+    database_type = database_backend(database_url)
+    if database_type == "postgresql":
         from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
-        database_conninfo = postgres_conninfo(settings.PG_DATABASE_URL)
-        if not settings.PG_DATABASE_MANAGED_MIGRATIONS:
+        database_conninfo = postgres_conninfo(database_url)
+        if not settings.DATABASE_MANAGED_MIGRATIONS:
             await asyncio.to_thread(repair_dev_checkpoints, database_conninfo)
         checkpointer_pool = AsyncConnectionPool(
             database_conninfo,
-            min_size=settings.PG_AGENT_POOL_MIN_SIZE,
-            max_size=settings.PG_CHECKPOINTER_POOL_MAX_SIZE,
-            timeout=settings.PG_AGENT_POOL_TIMEOUT_SECONDS,
+            min_size=settings.DATABASE_AGENT_POOL_MIN_SIZE,
+            max_size=settings.DATABASE_CHECKPOINTER_POOL_MAX_SIZE,
+            timeout=settings.DATABASE_AGENT_POOL_TIMEOUT_SECONDS,
             name="deepclaw-checkpointer",
             kwargs={
                 "autocommit": True,
@@ -161,10 +176,11 @@ async def init_agent_env(app: FastAPI) -> None:
         await checkpointer_pool.open(wait=True)
         register_postgres_pool("checkpointer", checkpointer_pool)
         checkpointer = AsyncPostgresSaver(checkpointer_pool)
-        if not settings.PG_DATABASE_MANAGED_MIGRATIONS:
+        if not settings.DATABASE_MANAGED_MIGRATIONS:
             await checkpointer.setup()
 
         app.state.agent_checkpointer_pool = checkpointer_pool
+        app.state.agent_sqlite_exit_stack = None
         app.state.checkpointer = checkpointer
         logger.info("使用带连接池的 AsyncPostgresSaver 作为检查点")
         # ------------------------------------------------------
@@ -173,9 +189,9 @@ async def init_agent_env(app: FastAPI) -> None:
         store_ctx = AsyncPostgresStore.from_conn_string(
             database_conninfo,
             pool_config={
-                "min_size": settings.PG_AGENT_POOL_MIN_SIZE,
-                "max_size": settings.PG_STORE_POOL_MAX_SIZE,
-                "timeout": settings.PG_AGENT_POOL_TIMEOUT_SECONDS,
+                "min_size": settings.DATABASE_AGENT_POOL_MIN_SIZE,
+                "max_size": settings.DATABASE_STORE_POOL_MAX_SIZE,
+                "timeout": settings.DATABASE_AGENT_POOL_TIMEOUT_SECONDS,
                 "name": "deepclaw-langgraph-store",
                 "check": AsyncConnectionPool.check_connection,
                 "kwargs": {"application_name": "deepclaw-langgraph-store"},
@@ -184,32 +200,72 @@ async def init_agent_env(app: FastAPI) -> None:
         store = await store_ctx.__aenter__()
         if isinstance(getattr(store, "conn", None), AsyncConnectionPool):
             register_postgres_pool("langgraph_store", store.conn)
-        if not settings.PG_DATABASE_MANAGED_MIGRATIONS:
+        if not settings.DATABASE_MANAGED_MIGRATIONS:
             await store.setup()
         app.state.langgraph_store_ctx = store_ctx
         app.state.store = store
         logger.info(
             "LangGraph PostgreSQL 连接池就绪 checkpointer={}/{} store={}/{} timeout={}s",
-            settings.PG_AGENT_POOL_MIN_SIZE,
-            settings.PG_CHECKPOINTER_POOL_MAX_SIZE,
-            settings.PG_AGENT_POOL_MIN_SIZE,
-            settings.PG_STORE_POOL_MAX_SIZE,
-            settings.PG_AGENT_POOL_TIMEOUT_SECONDS,
+            settings.DATABASE_AGENT_POOL_MIN_SIZE,
+            settings.DATABASE_CHECKPOINTER_POOL_MAX_SIZE,
+            settings.DATABASE_AGENT_POOL_MIN_SIZE,
+            settings.DATABASE_STORE_POOL_MAX_SIZE,
+            settings.DATABASE_AGENT_POOL_TIMEOUT_SECONDS,
+        )
+    elif database_type == "sqlite":
+        from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+        from langgraph.store.sqlite.aio import AsyncSqliteStore
+
+        state_db_path = require_sqlite_database_path(database_url)
+        sqlite_exit_stack = AsyncExitStack()
+        try:
+            checkpointer = await sqlite_exit_stack.enter_async_context(
+                AsyncSqliteSaver.from_conn_string(str(state_db_path))
+            )
+            await checkpointer.setup()
+            store = await sqlite_exit_stack.enter_async_context(
+                AsyncSqliteStore.from_conn_string(str(state_db_path))
+            )
+            await store.setup()
+        except BaseException:
+            await sqlite_exit_stack.aclose()
+            raise
+        app.state.agent_checkpointer_pool = None
+        app.state.agent_sqlite_exit_stack = sqlite_exit_stack
+        app.state.langgraph_store_ctx = None
+        logger.info(
+            "使用 AsyncSqliteSaver 与 AsyncSqliteStore 持久化统一数据库 path={}",
+            state_db_path,
         )
     else:
-        from langgraph.checkpoint.memory import InMemorySaver
-        from langgraph.store.memory import InMemoryStore
-
-        checkpointer = InMemorySaver()
-        app.state.agent_checkpointer_pool = None
-        logger.info("使用 InMemorySaver 作为检查点")
-
-        store = InMemoryStore()
-        app.state.langgraph_store_ctx = None
-        logger.info("使用 InMemoryStore 作为长期记忆")
+        raise RuntimeError(f"当前版本不支持 DATABASE_URL 的数据库类型: {database_type}")
 
     app.state.checkpointer = checkpointer
     app.state.store = store
+
+
+async def close_agent_env(app: FastAPI) -> None:
+    """释放 LangGraph 检查点与长期记忆资源。
+
+    Args:
+        app: 当前 FastAPI 应用。
+    """
+    checkpointer_pool = getattr(app.state, "agent_checkpointer_pool", None)
+    if checkpointer_pool is not None:
+        unregister_postgres_pool("checkpointer")
+        await checkpointer_pool.close()
+        app.state.agent_checkpointer_pool = None
+
+    store_ctx = getattr(app.state, "langgraph_store_ctx", None)
+    if store_ctx is not None:
+        unregister_postgres_pool("langgraph_store")
+        await store_ctx.__aexit__(None, None, None)
+        app.state.langgraph_store_ctx = None
+
+    sqlite_exit_stack = getattr(app.state, "agent_sqlite_exit_stack", None)
+    if sqlite_exit_stack is not None:
+        await sqlite_exit_stack.aclose()
+        app.state.agent_sqlite_exit_stack = None
 
 
 async def watch_model_catalog(runtime_cache: AgentRuntimeCache) -> None:
@@ -283,16 +339,20 @@ async def _business_lifespan(app: FastAPI):
     Args:
         app: 当前 FastAPI 应用。
     """
-    if settings.PG_DATABASE_MANAGED_MIGRATIONS:
+    database_url = resolve_database_url()
+    database_type = database_backend(database_url)
+    if settings.DATABASE_MANAGED_MIGRATIONS:
+        if database_type != "postgresql":
+            raise RuntimeError("DATABASE_MANAGED_MIGRATIONS 当前仅支持 PostgreSQL。")
         await asyncio.to_thread(check_postgres_version)
-    elif settings.PG_DATABASE_URL:
+    elif database_type == "postgresql":
         await asyncio.to_thread(
             _bootstrap_postgres,
-            settings.PG_DATABASE_URL,
-            settings.PG_DATABASE_SCHEMA,
+            database_url,
+            settings.DATABASE_SCHEMA,
             settings.VECTOR_STORE_BACKEND == "pgsql",
         )
-    if not settings.PG_DATABASE_MANAGED_MIGRATIONS:
+    if database_type == "sqlite":
         await asyncio.to_thread(migrate_sqlite_metadata, Path(HOME_PATH))
     model_store = get_model_catalog_store()
     await model_store.initialize()
@@ -415,11 +475,4 @@ async def _business_lifespan(app: FastAPI):
         with suppress(asyncio.CancelledError):
             await file_retention_task
         await close_file_service()
-        checkpointer_pool = getattr(app.state, "agent_checkpointer_pool", None)
-        if checkpointer_pool is not None:
-            unregister_postgres_pool("checkpointer")
-            await checkpointer_pool.close()
-        store_ctx = getattr(app.state, "langgraph_store_ctx", None)
-        if store_ctx is not None:
-            unregister_postgres_pool("langgraph_store")
-            await store_ctx.__aexit__(None, None, None)
+        await close_agent_env(app)
