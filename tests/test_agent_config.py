@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from deepclaw.agents.general.agent import GeneralAgent
-from deepclaw.agents.rag.agent import RagAgent
+from deepclaw.agent_registry import Agent
 from deepclaw.settings import settings
 from deepclaw.web_backend.agent.run_store import InMemoryRunStore, ThreadState
 from deepclaw.web_backend.agent_config_store import (
@@ -110,22 +110,49 @@ def test_configured_runtime_mode_applies_only_to_new_threads() -> None:
     asyncio.run(scenario())
 
 
-def test_rag_agent_falls_back_to_standard_for_global_deep_mode() -> None:
-    """验证全局深度模式不会让仅支持轻量的 RAG 智能体失败。
+def test_standard_only_agent_falls_back_to_standard_for_global_deep_mode() -> None:
+    """验证全局深度模式不会让仅支持轻量的智能体失败。
 
     Args:
         无。
     """
+    class StandardOnlyAgent(Agent):
+        """仅支持 standard 运行模式的测试智能体。"""
+
+        agent_id = "standard-only"
+        name = "轻量智能体"
+        description = "仅支持 standard 运行模式"
+        runtime_modes = frozenset({"standard"})
+
+        @classmethod
+        def build_agent(
+            cls,
+            *,
+            checkpointer=None,
+            store=None,
+            runtime_mode=None,
+            backend_type=None,
+        ):
+            """返回测试占位对象。
+
+            Args:
+                checkpointer: 检查点存储。
+                store: 长期存储。
+                runtime_mode: 运行模式。
+                backend_type: 执行后端。
+            """
+            return object()
+
     async def scenario():
-        """解析 RAG 新会话的默认模式。
+        """解析仅支持 standard 的新会话默认模式。
 
         Args:
             无。
         """
         mode = await _resolve_payload_runtime_mode(
             InMemoryRunStore(),
-            SimpleNamespace(thread_id="rag-thread", runtime_mode=None),
-            RagAgent,
+            SimpleNamespace(thread_id="standard-thread", runtime_mode=None),
+            StandardOnlyAgent,
             "user-1",
             "deep",
         )

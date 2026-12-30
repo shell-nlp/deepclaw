@@ -13,7 +13,7 @@ from langchain_core.runnables.config import set_config_context
 from langgraph.runtime import Runtime
 from loguru import logger
 
-from deepclaw.agents.rag.state import StateSchema
+from deepclaw.agents.general.state import StateSchema
 from deepclaw.common.vector_store import AbstractVectorStore
 from deepclaw.settings import settings
 from deepclaw.utils.model_factory import DISABLE_THINKING_EXTRA_BODY, get_chat_structured_output_format

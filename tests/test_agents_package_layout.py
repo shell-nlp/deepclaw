@@ -10,11 +10,3 @@ def test_general_agent_modules_are_importable_from_agents_package():
     assert hasattr(state_module, "StateSchema")
     assert hasattr(utils_module, "sync_skills_store")
 
-
-def test_rag_agent_modules_are_importable_from_agents_package():
-    agent_module = importlib.import_module("deepclaw.agents.rag.agent")
-    state_module = importlib.import_module("deepclaw.agents.rag.state")
-
-    assert hasattr(agent_module, "RagAgent")
-    assert hasattr(state_module, "StateSchema")
-

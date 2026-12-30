@@ -310,6 +310,7 @@ def test_thread_list_does_not_build_agent_graph():
 
     app = FastAPI()
     app.include_router(agui_router)
+    app.state.agent_registry = AgentRegistry.discover()
     app.dependency_overrides[get_agui_run_store] = lambda: FakeThreadStore()
     app.dependency_overrides[get_agent_runtime_cache] = FailRuntimeRegistry
     app.dependency_overrides[get_current_actor] = lambda: CurrentActor(

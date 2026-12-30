@@ -153,7 +153,7 @@ def build_client(*, manager=None, store=None):
     return TestClient(app), fake_manager, run_store
 
 
-def payload(run_id="run-1", agent_id="rag", runtime_mode=None):
+def payload(run_id="run-1", agent_id="agent", runtime_mode=None):
     """构造最小 AgUiRunRequest。
 
     Args:
@@ -175,7 +175,7 @@ def payload(run_id="run-1", agent_id="rag", runtime_mode=None):
     return body
 
 
-def create_run_state(*, agent_id="rag", status="finished"):
+def create_run_state(*, agent_id="agent", status="finished"):
     """创建测试 Run 状态。
 
     Args:
@@ -201,21 +201,21 @@ def test_list_agents_returns_agent_summaries():
 
     assert response.status_code == 200
     body = response.json()
-    assert body["total"] == 2
+    assert body["total"] == 1
     assert body["items"][0]["id"] == "agent"
     assert body["items"][0]["default"] is True
-    assert {item["id"] for item in body["items"]} == {"agent", "rag"}
+    assert {item["id"] for item in body["items"]} == {"agent"}
 
 
 def test_create_run_uses_top_level_agent_id_and_trusted_actor():
     """验证创建 Run 时使用顶层 agentId 并覆盖客户端 user_id。"""
     client, manager, _ = build_client()
 
-    response = client.post("/api/agui/runs", json=payload(agent_id="rag"))
+    response = client.post("/api/agui/runs", json=payload(agent_id="agent"))
 
     assert response.status_code == 202
-    assert response.json()["agentId"] == "rag"
-    assert manager.created.agent_id == "rag"
+    assert response.json()["agentId"] == "agent"
+    assert manager.created.agent_id == "agent"
     assert manager.created.state["user_id"] == "test-user"
     assert manager.created.state["deep_thinking"] is True
 
@@ -237,26 +237,10 @@ def test_create_run_binds_requested_runtime_mode():
     assert manager.runtime_mode == "deep"
 
 
-def test_rag_run_rejects_deep_runtime_mode():
-    """验证 RAG Agent 不接受 deep 运行模式。
-
-    Args:
-        无。
-    """
-    client, _, _ = build_client()
-
-    response = client.post(
-        "/api/agui/runs",
-        json=payload(agent_id="rag", runtime_mode="deep"),
-    )
-
-    assert response.status_code == 422
-
-
 def test_create_run_keeps_index_names_and_drops_legacy_index_name():
-    """RAG Run 只透传 index_names，历史字段 index_name 不再进入 state。"""
+    """通用 Agent Run 只透传 index_names，历史字段 index_name 不再进入 state。"""
     client, manager, _ = build_client()
-    body = payload(agent_id="rag")
+    body = payload(agent_id="agent")
     body["state"] = {
         "index_names": ["kb_a_passages", "kb_b_passages"],
         "index_name": "kb_a_passages",
@@ -331,17 +315,13 @@ def test_create_run_validates_selected_skills(monkeypatch):
     body["state"] = {"selected_skills": "personal"}
     assert client.post("/api/agui/runs", json=body).status_code == 422
 
-    standard = payload(agent_id="agent")
-    standard["state"] = {"selected_skills": ["personal"]}
-    standard_response = client.post("/api/agui/runs", json=standard)
+    standard_body = payload(agent_id="agent", runtime_mode="standard")
+    standard_body["threadId"] = "thread-standard"
+    standard_body["state"] = {"selected_skills": ["personal"]}
+    standard_response = client.post("/api/agui/runs", json=standard_body)
     assert standard_response.status_code == 202
     assert "selected_skills" not in manager.created.state
 
-    rag = payload(agent_id="rag")
-    rag["state"] = {"selected_skills": ["personal"]}
-    rag_response = client.post("/api/agui/runs", json=rag)
-    assert rag_response.status_code == 202
-    assert "selected_skills" not in manager.created.state
 
 
 def test_create_run_rejects_unknown_agent():
@@ -358,7 +338,7 @@ def test_run_snapshot_events_resume_and_cancel():
     store = InMemoryRunStore()
 
     async def seed():
-        state = create_run_state(agent_id="rag", status="finished")
+        state = create_run_state(agent_id="agent", status="finished")
         assert await store.create_run(state)
         await store.append_event(
             "run-1",
@@ -371,7 +351,7 @@ def test_run_snapshot_events_resume_and_cancel():
     snapshot = client.get("/api/agui/runs/run-1")
     assert snapshot.status_code == 200
     assert snapshot.json()["status"] == "finished"
-    assert snapshot.json()["agentId"] == "rag"
+    assert snapshot.json()["agentId"] == "agent"
 
     events = client.get("/api/agui/runs/run-1/events")
     assert events.status_code == 200
@@ -379,7 +359,7 @@ def test_run_snapshot_events_resume_and_cancel():
 
     resumed = client.post(
         "/api/agui/runs/run-1/resume",
-        json=payload(agent_id="rag"),
+        json=payload(agent_id="agent"),
     )
     assert resumed.status_code == 202
     assert manager.resumed[0] == "run-1"
@@ -392,10 +372,10 @@ def test_run_snapshot_events_resume_and_cancel():
 def test_resume_accepts_standard_agui_resume_entry():
     """验证 /resume 接受顶层 resume[] 和 interruptId。"""
     store = InMemoryRunStore()
-    state = create_run_state(agent_id="rag")
+    state = create_run_state(agent_id="agent")
     asyncio.run(store.create_run(state))
     client, manager, _ = build_client(store=store)
-    body = payload(agent_id="rag")
+    body = payload(agent_id="agent")
     body["resume"] = [
         {
             "interruptId": "interrupt-1",
@@ -419,14 +399,14 @@ def test_resume_rejects_agent_switch():
     store = InMemoryRunStore()
 
     async def seed():
-        assert await store.create_run(create_run_state(agent_id="rag"))
+        assert await store.create_run(create_run_state(agent_id="agent"))
 
     asyncio.run(seed())
     client, _, _ = build_client(store=store)
 
     response = client.post(
         "/api/agui/runs/run-1/resume",
-        json=payload(agent_id="agent"),
+        json=payload(agent_id="missing"),
     )
 
     assert response.status_code == 409
@@ -608,8 +588,9 @@ def test_agui_tool_loop_respects_execution_step_limit(step_limit):
 
     asyncio.run(scenario())
 
-def test_thread_state_repairs_legacy_rag_runtime_mode():
-    """验证历史 rag/deep Thread 打开时自动修复为 standard。
+
+def test_list_threads_returns_agent_threads():
+    """验证 Thread 列表会返回通用 Agent 会话。
 
     Args:
         无。
@@ -617,53 +598,17 @@ def test_thread_state_repairs_legacy_rag_runtime_mode():
     store = InMemoryRunStore()
 
     async def seed():
-        """写入旧版本遗留的 Thread 记录。
+        """写入一条通用 Agent 的 Thread 记录。
 
         Args:
             无。
         """
         await store.create_thread(
             ThreadState(
-                thread_id="thread-1",
+                thread_id="thread-agent",
                 owner_user_id="test-user",
-                agent_id="rag",
-                runtime_mode="deep",
-                title="你好",
-            )
-        )
-
-    asyncio.run(seed())
-    client, _, _ = build_client(store=store)
-
-    response = client.get("/api/agui/threads/thread-1/state")
-
-    assert response.status_code == 200
-    assert response.json()["runtime_mode"] == "standard"
-    thread = asyncio.run(store.get_thread("thread-1", user_id="test-user"))
-    assert thread is not None
-    assert thread.runtime_mode == "standard"
-
-
-def test_list_threads_repairs_legacy_rag_runtime_mode():
-    """验证历史列表返回前会修复不兼容的运行模式。
-
-    Args:
-        无。
-    """
-    store = InMemoryRunStore()
-
-    async def seed():
-        """写入旧版本遗留的 Thread 记录。
-
-        Args:
-            无。
-        """
-        await store.create_thread(
-            ThreadState(
-                thread_id="thread-1",
-                owner_user_id="test-user",
-                agent_id="rag",
-                runtime_mode="deep",
+                agent_id="agent",
+                runtime_mode="standard",
                 title="你好",
             )
         )
@@ -675,43 +620,6 @@ def test_list_threads_repairs_legacy_rag_runtime_mode():
 
     assert response.status_code == 200
     items = response.json()["items"]
+    assert len(items) == 1
+    assert items[0]["agentId"] == "agent"
     assert items[0]["runtimeMode"] == "standard"
-    thread = asyncio.run(store.get_thread("thread-1", user_id="test-user"))
-    assert thread is not None
-    assert thread.runtime_mode == "standard"
-
-
-def test_create_run_repairs_legacy_rag_runtime_mode():
-    """验证旧 rag/deep Thread 再次发送消息时回退为 standard。
-
-    Args:
-        无。
-    """
-    store = InMemoryRunStore()
-
-    async def seed():
-        """写入旧版本遗留的 Thread 记录。
-
-        Args:
-            无。
-        """
-        await store.create_thread(
-            ThreadState(
-                thread_id="thread-1",
-                owner_user_id="test-user",
-                agent_id="rag",
-                runtime_mode="deep",
-                title="你好",
-            )
-        )
-
-    asyncio.run(seed())
-    client, manager, _ = build_client(store=store)
-
-    response = client.post("/api/agui/runs", json=payload(agent_id="rag"))
-
-    assert response.status_code == 202
-    assert manager.runtime_mode == "standard"
-    thread = asyncio.run(store.get_thread("thread-1", user_id="test-user"))
-    assert thread is not None
-    assert thread.runtime_mode == "standard"

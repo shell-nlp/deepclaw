@@ -1358,26 +1358,15 @@ class SqlRunStore(BaseRunStore):
                 await connection.execute(
                     text(
                         "UPDATE agui_runs "
-                        "SET agent_id = 'rag' "
-                        "WHERE agent_id = 'agent' "
-                        "AND ("
-                        "CAST(input_json AS TEXT) LIKE '%\"index_names\"%' "
-                        "OR CAST(input_json AS TEXT) LIKE '%\"index_name\"%'"
-                        ")"
+                        "SET agent_id = 'agent' "
+                        "WHERE agent_id = 'rag'"
                     )
                 )
                 await connection.execute(
                     text(
                         "UPDATE agui_threads "
-                        "SET agent_id = ("
-                        "SELECT agent_id FROM agui_runs "
-                        "WHERE agui_runs.thread_id = agui_threads.thread_id "
-                        "ORDER BY updated_at DESC LIMIT 1"
-                        ") "
-                        "WHERE EXISTS ("
-                        "SELECT 1 FROM agui_runs "
-                        "WHERE agui_runs.thread_id = agui_threads.thread_id"
-                        ")"
+                        "SET agent_id = 'agent', runtime_mode = 'standard' "
+                        "WHERE agent_id = 'rag'"
                     )
                 )
                 if self.thread_retention_seconds <= 0:
@@ -1656,16 +1645,10 @@ class SqlRunStore(BaseRunStore):
             values = checkpoint.get("channel_values", {})
             messages = values.get("messages") or []
             timestamp = checkpoint_timestamp(checkpoint.get("ts"))
-            # index_name 仅为历史 checkpoint 的兼容读取，新数据只写 index_names。
-            agent_id = (
-                "rag"
-                if (values.get("index_names") or values.get("index_name"))
-                else default_agent_id
-            )
             state = ThreadState(
                 thread_id=thread_id,
                 owner_user_id=str(values.get("user_id") or "guest"),
-                agent_id=agent_id,
+                agent_id=default_agent_id,
                 title=get_message_title(messages),
                 created_at=timestamp,
                 updated_at=timestamp,
