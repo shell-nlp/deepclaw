@@ -135,7 +135,7 @@
 - `deepclaw/web_backend/common/agui_schemas.py`
   AG-UI HTTP 协议模型，当前包含 `AgUiRunRequest`、`RunSnapshotResponse` 与 Thread/Agent 响应模型。
 - `deepclaw/web_backend/mcp_router.py` / `mcp_store.py` 提供全局 MCP 配置与工具清单预览。服务配置和总开关保存在统一元数据数据库的 `mcp_global_config` 单行表中，首次启动用 `MCP_CONFIG` 播种；`GET/PUT /api/mcp/config` 和工具预览要求 `/agent/tools/mcp` 的 `manage` 权限，只有管理员可读写。聊天调用要求 `use` 权限，所有具备该权限的账号由 `MCPMiddleware` 直接读取服务端全局配置，浏览器不再提交或持久化 MCP 配置；旧 localStorage 配置仅由管理员页面提示迁移一次。MCP 管理页通过 `McpServerEditor.tsx` 新增、编辑和测试服务，支持表单、单服务 JSON 和批量编辑。工具预览保留内网和回环 MCP，但在连接前阻断链路本地、常见云元数据地址、组播和未指定地址，并固定解析 IP、禁止重定向。智能体每轮按全局配置校验会话工具缓存。MCP 客户端统一经 `mcp2tool` 使用 FastMCP 4.2，底层依赖官方 `mcp 2.x`；不要直接使用已归档的 `langchain-mcp-adapters` 或 `langchain.mcp.MCPAdapter`，工具调用仍需保留 `_meta` 和按 `tool_call_id` 绑定的进度回调。
-- `deepclaw/web_backend/agent_config_store.py` / `agent_config_router.py` / `agent_config_schemas.py` 提供全局智能体配置。`agent_global_config` 单行表保存 `backend_type`、新对话默认 `runtime_mode` 和并发版本；首次初始化沿用部署环境 `BACKEND_TYPE` 与 `AGENT_RUNTIME_MODE`，之后以数据库为准。`GET/PUT /api/agent/config` 要求 `/api/agent/config` 的 `manage` 权限；前端「智能体管理」页面维护这两项设置。`/api/runtime-config` 同时返回当前配置，供聊天页决定新会话默认模式。已有 Thread 固定创建时模式，新 Thread 使用全局默认；RAG 等仅支持轻量的智能体自动回退 `standard`。
+- `deepclaw/web_backend/agent_config_store.py` / `agent_config_router.py` / `agent_config_schemas.py` 提供全局智能体配置。`agent_global_config` 单行表保存 `backend_type`、新对话默认 `runtime_mode` 和并发版本；首次初始化沿用部署环境 `BACKEND_TYPE` 与 `AGENT_RUNTIME_MODE`，之后以数据库为准。`GET/PUT /api/agent/config` 要求 `/api/agent/config` 的 `manage` 权限；前端「智能体管理」页面维护这两项设置。`/api/runtime-config` 同时返回当前配置，供聊天页决定新会话默认模式。已有 Thread 固定创建时模式，新 Thread 使用全局默认；RAG 等仅支持轻量的智能体自动回退 `standard`。历史遗留的不兼容 Thread 运行模式会在列表、状态读取和再次发送消息时自动修复并持久化为 `standard`。
 - `deepclaw/agent_registry.py`
   统一 Agent 基类与自动发现入口。定义 `Agent` 与 `AgentRegistry`，扫描 `deepclaw.agents.*.agent` 模块并校验 `agent_id`、默认智能体和 `build_agent` 构建入口。
 - `deepclaw/web_backend/agui/runtime.py`
@@ -273,7 +273,7 @@
 
 - `deepclaw/sandbox/`
   OpenSandbox 与 CubeSandbox 执行后端实现；CubeSandbox 通过 E2B 兼容 API 接入。
-  `local_shell.py` 继承 DeepAgents `LocalShellBackend`，Windows 子进程输出以 `utf-8 + surrogateescape` 读入，出现非法 UTF-8 时回退到 OEM/ANSI 代码页解码，避免 UTF-8 模式下中文乱码。
+  `local_shell.py` 继承 DeepAgents `LocalShellBackend`，Windows 子进程输出以 `utf-8 + surrogateescape` 读入，出现非法 UTF-8 时回退到 OEM/ANSI 代码页解码，避免 UTF-8 模式下中文乱码。 同时在 Windows 下生成 `.skill_runtime/bin/python.cmd` 与 `python3.cmd` 并前置到子进程 PATH，两者统一指向后端当前的 Python 环境，避免命中 Microsoft Store 占位程序。
 
 - `deepclaw/patch/`
   第三方库补丁与适配。

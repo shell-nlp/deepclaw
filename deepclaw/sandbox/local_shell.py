@@ -13,9 +13,11 @@ DeepAgents 的 ``LocalShellBackend`` 使用 ``subprocess.Popen(text=True)`` 的�
 from __future__ import annotations
 
 import locale
+import os
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
 from deepagents.backends.local_shell import (
     LocalShellBackend,
@@ -58,6 +60,46 @@ def _decode_console_output(
 class DeepClawLocalShellBackend(LocalShellBackend):
     """修复 Windows 控制台中文输出乱码的本地 Shell 后端。"""
 
+    def _prepare_windows_python_aliases(self) -> None:
+        """在 Windows 本地 Shell 中提供稳定的 python 与 python3 命令。
+
+        Args:
+            无。
+
+        Returns:
+            无。
+        """
+        if getattr(self, "_python_aliases_ready", False):
+            return
+        self._python_aliases_ready = True
+        if not _IS_WINDOWS:
+            return
+        python_executable = Path(sys.executable)
+        if not python_executable.is_file():
+            return
+        try:
+            alias_dir = Path(self.cwd) / ".skill_runtime" / "bin"
+            alias_dir.mkdir(parents=True, exist_ok=True)
+            python_path = str(python_executable).replace("%", "%%")
+            script = f'@echo off\r\n"{python_path}" %*\r\n'.encode("utf-8")
+            for filename in ("python.cmd", "python3.cmd"):
+                alias_path = alias_dir / filename
+                if not alias_path.exists() or alias_path.read_bytes() != script:
+                    alias_path.write_bytes(script)
+            path_value = self._env.get("PATH", "")
+            path_entries = [entry for entry in path_value.split(os.pathsep) if entry]
+            alias_value = str(alias_dir)
+            first_entry = path_entries[0].strip('"') if path_entries else ""
+            if not first_entry or Path(first_entry).resolve() != alias_dir.resolve():
+                path_entries = [alias_value, *[entry for entry in path_entries if entry != alias_value]]
+            self._env["PATH"] = os.pathsep.join(path_entries)
+            pathext = self._env.get("PATHEXT") or os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD"
+            if ".cmd" not in pathext.lower():
+                pathext = f"{pathext};.CMD"
+            self._env["PATHEXT"] = pathext
+        except OSError as exc:
+            logger.warning("准备 Windows Python 命令别名失败: {}", type(exc).__name__)
+
     def _execute(
         self,
         command: str,
@@ -84,6 +126,7 @@ class DeepClawLocalShellBackend(LocalShellBackend):
             msg = f"timeout must be positive, got {effective_timeout}"
             raise ValueError(msg)
 
+        self._prepare_windows_python_aliases()
         try:
             start_new_session = not _IS_WINDOWS
             process = subprocess.Popen(  # noqa: S602

@@ -14,6 +14,7 @@ from deepclaw.utils.model_factory import RUN_CHAT_MODEL, get_chat_model
 from deepclaw.web_backend.model_store import find_chat_model, get_model_catalog_store
 from deepclaw.web_backend.agent.run_store import (
     RunStore,
+    ThreadState,
     get_or_backfill_thread,
     get_run_store,
 )
@@ -162,6 +163,53 @@ def _validate_runtime_mode(agent: type, runtime_mode: str) -> str:
     return runtime_mode
 
 
+def _compatible_runtime_mode(agent: type, runtime_mode: str) -> str:
+    """为历史 Thread 计算智能体支持的运行模式。
+
+    Args:
+        agent: 目标智能体类。
+        runtime_mode: Thread 已持久化的运行模式。
+
+    Returns:
+        可直接使用的运行模式；不支持时优先回退到 standard。
+    """
+    if runtime_mode in agent.runtime_modes:
+        return runtime_mode
+    if "standard" in agent.runtime_modes:
+        return "standard"
+    return _validate_runtime_mode(agent, runtime_mode)
+
+
+async def _normalize_thread_runtime_mode(
+    run_store: RunStore,
+    thread: ThreadState,
+    agent: type,
+) -> str:
+    """修复历史 Thread 中不受当前智能体支持的运行模式。
+
+    Args:
+        run_store: Run/Thread 存储。
+        thread: 当前 Thread 状态。
+        agent: Thread 对应的智能体类。
+
+    Returns:
+        修复后的运行模式。
+    """
+    compatible = _compatible_runtime_mode(agent, thread.runtime_mode)
+    if compatible == thread.runtime_mode:
+        return compatible
+    logger.warning(
+        "历史 Thread {} 的运行模式 {} 不受智能体 {} 支持，已回退为 {}",
+        thread.thread_id,
+        thread.runtime_mode,
+        agent.agent_id,
+        compatible,
+    )
+    thread.runtime_mode = compatible
+    await run_store.save_thread(thread)
+    return compatible
+
+
 async def _resolve_payload_runtime_mode(
     run_store: RunStore,
     payload: AgUiRunRequest,
@@ -180,7 +228,8 @@ async def _resolve_payload_runtime_mode(
     """
     existing = await get_or_backfill_thread(run_store, payload.thread_id, user_id=user_id)
     if existing is not None:
-        requested = payload.runtime_mode or existing.runtime_mode
+        existing_mode = await _normalize_thread_runtime_mode(run_store, existing, agent)
+        requested = payload.runtime_mode or existing_mode
     else:
         requested = payload.runtime_mode or configured_runtime_mode
         if (
@@ -254,7 +303,7 @@ async def _resolve_run_manager(
     )
     if thread is None:
         raise HTTPException(status_code=404, detail="Thread 不存在")
-    runtime_mode = _validate_runtime_mode(agent, thread.runtime_mode)
+    runtime_mode = await _normalize_thread_runtime_mode(run_store, thread, agent)
     backend_type, _ = await get_agent_config_store().load_runtime()
     graph = await runtime_registry.get_graph(
         request.app,
@@ -499,18 +548,33 @@ async def cancel_run(
     description="返回当前用户可见的 Thread 列表，可按 agentId 过滤。",
 )
 async def list_threads(
+    request: Request,
     agent_id: str | None = Query(default=None, alias="agentId"),
     limit: int = Query(default=100, ge=1, le=200),
     actor: CurrentActor = Depends(require_permission("/api/agui/threads", "read")),
     run_store: RunStore = Depends(get_agui_run_store),
 ):
-    """查询当前用户的 Thread 列表。"""
-    return await list_agui_threads(
+    """查询当前用户的 Thread 列表并修复历史运行模式。"""
+    response = await list_agui_threads(
         run_store,
         actor,
         agent_id=agent_id,
         limit=limit,
     )
+    registry = request.app.state.agent_registry
+    for item in response.items:
+        try:
+            agent = registry.get(item.agent_id)
+        except KeyError:
+            continue
+        compatible = _compatible_runtime_mode(agent, item.runtime_mode)
+        if compatible == item.runtime_mode:
+            continue
+        thread = await run_store.get_thread(item.thread_id, user_id=_actor_user_id(actor))
+        if thread is not None:
+            await _normalize_thread_runtime_mode(run_store, thread, agent)
+        item.runtime_mode = compatible
+    return response
 
 
 @router.get(
@@ -568,7 +632,7 @@ async def get_thread_state(
         agent,
         checkpointer,
         store,
-        runtime_mode=_validate_runtime_mode(agent, thread.runtime_mode),
+        runtime_mode=await _normalize_thread_runtime_mode(run_store, thread, agent),
     )
     return await get_agui_thread_state(
         run_store,
@@ -620,7 +684,7 @@ async def compact_thread(
             agent,
             checkpointer,
             store,
-            runtime_mode=_validate_runtime_mode(agent, thread.runtime_mode),
+            runtime_mode=await _normalize_thread_runtime_mode(run_store, thread, agent),
         )
         return await compact_agui_thread(
             run_store,

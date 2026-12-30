@@ -15,7 +15,7 @@ from deepclaw.web_backend.agui.router import (
     get_langgraph_store,
     router as agui_router,
 )
-from deepclaw.web_backend.agent.run_store import InMemoryRunStore, RunState
+from deepclaw.web_backend.agent.run_store import InMemoryRunStore, RunState, ThreadState
 from deepclaw.web_backend.auth.dependencies import CurrentActor, get_current_actor
 from deepclaw.web_backend.common.agui_schemas import AgUiRunRequest
 
@@ -68,6 +68,31 @@ class FakeRunManager:
         return self.input
 
 
+class FakeGraph:
+    """提供最小 Thread 状态的图替身。"""
+
+    async def aget_state(self, config):
+        """返回固定对话消息。
+
+        Args:
+            config: LangGraph 运行配置。
+        """
+        return SimpleNamespace(
+            values={
+                "messages": [SimpleNamespace(id="message-1", content="你好")],
+            }
+        )
+
+    async def aget_state_history(self, config):
+        """返回空历史快照。
+
+        Args:
+            config: LangGraph 运行配置。
+        """
+        if False:
+            yield None
+
+
 class FakeRuntimeRegistry:
     """测试用智能体运行时注册表。"""
 
@@ -75,15 +100,17 @@ class FakeRuntimeRegistry:
         self.manager = manager
 
     async def get_graph(self, request, agent, checkpointer, store, runtime_mode="standard", backend_type="local_shell"):
-        """返回空图占位对象。
+        """返回最小图替身。
 
         Args:
             request: 当前请求。
             agent: 智能体类。
             checkpointer: 检查点存储。
             store: 长期存储。
+            runtime_mode: 当前运行模式。
+            backend_type: 当前执行后端。
         """
-        return object()
+        return FakeGraph()
 
     async def get_manager(self, request, agent, graph, run_store, runtime_mode="standard", backend_type="local_shell"):
         """返回测试 Run 管理器。
@@ -580,3 +607,111 @@ def test_agui_tool_loop_respects_execution_step_limit(step_limit):
             await manager.close()
 
     asyncio.run(scenario())
+
+def test_thread_state_repairs_legacy_rag_runtime_mode():
+    """验证历史 rag/deep Thread 打开时自动修复为 standard。
+
+    Args:
+        无。
+    """
+    store = InMemoryRunStore()
+
+    async def seed():
+        """写入旧版本遗留的 Thread 记录。
+
+        Args:
+            无。
+        """
+        await store.create_thread(
+            ThreadState(
+                thread_id="thread-1",
+                owner_user_id="test-user",
+                agent_id="rag",
+                runtime_mode="deep",
+                title="你好",
+            )
+        )
+
+    asyncio.run(seed())
+    client, _, _ = build_client(store=store)
+
+    response = client.get("/api/agui/threads/thread-1/state")
+
+    assert response.status_code == 200
+    assert response.json()["runtime_mode"] == "standard"
+    thread = asyncio.run(store.get_thread("thread-1", user_id="test-user"))
+    assert thread is not None
+    assert thread.runtime_mode == "standard"
+
+
+def test_list_threads_repairs_legacy_rag_runtime_mode():
+    """验证历史列表返回前会修复不兼容的运行模式。
+
+    Args:
+        无。
+    """
+    store = InMemoryRunStore()
+
+    async def seed():
+        """写入旧版本遗留的 Thread 记录。
+
+        Args:
+            无。
+        """
+        await store.create_thread(
+            ThreadState(
+                thread_id="thread-1",
+                owner_user_id="test-user",
+                agent_id="rag",
+                runtime_mode="deep",
+                title="你好",
+            )
+        )
+
+    asyncio.run(seed())
+    client, _, _ = build_client(store=store)
+
+    response = client.get("/api/agui/threads")
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert items[0]["runtimeMode"] == "standard"
+    thread = asyncio.run(store.get_thread("thread-1", user_id="test-user"))
+    assert thread is not None
+    assert thread.runtime_mode == "standard"
+
+
+def test_create_run_repairs_legacy_rag_runtime_mode():
+    """验证旧 rag/deep Thread 再次发送消息时回退为 standard。
+
+    Args:
+        无。
+    """
+    store = InMemoryRunStore()
+
+    async def seed():
+        """写入旧版本遗留的 Thread 记录。
+
+        Args:
+            无。
+        """
+        await store.create_thread(
+            ThreadState(
+                thread_id="thread-1",
+                owner_user_id="test-user",
+                agent_id="rag",
+                runtime_mode="deep",
+                title="你好",
+            )
+        )
+
+    asyncio.run(seed())
+    client, manager, _ = build_client(store=store)
+
+    response = client.post("/api/agui/runs", json=payload(agent_id="rag"))
+
+    assert response.status_code == 202
+    assert manager.runtime_mode == "standard"
+    thread = asyncio.run(store.get_thread("thread-1", user_id="test-user"))
+    assert thread is not None
+    assert thread.runtime_mode == "standard"
