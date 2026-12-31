@@ -58,6 +58,7 @@ const { MarkdownMessage } = await import('../components/chat/cards/AssistantMess
 const { UserMessageBody } = await import('../components/chat/cards/UserMessageBody.tsx')
 const { MessageActions } = await import('../components/chat/cards/MessageActions.tsx')
 const { ContextCompressionNotice, formatCompressionTokens } = await import('../components/chat/cards/ContextCompressionNotice.tsx')
+const { get_tool_presentation, summarize_tool_run, build_process_groups } = await import('../components/chat/utils/toolPresentation.ts')
 const { getContextCompression } = await import('../components/chat/utils/agui.ts')
 const { getRouteHash, parseRouteHash } = await import('../components/chat/utils/index.ts')
 const { AsyncSubagentDock } = await import('../components/chat/cards/AsyncSubagentDock.tsx')
@@ -948,14 +949,14 @@ test('真实思考和工具默认折叠并在结束后保留，纯等待不提�
     msg: placeholder(), reasoningBlocks: [], isProcessing: true,
   }))
   assert.match(waitingHtml, /正在处理中/)
-  assert.doesNotMatch(waitingHtml, /查看|<summary|分析与执行|processSummaryDetails/)
+  assert.doesNotMatch(waitingHtml, /查看|<summary|processSummaryDetails/)
 
   const firstTurn = renderToStaticMarkup(React.createElement(ProcessSummary, {
     msg: { ...placeholder(), content: '你好', duration: 300, thinkingRequest: 'completed' },
     reasoningBlocks: [], isProcessing: false,
   }))
   assert.match(firstTurn, /<details class="processSummary">/)
-  assert.match(firstTurn, /分析与执行/)
+  assert.match(firstTurn, /执行过程/)
   assert.match(firstTurn, /本次未返回思考内容，也没有调用工具/)
 })
 
@@ -1180,7 +1181,7 @@ test('子代理状态浮层按运行中和已完成显示 Orca 风格条目', ()
 })
 
 
-test('异步 task 工具卡片进入分析与执行列表，同时保留底部子智能体胶囊', () => {
+test('异步 task 工具卡片进入执行过程列表，同时保留底部子智能体胶囊', () => {
   const history = toHistoryMessages([
     { id: 'u1', role: 'user', content: '后台检查工作区' },
     {
@@ -1431,4 +1432,171 @@ test('状态快照不会把历史已完成任务重新叠加到当前任务列�
   assert.deepEqual(filtered.map((item) => item.subagentNotice.taskId), ['running', 'done', 'new'])
   const merged = mergeAsyncSubagentNotices(current, filtered)
   assert.deepEqual(merged.map((item) => item.subagentNotice.taskId), ['running', 'done', 'new'])
+})
+test('工具展示注册表为 DeepClaw 领域工具生成业务名称、摘要和状态', () => {
+  const retrieve = {
+    toolCall: { id: 'k1', name: 'retrieve_context', args: { query: '收入' } },
+    toolOutput: [{ tool_call_id: 'k1', content: '文档 0: 第一段\n文档 1: 第二段' }],
+  }
+  const retrievePresentation = get_tool_presentation(retrieve)
+  assert.equal(retrievePresentation.category, 'knowledge')
+  assert.equal(retrievePresentation.label, '检索知识库')
+  assert.equal(retrievePresentation.result.kind, 'knowledge')
+  assert.equal(retrievePresentation.result.summary, '2 条相关内容')
+  assert.equal(retrievePresentation.status.status, 'succeeded')
+
+  const chart = {
+    toolCall: { id: 'c1', name: 'generate_chart', args: { title: '收入趋势' } },
+    toolOutput: [{ tool_call_id: 'c1', content: '![](/api/charts/revenue.png)' }],
+  }
+  const chartPresentation = get_tool_presentation(chart)
+  assert.equal(chartPresentation.category, 'chart')
+  assert.equal(chartPresentation.result.kind, 'chart')
+  assert.equal(chartPresentation.result.chart_url, '/api/charts/revenue.png')
+
+  const file = {
+    toolCall: { id: 'f1', name: 'write_chat_file', args: { name: '报告.xlsx' } },
+    toolOutput: [{
+      tool_call_id: 'f1',
+      content: JSON.stringify({ name: '报告.xlsx', extension: '.xlsx', size: 2048, download_url: '/api/files/f1/download' }),
+    }],
+  }
+  const filePresentation = get_tool_presentation(file)
+  assert.equal(filePresentation.result.kind, 'file_write')
+  assert.equal(filePresentation.result.summary, '报告.xlsx · 2.0 KB')
+
+  const mcp = {
+    toolCall: { id: 'm1', name: 'mcp__zentao__list_bugs', args: {} },
+    status: 'running',
+  }
+  const mcpPresentation = get_tool_presentation(mcp)
+  assert.equal(mcpPresentation.category, 'mcp')
+  assert.equal(mcpPresentation.label, 'MCP · zentao / list_bugs')
+  assert.equal(mcpPresentation.status.status, 'running')
+
+  const failed = {
+    toolCall: { id: 'x1', name: 'bash', args: { command: 'pytest' } },
+    status: 'failed',
+    error: '命令执行失败',
+  }
+  assert.equal(get_tool_presentation(failed).status.status, 'failed')
+})
+
+test('连续工具调用按运行组聚合，实时摘要区分读取和命令', () => {
+  const read1 = {
+    toolCall: { id: 'r1', name: 'read_chat_file', args: { file_id: 'a' } },
+    toolOutput: [{ tool_call_id: 'r1', content: JSON.stringify({ name: 'a.md', total_lines: 10 }) }],
+  }
+  const read2 = {
+    toolCall: { id: 'r2', name: 'read_chat_file', args: { file_id: 'b' } },
+    toolOutput: [{ tool_call_id: 'r2', content: JSON.stringify({ name: 'b.md', total_lines: 20 }) }],
+  }
+  const command = {
+    toolCall: { id: 'c1', name: 'bash', args: { command: 'pytest -q' } },
+    status: 'running',
+    startedAt: 1,
+  }
+  const summary = summarize_tool_run([read1, read2], false)
+  assert.match(summary.label, /读取 2 个文件/)
+  const liveSummary = summarize_tool_run([read1, command], true)
+  assert.match(liveSummary.label, /读取 1 个文件/)
+  assert.match(liveSummary.label, /正在运行 1 条命令/)
+
+  const items = [
+    { id: 'reasoning_item', type: 'reasoning', reasoningBlockId: 'reasoning' },
+    { id: 'tool_item_r1', type: 'tool', toolCallId: 'r1' },
+    { id: 'tool_item_r2', type: 'tool', toolCallId: 'r2' },
+    { id: 'content_item', type: 'content', contentBlockId: 'content' },
+    { id: 'tool_item_c1', type: 'tool', toolCallId: 'c1' },
+  ]
+  const groups = build_process_groups(items, new Map([
+    ['r1', read1], ['r2', read2], ['c1', command],
+  ]))
+  assert.deepEqual(groups.map((group) => group.kind), ['reasoning', 'tool_run', 'tool_run'])
+  assert.equal(groups[1].kind === 'tool_run' ? groups[1].tools.length : 0, 2)
+  assert.equal(groups[2].kind === 'tool_run' ? groups[2].tools.length : 0, 1)
+})
+
+test('过程区渲染工具运行组摘要，失败工具默认展开错误提示', () => {
+  const msg = {
+    ...placeholder(),
+    duration: 300,
+    toolData: [
+      {
+        toolCall: { id: 'r1', name: 'read_chat_file', args: { file_id: 'a' } },
+        toolOutput: [{ tool_call_id: 'r1', content: JSON.stringify({ name: 'a.md', total_lines: 10 }) }],
+      },
+      {
+        toolCall: { id: 'r2', name: 'read_chat_file', args: { file_id: 'b' } },
+        toolOutput: [{ tool_call_id: 'r2', content: JSON.stringify({ name: 'b.md', total_lines: 20 }) }],
+      },
+    ],
+  }
+  const html = renderToStaticMarkup(React.createElement(ProcessSummary, {
+    msg, reasoningBlocks: [], isProcessing: false,
+  }))
+  assert.match(html, /读取 2 个文件/)
+  assert.match(html, /读取聊天文件/)
+
+  const failedHtml = renderToStaticMarkup(React.createElement(ToolCard, {
+    toolData: {
+      toolCall: { id: 'x1', name: 'bash', args: { command: 'pytest' } },
+      status: 'failed',
+      error: '命令执行失败',
+      toolOutput: [{ tool_call_id: 'x1', content: '命令执行失败' }],
+    },
+  }))
+  assert.match(failedHtml, /失败/)
+  assert.match(failedHtml, /命令执行失败/)
+})
+test('工具执行结束自定义事件把运行状态写入工具卡并保留失败状态', async () => {
+  const originalFetch = globalThis.fetch
+  const originalWindow = globalThis.window
+  globalThis.window = { location: { origin: 'http://localhost' } }
+  try {
+    const harness = createResumeHarness()
+    globalThis.fetch = async (url) => {
+      if (url.endsWith('/resume')) return Response.json({ runId: 'run' })
+      const events = [
+        { type: 'TOOL_CALL_START', toolCallId: 't1', toolCallName: 'bash' },
+        { type: 'CUSTOM', name: 'deepclaw_tool_execution_finished', value: { tool_call_id: 't1', status: 'error' } },
+        { type: 'TOOL_CALL_RESULT', toolCallId: 't1', content: '命令执行失败' },
+        { type: 'RUN_FINISHED' },
+      ]
+      return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''))
+    }
+    await harness.actions.handleInterruptAction('approve')
+    const tool = harness.deps.messagesRef.current[1].toolData[0]
+    assert.equal(tool.status, 'failed')
+    assert.equal(tool.toolOutput.at(-1).content, '命令执行失败')
+  } finally {
+    globalThis.fetch = originalFetch
+    globalThis.window = originalWindow
+  }
+})
+test('后台任务查询结果不会把 JSON 开头大括号显示成工具目标', () => {
+  const presentation = get_tool_presentation({
+    toolCall: { id: 'bg-check', name: 'check_background_task', args: { task_id: 'bg-1' } },
+    toolOutput: [{
+      tool_call_id: 'bg-check',
+      content: JSON.stringify({
+        task_id: 'bg-1',
+        agent_name: 'general-purpose',
+        tool_name: 'task',
+        status: 'running',
+        title: '在当前 Windows 环境测试命令',
+      }),
+    }],
+  })
+  assert.equal(presentation.label, '查询后台任务')
+  assert.equal(presentation.result.summary, '运行中')
+  assert.match(presentation.target, /在当前 Windows 环境测试命令/)
+  assert.notEqual(presentation.target, '{')
+
+  const unknown = get_tool_presentation({
+    toolCall: { id: 'unknown-1', name: 'unknown_json_tool', args: {} },
+    toolOutput: [{ tool_call_id: 'unknown-1', content: JSON.stringify({ value: 'ok' }) }],
+  })
+  assert.equal(unknown.target, '返回 1 个字段')
+  assert.notEqual(unknown.target, '{')
 })

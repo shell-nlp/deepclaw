@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react'
 
-import styles from '../../ChatInterface.module.css'
-import type { Message, ReasoningBlock } from '../utils/types'
-import { formatDuration, getToolDisplayName } from '../utils'
+import styles from './ProcessSummary.module.css'
+import type { Message, ReasoningBlock, ToolData } from '../utils/types'
+import { formatDuration } from '../utils'
 import { getAssistantMessageItems } from '../utils/assistantMessage'
+import {
+  build_process_groups,
+  get_tool_activity_label,
+} from '../utils/toolPresentation'
 import { ReasoningCard } from './ReasoningCard'
-import { ToolCard } from './ToolCard'
+import { ToolRunCard } from './ToolRunCard'
 
 interface ProcessSummaryProps {
   msg: Message
@@ -15,7 +19,7 @@ interface ProcessSummaryProps {
 }
 
 /**
- * 展示 AI 消息的推理和工具调用摘要，并允许用户展开查看完整过程。
+ * 展示 AI 消息的推理和工具调用过程，并允许用户展开查看完整过程。
  *
  * Args:
  *   msg: 当前 AI 消息及其过程数据。
@@ -23,7 +27,6 @@ interface ProcessSummaryProps {
  *   toolCallDurations: 基于浏览器端时间计算的工具调用耗时映射。
  *   isProcessing: 当前消息是否仍在处理中。
  */
-
 export function ProcessSummary({
   msg,
   reasoningBlocks,
@@ -31,22 +34,22 @@ export function ProcessSummary({
   isProcessing,
 }: ProcessSummaryProps) {
   const assistantItems = getAssistantMessageItems(msg)
-  const processItems = assistantItems.filter(
-    (item) => item.type === 'reasoning' || item.type === 'tool'
-  ).filter((item) => {
+  const tool_by_id = new Map<string, ToolData>(
+    (msg.toolData || []).map((tool) => [tool.toolCall.id, tool])
+  )
+  const visible_items = assistantItems.filter((item) => {
     if (item.type === 'reasoning') {
       return reasoningBlocks.some((block) =>
         block.id === item.reasoningBlockId && block.content.trim()
       )
     }
-    const tool = msg.toolData?.find(
-      (toolItem) => toolItem.toolCall.id === item.toolCallId
-    )
-    return Boolean(tool)
+    if (item.type === 'tool') return tool_by_id.has(item.toolCallId)
+    return true
   })
-  const reasoningCount = processItems.filter(
-    (item) => item.type === 'reasoning'
-  ).length
+  const processItems = visible_items.filter(
+    (item) => item.type === 'reasoning' || item.type === 'tool'
+  )
+  const reasoningCount = processItems.filter((item) => item.type === 'reasoning').length
   const toolCount = processItems.filter((item) => item.type === 'tool').length
   const summary = [
     reasoningCount > 0 ? `${reasoningCount} 段思考` : '',
@@ -55,30 +58,37 @@ export function ProcessSummary({
     .filter(Boolean)
     .join(' · ')
   const [now, setNow] = useState(() => Date.now())
-  const totalDuration =
+  const total_duration =
     msg.duration ??
     (msg.startedAt !== undefined ? Math.max(0, now - msg.startedAt) : 0)
-  const hasFrontendTiming =
+  const has_frontend_timing =
     msg.duration !== undefined || msg.startedAt !== undefined
-  const durationSummary = hasFrontendTiming
-    ? `总耗时 ${formatDuration(totalDuration)}`
+  const duration_summary = has_frontend_timing
+    ? `总耗时 ${formatDuration(total_duration)}`
     : ''
-  const processMeta = [summary, durationSummary].filter(Boolean).join(' · ')
+  const process_meta = [summary, duration_summary].filter(Boolean).join(' · ')
+
   /**
    * 使用浏览器时钟显示工具执行耗时，人工等待期间不计时。
    *
    * Args:
-   *   toolCallId: 工具调用标识。
+   *   tool_call_id: 工具调用标识。
    */
-  const getToolDuration = (toolCallId: string) => {
-    const tool = msg.toolData?.find((data) => data.toolCall.id === toolCallId)
+  const get_tool_duration = (tool_call_id: string): number | undefined => {
+    const tool = tool_by_id.get(tool_call_id)
     if (!tool || tool.approvalStatus === 'pending' || tool.approvalStatus === 'rejected') return undefined
     if (tool.duration !== undefined) return tool.duration
-    const hasResult = tool.toolOutput?.some((output) => output.kind !== 'decision')
-    if (isProcessing && !hasResult && tool.startedAt !== undefined) {
+    const has_result = tool.toolOutput?.some((output) => output.kind !== 'decision')
+    if (isProcessing && !has_result && tool.startedAt !== undefined) {
       return Math.max(0, now - tool.startedAt)
     }
     return undefined
+  }
+
+  const durations_by_tool_id: Record<string, number | undefined> = {}
+  for (const tool of msg.toolData || []) {
+    const duration = get_tool_duration(tool.toolCall.id)
+    if (duration !== undefined) durations_by_tool_id[tool.toolCall.id] = duration
   }
 
   useEffect(() => {
@@ -90,105 +100,101 @@ export function ProcessSummary({
     return () => window.clearInterval(timer)
   }, [isProcessing, msg.startedAt])
 
-  const latestItem = assistantItems.at(-1)
-  const rawLatestTool = latestItem?.type === 'tool'
-    ? msg.toolData?.find((tool) => tool.toolCall.id === latestItem.toolCallId)
+  const latest_item = assistantItems.at(-1)
+  const latest_tool = latest_item?.type === 'tool'
+    ? tool_by_id.get(latest_item.toolCallId)
     : undefined
-  const latestTool = rawLatestTool
-  let activityLabel = '已完成'
+  let activity_label = '已完成'
   if (isProcessing) {
-    activityLabel = '正在处理中...'
-    if (latestItem?.type === 'content') activityLabel = '正在生成回答'
-    if (latestItem?.type === 'reasoning') activityLabel = '正在思考'
-    if (latestTool) {
-      const isRetrieval = latestTool.toolCall.name === 'retrieve_context'
-      const hasResult = latestTool.toolOutput?.some((output) => output.kind !== 'decision')
-      const toolName = getToolDisplayName(latestTool)
-      activityLabel = hasResult
-        ? (isRetrieval ? '检索已返回' : '工具已返回')
-        : latestTool.approvalStatus === 'pending' ? '等待审批'
-          : latestTool.approvalStatus === 'rejected' ? '工具已拒绝'
-            : latestTool.startedAt === undefined ? '正在准备工具参数'
-              : (isRetrieval ? '正在检索知识库' : `正在执行 ${toolName}`)
-    }
+    activity_label = '正在处理中...'
+    if (latest_item?.type === 'content') activity_label = '正在生成回答'
+    if (latest_item?.type === 'reasoning') activity_label = '正在思考'
+    if (latest_tool) activity_label = get_tool_activity_label(latest_tool)
   }
-  const hasProcess = processItems.length > 0
-  const showCompletedRequest = !isProcessing && msg.thinkingRequest === 'completed'
-  const showSummaryLabel = hasProcess || showCompletedRequest ||
-    (isProcessing && msg.thinkingRequest === 'pending')
+  const process_groups = build_process_groups(visible_items, tool_by_id)
+  const has_process = processItems.length > 0
+  const show_completed_request = !isProcessing && msg.thinkingRequest === 'completed'
 
-  const status = (
+  const header_status = (
     <>
       <span
         className={`${styles.processSummaryStatus} ${
           isProcessing ? styles.processSummaryStatusActive : ''
         }`}
-        aria-hidden="true"
+        data-tone={isProcessing ? 'active' : 'done'}
+        aria-hidden='true'
       />
       <span
         className={`${styles.processSummaryLabel} ${
           isProcessing ? styles.processSummaryLabelActive : ''
         }`}
       >
-        {showSummaryLabel ? '分析与执行' : activityLabel}
+        执行过程
       </span>
-      {showSummaryLabel && (
-        <span className={styles.processSummaryActivity} aria-live="polite">
-          {activityLabel}
-        </span>
-      )}
-      <span className={styles.processSummaryMeta}>{processMeta}</span>
+      <span
+        className={`${styles.processSummaryActivity} ${
+          isProcessing ? styles.processSummaryActivityActive : ''
+        }`}
+        aria-live='polite'
+      >
+        {activity_label}
+      </span>
+      {process_meta ? <span className={styles.processSummaryMeta}>{process_meta}</span> : null}
     </>
   )
 
-  if (!hasProcess && !showCompletedRequest) {
+  if (!has_process && !show_completed_request) {
     return isProcessing ? (
-      <div className={styles.processSummary}>
-        <div className={styles.processSummaryWaiting} role="status">{status}</div>
-      </div>
+      <div className={styles.processSummaryWaiting} role='status'>{header_status}</div>
     ) : null
   }
 
   return (
     <details className={styles.processSummary}>
       <summary className={styles.processSummaryHeader}>
-        <span className={styles.processSummaryMark} aria-hidden="true">
-          <span className={styles.processWhenClosed}>+</span>
-          <span className={styles.processWhenOpen}>−</span>
-        </span>
-        {status}
-        <span className={styles.processSummaryAction}>
-          <span className={styles.processWhenClosed}>查看</span>
-          <span className={styles.processWhenOpen}>收起</span>
+        <svg
+          className={styles.processSummaryChevron}
+          viewBox='0 0 16 16'
+          fill='none'
+          stroke='currentColor'
+          strokeWidth='1.5'
+          strokeLinecap='round'
+          strokeLinejoin='round'
+          aria-hidden='true'
+        >
+          <path d='m6 3.8 3.7 4.2L6 12.2' />
+        </svg>
+        {header_status}
+        <span className={styles.srOnly}>
+          <span className={styles.processWhenClosed}>查看执行过程</span>
+          <span className={styles.processWhenOpen}>收起执行过程</span>
         </span>
       </summary>
       <div className={styles.processSummaryDetails}>
-        {!hasProcess && (
+        {!has_process && (
           <p className={styles.processEmpty}>本次未返回思考内容，也没有调用工具。</p>
         )}
-        {processItems.map((item) => {
-          if (item.type === 'reasoning') {
-            const block = reasoningBlocks.find(
-              (reasoningBlock) =>
-                reasoningBlock.id === item.reasoningBlockId
-            )
+        {process_groups.map((group) => {
+          if (group.kind === 'reasoning') {
+            const block = reasoningBlocks.find((item) => item.id === group.reasoning_block_id)
             return block ? (
-              <ReasoningCard key={item.id} block={block}
+              <ReasoningCard
+                key={group.id}
+                block={block}
                 duration={block.duration ?? (isProcessing && block.startedAt !== undefined
-                  ? Math.max(0, now - block.startedAt) : undefined)} />
+                  ? Math.max(0, now - block.startedAt) : undefined)}
+                is_processing={isProcessing}
+              />
             ) : null
           }
-
-          const toolData = msg.toolData?.find(
-            (data) => data.toolCall.id === item.toolCallId
-          )
-          return toolData ? (
-            <ToolCard
-              key={item.id}
-              toolData={toolData}
-              duration={getToolDuration(item.toolCallId)}
+          return (
+            <ToolRunCard
+              key={group.id}
+              tools={group.tools}
+              durations={durations_by_tool_id}
+              is_processing={isProcessing}
             />
-          ) : null
+          )
         })}
       </div>
     </details>

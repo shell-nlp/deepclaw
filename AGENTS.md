@@ -153,7 +153,7 @@
 - `deepclaw/background_tasks/` / `deepclaw/web_backend/background_tasks/` / `deepclaw/middleware/background_tasks.py`
   DeepClaw 原生后台任务运行时与 LangChain 适配层：领域层只定义任务状态、结果和存储/调度契约，Web 层提供 `background_tasks` 表（迁移 `0015_background_tasks`）、持久化存储、进程内运行器和任务 API。`BackgroundTaskMiddleware` 在深度模式给可后台工具的模型可见 schema 增加 `execution_mode`（普通工具默认 `sync`，`task` 默认 `async`），拦截 `async` 调用并立即返回 `task_id`；`task` 通过 DeepAgents 的通用 `SubAgentMiddleware` 在后台执行，不再接入 `deepagents.middleware.async_subagents` 或内部 Agent Protocol，旧迁移 `0014_async_subagents` 仅保留历史链路。`ask_user`、`tool_search`、设备工具和控制工具保持同步；`check_background_task` / `list_background_tasks` / `cancel_background_task` 供模型查询与取消。后台结果持久化在当前父 Thread 下，父 run 在 `abefore_model` 领取终态任务并注入带 `source=background_task` metadata 的 `HumanMessage`；`aafter_model` 在当前 Thread 仍有未终态后台任务时阻塞主代理收尾，任务全部结束后领取通知并 `jump_to="model"` 继续生成最终答复，不实现空闲父线程自动唤醒或子代理逐 token 桥接。用户从列表手动停止经 `POST /api/agui/background-tasks/{task_id}/cancel?thread_id=...` 将任务标记为 `cancelled_by=user`，通知明确告知主代理用户已手动停止、不要自动重试；API 另有 `GET /api/agui/background-tasks/{task_id}?thread_id=...` 返回完整 `result_text` 供前端 Markdown 弹窗展示，并保留 `GET /api/agui/async-subagents` 兼容别名。前端 `AsyncSubagentDock` 行内提供运行中任务的停止按钮，点击条目查看输出。
 
-  前端 `frontend/components/chat/cards/AsyncSubagentDock.tsx` 复用 Orca 风格「运行中 / 已完成」胶囊与展开列表，支持 `task` 子代理和普通异步工具；任务行用「子智能体 / 后台工具」徽标区分类型，全为子智能体时胶囊带「子智能体 · 」前缀。异步子智能体不再渲染助手消息内的内联进度行；`ProcessSummary` 的「分析与执行」列表同时展示异步 `task` 工具卡片（显示为「异步子智能体」，同步 `task` 显示为「子智能体」）。后台任务启动时中间件立即把 `status=started` 的 `ToolMessage` 回传父回调，父 AG-UI 流随即发出 `TOOL_CALL_RESULT`，胶囊无需等待快照即可出现。存在活跃后台任务时轮询 `GET /api/agui/background-tasks` 更新状态和结果摘要，不唤醒父 LLM。`AgentRunManager` 为 AG-UI 适配器设置 `subagent_visibility="hidden"`，后台执行剥离父回调避免子代理事件串入父流。
+  前端 `frontend/components/chat/cards/AsyncSubagentDock.tsx` 复用 Orca 风格「运行中 / 已完成」胶囊与展开列表，支持 `task` 子代理和普通异步工具；任务行用「子智能体 / 后台工具」徽标区分类型，全为子智能体时胶囊带「子智能体 · 」前缀。异步子智能体不再渲染助手消息内的内联进度行；`ProcessSummary` 的「执行过程」面板同时展示异步 `task` 工具卡片（显示为「异步子智能体」，同步 `task` 显示为「子智能体」）；过程区按连续调用聚合为 `ToolRunCard`，`ToolCard` 通过 `utils/toolPresentation.ts` 的语义注册表识别领域工具、命令、搜索、MCP、子智能体和状态，`ToolResultView` 负责命令输出、Diff、图表、文件等结果展示，`ToolIcon` 提供统一图标。后台任务启动时中间件立即把 `status=started` 的 `ToolMessage` 回传父回调，父 AG-UI 流随即发出 `TOOL_CALL_RESULT`，胶囊无需等待快照即可出现。存在活跃后台任务时轮询 `GET /api/agui/background-tasks` 更新状态和结果摘要，不唤醒父 LLM。`AgentRunManager` 为 AG-UI 适配器设置 `subagent_visibility="hidden"`，后台执行剥离父回调避免子代理事件串入父流。
 
 - `deepclaw/web_backend/common/errors.py`
   统一业务规则异常 `BusinessRuleError`，由 `create_app()` 注册的全局异常处理器转换为 `{"detail": ...}` 响应。
@@ -504,6 +504,7 @@ uv venv .tmpvenv && uv pip install --python .tmpvenv/Scripts/python.exe .
 - 工具耗时从浏览器收到 `TOOL_CALL_START` 开始，到收到 `TOOL_CALL_RESULT` 结束，并写回对应 `ToolData.duration`。
 - 思考耗时从浏览器收到第一段 reasoning 开始，到该段 reasoning 结束，并写回对应 `ReasoningBlock.duration`。
 - 历史消息如果没有保存前端计时数据，不得伪造总耗时或工具耗时，可以隐藏对应耗时。
+- 工具执行生命周期使用 `deepclaw_tool_execution_started` 与 `deepclaw_tool_execution_finished` 自定义事件同步准备、运行、成功、失败和取消状态；标准 AG-UI 事件仍是唯一主传输协议，工具耗时仍只由浏览器端 `TOOL_CALL_START` 到 `TOOL_CALL_RESULT` 计算，不采用后端时间字段。
 
 ### 即时渲染
 
@@ -546,9 +547,14 @@ frontend/components/
     ChatView.tsx
     cards/
       ProcessSummary.tsx
-      ErrorCard.tsx
+      ProcessSummary.module.css
+      ToolRunCard.tsx
       ToolCard.tsx
+      ToolResultView.tsx
+      ToolIcon.tsx
+      ToolProcess.module.css
       ReasoningCard.tsx
+      ErrorCard.tsx
     interrupt/
       InterruptPanel.tsx
       InterruptArgFields.tsx
@@ -574,6 +580,7 @@ frontend/components/
     utils/
       agui.ts
       auth.ts
+      toolPresentation.ts
       constants.ts
       slashMenu.ts
       types.ts

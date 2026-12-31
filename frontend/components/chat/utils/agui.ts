@@ -238,6 +238,38 @@ export function getMcpProgress(event: AgUiEvent): McpProgressEvent | null {
   }
 }
 
+export type ToolExecutionFinishedEvent = {
+  tool_call_id: string
+  status: 'succeeded' | 'failed' | 'cancelled'
+  error?: string
+}
+
+/**
+ * 解析后端发送的工具执行结束自定义事件。
+ *
+ * Args:
+ *   event: 当前 AG-UI 事件。
+ */
+export function get_tool_execution_finished(event: AgUiEvent): ToolExecutionFinishedEvent | null {
+  if (event.type !== 'CUSTOM' || event.name !== 'deepclaw_tool_execution_finished') return null
+  const value = asRecord(parseAgUiValue(event.value))
+  if (!value) return null
+  const tool_call_id = value.tool_call_id
+  const raw_status = typeof value.status === 'string' ? value.status.trim().toLowerCase() : ''
+  if (typeof tool_call_id !== 'string' || !tool_call_id.trim()) return null
+  let status: ToolExecutionFinishedEvent['status']
+  if (raw_status === 'success' || raw_status === 'succeeded' || raw_status === 'completed') status = 'succeeded'
+  else if (raw_status === 'error' || raw_status === 'failed') status = 'failed'
+  else if (raw_status === 'cancelled' || raw_status === 'canceled' || raw_status === 'interrupted') status = 'cancelled'
+  else return null
+  const error = typeof value.error === 'string' ? value.error.trim() : typeof value.message === 'string' ? value.message.trim() : ''
+  return {
+    tool_call_id,
+    status,
+    ...(error ? { error } : {}),
+  }
+}
+
 export function getRecommendedQuestions(event: AgUiEvent): string[] {
   if (event.type !== 'CUSTOM') return []
   const value = event.value

@@ -169,9 +169,13 @@ export type AssistantMessageItem =
       contentBlockId: string
     }
 
+export type ToolStatus = 'preparing' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+
 export interface ToolData {
   startedAt?: number
   duration?: number
+  status?: ToolStatus
+  error?: string
   progress?: {
     value: number
     total?: number

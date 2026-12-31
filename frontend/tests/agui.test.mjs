@@ -176,3 +176,23 @@ test('agui reads token usage from the latest assistant message', () => {
     totalTokens: 36,
   })
 })
+
+test('agui parses tool execution finished custom events', () => {
+  assert.deepEqual(aguiPkg.get_tool_execution_finished({
+    type: 'CUSTOM',
+    name: 'deepclaw_tool_execution_finished',
+    value: { tool_call_id: 'tool-1', status: 'success' },
+  }), { tool_call_id: 'tool-1', status: 'succeeded' })
+
+  assert.deepEqual(aguiPkg.get_tool_execution_finished({
+    type: 'CUSTOM',
+    name: 'deepclaw_tool_execution_finished',
+    value: JSON.stringify({ tool_call_id: 'tool-2', status: 'error', message: '工具失败' }),
+  }), { tool_call_id: 'tool-2', status: 'failed', error: '工具失败' })
+
+  assert.equal(aguiPkg.get_tool_execution_finished({
+    type: 'CUSTOM',
+    name: 'deepclaw_tool_execution_finished',
+    value: { tool_call_id: '', status: 'error' },
+  }), null)
+})

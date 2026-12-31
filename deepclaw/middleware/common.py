@@ -27,6 +27,22 @@ def get_request_header_info(request) -> dict:
     return dict(raw_header_info) if isinstance(raw_header_info, dict) else {}
 
 # https://github.com/CopilotKit/CopilotKit/issues/2646
+async def _emit_tool_execution_finished(tool_call_id: str, status: str) -> None:
+    """发送工具执行结束自定义事件，供前端同步工具生命周期状态。
+
+    Args:
+        tool_call_id: 当前工具调用标识。
+        status: 工具执行状态，success 或 error。
+    """
+    try:
+        await adispatch_custom_event(
+            "deepclaw_tool_execution_finished",
+            {"tool_call_id": tool_call_id, "status": status},
+        )
+    except RuntimeError:
+        # 独立调用中间件时可能没有 LangChain 回调上下文。
+        pass
+
 class BusinessMiddleware(AgentMiddleware):
     """业务中间件，用于处理业务相关的逻辑"""
 
@@ -122,11 +138,17 @@ class BusinessMiddleware(AgentMiddleware):
                 # 独立调用中间件时可能没有 LangChain 回调上下文。
                 pass
         try:
-            return await handler(request)
+            result = await handler(request)
+            if tool_call_id:
+                finished_status = "error" if getattr(result, "status", None) == "error" else "success"
+                await _emit_tool_execution_finished(tool_call_id, finished_status)
+            return result
         except Exception as exc:
             tool_call = request.tool_call
             tool_name = tool_call.get("name", "未知工具")
             logger.warning("工具执行失败，已返回给模型修正: {}: {}", tool_name, exc)
+            if tool_call_id:
+                await _emit_tool_execution_finished(tool_call_id, "error")
             return ToolMessage(
                 content=f"工具 {tool_name} 执行失败：{exc}",
                 tool_call_id=tool_call["id"],

@@ -1,0 +1,547 @@
+.toolRun {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.toolRunHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.toolRunHeader:hover {
+  background: color-mix(in srgb, var(--accent-primary) 5%, transparent);
+  color: var(--text-primary);
+}
+
+.toolRunHeader:focus-visible,
+.toolRowHeader:focus-visible,
+.toolOutputButton:focus-visible,
+.toolRawDetails summary:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-primary) 55%, transparent);
+  outline-offset: -2px;
+}
+
+.toolRunIcon,
+.toolRowIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--bg-secondary) 72%, transparent);
+}
+
+.toolRunIcon[data-tone='active'],
+.toolRowIcon[data-tone='active'] {
+  color: var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary) 11%, transparent);
+}
+
+.toolRunIcon[data-tone='success'],
+.toolRowIcon[data-tone='success'] {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+}
+
+.toolRunIcon[data-tone='warning'],
+.toolRowIcon[data-tone='warning'] {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 11%, transparent);
+}
+
+.toolRunIcon[data-tone='danger'],
+.toolRowIcon[data-tone='danger'] {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 10%, transparent);
+}
+
+.toolRunTitle {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolRunMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.toolRunMeta[data-tone='danger'] {
+  color: var(--error);
+}
+
+.toolRunMeta[data-tone='warning'] {
+  color: var(--warning);
+}
+
+.toolRunMeta[data-tone='active'] {
+  color: var(--accent-primary);
+}
+
+.toolRunChevron,
+.toolChevron {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 0.16s ease;
+}
+
+.toolRunChevron[data-open='true'],
+.toolChevron[data-open='true'] {
+  transform: rotate(90deg);
+}
+
+.toolRunBody {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-card) 48%, transparent);
+}
+
+.toolRunBody[hidden] {
+  display: none;
+}
+
+.toolRow {
+  min-width: 0;
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent);
+}
+
+.toolRow:first-child {
+  border-top: 0;
+}
+
+.toolRowHeader {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 6px 6px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.16s ease;
+}
+
+.toolRowHeader:hover {
+  background: color-mix(in srgb, var(--accent-primary) 4%, transparent);
+}
+
+.toolRowMain {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+}
+
+.toolName {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.toolTarget {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolStatusBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  align-self: center;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--bg-secondary) 80%, transparent);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+
+.toolStatusBadge[data-tone='active'] {
+  color: var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary) 10%, transparent);
+}
+
+.toolStatusBadge[data-tone='success'] {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 9%, transparent);
+}
+
+.toolStatusBadge[data-tone='warning'] {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+}
+
+.toolStatusBadge[data-tone='danger'] {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 9%, transparent);
+}
+
+.toolStatusDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.toolStatusDot[data-spinning='true'] {
+  animation: toolStatusPulse 1.2s ease-in-out infinite;
+}
+
+.toolDuration {
+  flex-shrink: 0;
+  align-self: center;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.toolRowDetails {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 10px 12px 36px;
+  background: color-mix(in srgb, var(--bg-secondary) 28%, transparent);
+}
+
+.toolProgress {
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px 10px 36px;
+}
+
+.toolProgressMeta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.toolProgressMessage {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolProgressPercent {
+  flex-shrink: 0;
+  color: var(--accent-primary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.toolProgressTrack {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
+}
+
+.toolProgressValue,
+.toolProgressIndeterminate {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-primary);
+}
+
+.toolProgressValue {
+  transition: width 180ms ease-out;
+}
+
+.toolProgressIndeterminate {
+  width: 32%;
+  animation: toolProgressIndeterminate 1.2s ease-in-out infinite;
+}
+
+.toolResultBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.toolResultSummary {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent-primary) 8%, transparent);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.toolErrorNotice {
+  padding: 7px 9px;
+  border-left: 2px solid var(--error);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--error) 8%, transparent);
+  color: var(--error);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.toolChartPreview {
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+}
+
+.toolChartPreview img {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+}
+
+.toolDiff {
+  margin: 0;
+  padding: 8px 0;
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-card) 88%, var(--bg-secondary));
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.diffLine {
+  display: block;
+  min-width: max-content;
+  padding: 0 10px;
+  white-space: pre;
+  color: var(--text-secondary);
+}
+
+.diffLine[data-kind='add'] {
+  background: color-mix(in srgb, var(--success) 11%, transparent);
+  color: var(--success);
+}
+
+.diffLine[data-kind='remove'] {
+  background: color-mix(in srgb, var(--error) 10%, transparent);
+  color: var(--error);
+}
+
+.diffLine[data-kind='meta'] {
+  color: var(--text-muted);
+}
+
+.toolOutputBlock {
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-card) 82%, var(--bg-secondary));
+}
+
+.toolOutputHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px 4px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.toolOutputActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.toolOutputButton {
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toolOutputButton:hover {
+  border-color: var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+
+.toolOutputCode {
+  margin: 0;
+  padding: 9px 10px;
+  max-height: 220px;
+  overflow: auto;
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.toolRawDetails {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.toolRawDetails summary {
+  padding: 6px 10px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+
+.toolRawDetails summary::-webkit-details-marker {
+  display: none;
+}
+
+.toolRawDetails summary::before {
+  content: '›';
+  display: inline-block;
+  width: 12px;
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.toolRawDetails[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.toolRawDetails .toolOutputCode {
+  max-height: 180px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.toolKvGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px 12px;
+}
+
+.toolKvItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.toolKvLabel {
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.toolKvValue {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes toolProgressIndeterminate {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(330%); }
+}
+
+@keyframes toolStatusPulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toolStatusDot[data-spinning='true'],
+  .toolProgressIndeterminate {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .toolRunTitle {
+    display: -webkit-box;
+    overflow: hidden;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .toolRowDetails {
+    padding-left: 12px;
+  }
+
+  .toolTarget {
+    max-width: 42vw;
+  }
+
+  .toolRunMeta {
+    display: none;
+  }
+}

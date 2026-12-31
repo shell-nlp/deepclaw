@@ -179,3 +179,72 @@ def test_business_middleware_requires_generated_file_links() -> None:
     assert "[返回的 name](返回的 download_url)" in content
     assert "不得只提供 file_id" in content
     assert "保留完整的 `/api/files/` 前缀" in content
+
+
+def test_business_middleware_emits_tool_lifecycle_events(monkeypatch) -> None:
+    """验证工具成功和失败都发送对应的生命周期自定义事件。
+
+    Args:
+        monkeypatch: pytest 提供的事件捕获补丁工具。
+    """
+    from deepclaw.middleware import common
+
+    captured: list[tuple[str, dict]] = []
+
+    async def capture_event(name: str, payload: dict) -> None:
+        """记录中间件发出的自定义事件。
+
+        Args:
+            name: 自定义事件名称。
+            payload: 自定义事件载荷。
+        """
+        captured.append((name, payload))
+
+    monkeypatch.setattr(common, "adispatch_custom_event", capture_event)
+
+    async def success_handler(request):
+        """返回成功的工具消息。
+
+        Args:
+            request: 当前工具调用请求。
+        """
+        _ = request
+        return ToolMessage(content="成功结果", tool_call_id="call_ontology")
+
+    asyncio.run(
+        common.BusinessMiddleware().awrap_tool_call(
+            FakeToolCallRequest(), success_handler
+        )
+    )
+    assert captured == [
+        ("deepclaw_tool_execution_started", {"tool_call_id": "call_ontology"}),
+        (
+            "deepclaw_tool_execution_finished",
+            {"tool_call_id": "call_ontology", "status": "success"},
+        ),
+    ]
+
+    captured.clear()
+
+    async def failure_handler(request):
+        """抛出工具执行异常。
+
+        Args:
+            request: 当前工具调用请求。
+        """
+        _ = request
+        raise RuntimeError("工具执行失败")
+
+    result = asyncio.run(
+        common.BusinessMiddleware().awrap_tool_call(
+            FakeToolCallRequest(), failure_handler
+        )
+    )
+    assert result.status == "error"
+    assert captured == [
+        ("deepclaw_tool_execution_started", {"tool_call_id": "call_ontology"}),
+        (
+            "deepclaw_tool_execution_finished",
+            {"tool_call_id": "call_ontology", "status": "error"},
+        ),
+    ]

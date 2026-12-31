@@ -1,138 +1,129 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
-import styles from '../../ChatInterface.module.css'
+import { formatDuration } from '../utils'
 import type { ToolData } from '../utils/types'
-import { formatDuration, getToolDisplayName, getToolPreview } from '../utils'
+import {
+  get_tool_presentation,
+  should_expand_tool,
+} from '../utils/toolPresentation'
+import { ToolIcon } from './ToolIcon'
+import { ToolResultView } from './ToolResultView'
+import styles from './ToolProcess.module.css'
 
 interface ToolCardProps {
   toolData: ToolData
   duration?: number
 }
 
+/**
+ * 渲染单次工具调用的紧凑行、状态、进度和可展开详情。
+ *
+ * Args:
+ *   toolData: 当前工具调用数据。
+ *   duration: 基于浏览器端时间计算的耗时。
+ */
 export function ToolCard({ toolData, duration }: ToolCardProps) {
-  const [expanded, setExpanded] = useState(false)
-  const toolName = getToolDisplayName(toolData)
-
-  const argsStr = toolData.toolCall?.args
-    ? JSON.stringify(toolData.toolCall.args, null, 2)
-    : ''
-
-  const preview = getToolPreview(toolData)
-  const hasResult = toolData.toolOutput?.some((output) => output.kind !== 'decision') ?? false
-  const progress = hasResult ? undefined : toolData.progress
-  const progressTotal = progress?.total !== undefined && progress.total > 0
+  const presentation = get_tool_presentation(toolData)
+  const status = presentation.status
+  const default_open = should_expand_tool(toolData)
+  const [expanded, set_expanded] = useState(default_open)
+  const auto_open_key = useRef(status.status)
+  const detail_id = useId()
+  const has_result = presentation.result.has_output
+  const progress = has_result ? undefined : toolData.progress
+  const progress_total = progress?.total !== undefined && progress.total > 0
     ? progress.total
     : undefined
-  const progressValue = progressTotal !== undefined && progress
-    ? Math.min(Math.max(progress.value, 0), progressTotal)
+  const progress_value = progress_total !== undefined && progress
+    ? Math.min(Math.max(progress.value, 0), progress_total)
     : undefined
-  const progressPercent = progressValue !== undefined && progressTotal !== undefined
-    ? Math.round((progressValue / progressTotal) * 100)
+  const progress_percent = progress_value !== undefined && progress_total !== undefined
+    ? Math.round((progress_value / progress_total) * 100)
     : undefined
-  const statusLabel = toolData.approvalStatus === 'pending' && !hasResult ? '等待审批'
-    : toolData.approvalStatus === 'rejected' ? '已拒绝'
-      : hasResult ? '工具执行完成'
-        : toolData.approvalStatus === 'approved' || toolData.approvalStatus === 'edited'
-          ? (toolData.startedAt === undefined ? '已批准，等待执行' : '工具执行中')
-          : toolData.startedAt === undefined ? '正在准备工具参数' : '工具执行中'
+  const target = presentation.target
+
+  useEffect(() => {
+    const should_open = status.status === 'failed'
+      || status.status === 'rejected'
+      || status.status === 'awaiting_approval'
+    if (should_open && auto_open_key.current !== status.status) {
+      auto_open_key.current = status.status
+      set_expanded(true)
+    }
+  }, [status.status])
 
   return (
-    <div className={styles.toolCard}>
+    <div className={styles.toolRow} data-tool-status={status.status}>
       <button
-        type="button"
-        className={styles.toolCardHeader}
+        type='button'
+        className={styles.toolRowHeader}
         aria-expanded={expanded}
-        onClick={() => setExpanded((current) => !current)}
+        aria-controls={expanded ? detail_id : undefined}
+        onClick={() => set_expanded((current) => !current)}
       >
-        <span
-          className={`${styles.toolStatus} ${
-            hasResult ? styles.toolStatusSuccess : styles.toolStatusRunning
-          }`}
-          role="img"
-          aria-label={statusLabel}
-        />
-        <span className={styles.toolName}>{toolName}</span>
-        {(toolData.approvalStatus || (!hasResult && duration === undefined)) && (
-          <span className={styles.toolPreview}>{statusLabel}</span>
-        )}
-        {preview && <span className={styles.toolPreview}>{preview}</span>}
-        {duration !== undefined && (
+        <span className={styles.toolRowIcon} data-tone={status.tone} aria-hidden='true'>
+          <ToolIcon name={presentation.icon} />
+        </span>
+        <span className={styles.toolRowMain}>
+          <span className={styles.toolName}>{presentation.label}</span>
+          {target ? <span className={styles.toolTarget} title={target}>{target}</span> : null}
+        </span>
+        <span className={styles.toolStatusBadge} data-tone={status.tone} title={status.label}>
+          <span className={styles.toolStatusDot} data-spinning={status.spinning} aria-hidden='true' />
+          {status.label}
+        </span>
+        {duration !== undefined ? (
           <span className={styles.toolDuration}>{formatDuration(duration)}</span>
-        )}
+        ) : null}
         <svg
-          width="12"
-          height="12"
-          viewBox="0 0 10 10"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          style={{
-            flexShrink: 0,
-            marginLeft: 'auto',
-            color: 'var(--text-muted)',
-            transform: expanded ? 'rotate(180deg)' : 'none',
-            transition: 'transform 0.15s',
-          }}
+          className={styles.toolChevron}
+          data-open={expanded}
+          aria-hidden='true'
+          viewBox='0 0 16 16'
+          fill='none'
+          stroke='currentColor'
+          strokeWidth='1.5'
+          strokeLinecap='round'
+          strokeLinejoin='round'
         >
-          <polyline points="2 3.5 5 6.5 8 3.5" />
+          <path d='m6 3.8 3.7 4.2L6 12.2' />
         </svg>
       </button>
-      {progress && (
-        <div className={styles.toolProgress} aria-live="polite">
+      {progress ? (
+        <div className={styles.toolProgress} aria-live='polite'>
           <div className={styles.toolProgressMeta}>
             <span className={styles.toolProgressMessage}>
-              {progress.message || '工具执行中'}
+              {progress.message || status.label}
             </span>
-            {progressPercent !== undefined && (
-              <span className={styles.toolProgressPercent}>{progressPercent}%</span>
-            )}
+            {progress_percent !== undefined ? (
+              <span className={styles.toolProgressPercent}>{progress_percent}%</span>
+            ) : null}
           </div>
           <div
             className={styles.toolProgressTrack}
-            role="progressbar"
+            role='progressbar'
             aria-label={progress.message || '工具执行进度'}
-            aria-valuemin={progressValue !== undefined ? 0 : undefined}
-            aria-valuenow={progressValue}
-            aria-valuemax={progressTotal}
+            aria-valuemin={progress_value !== undefined ? 0 : undefined}
+            aria-valuenow={progress_value}
+            aria-valuemax={progress_total}
             aria-valuetext={progress.message || undefined}
           >
             <span
-              className={
-                progressPercent === undefined
-                  ? styles.toolProgressIndeterminate
-                  : styles.toolProgressValue
-              }
-              style={
-                progressPercent === undefined
-                  ? undefined
-                  : { width: `${progressPercent}%` }
-              }
+              className={progress_percent === undefined
+                ? styles.toolProgressIndeterminate
+                : styles.toolProgressValue}
+              style={progress_percent === undefined ? undefined : { width: `${progress_percent}%` }}
             />
           </div>
         </div>
-      )}
-      {expanded && (
-        <div className={styles.toolCardDetails}>
-          {toolData.toolCall && (
-            <div className={styles.toolDetailSection}>
-              <pre className={`${styles.toolDetailCode} ${styles.inputCode}`}>
-                {argsStr}
-              </pre>
-            </div>
-          )}
-          {toolData.toolOutput?.map((output, index) => (
-            <div key={index} className={styles.toolDetailSection}>
-              <pre className={`${styles.toolDetailCode} ${styles.outputCode}`}>
-                {output.content}
-              </pre>
-            </div>
-          ))}
+      ) : null}
+      {expanded ? (
+        <div id={detail_id} className={styles.toolRowDetails}>
+          <ToolResultView tool_data={toolData} presentation={presentation} />
         </div>
-      )}
+      ) : null}
     </div>
   )
 }

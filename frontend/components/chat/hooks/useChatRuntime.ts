@@ -11,6 +11,7 @@ import {
   getAgUiInterruptOutcome,
   getLatestAssistantTokenUsage,
   getMcpProgress,
+  get_tool_execution_finished,
   getRecommendedQuestions,
   parseAgUiSseFrame,
   type AgUiEvent,
@@ -473,6 +474,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
             tools.push({
               toolCall: { id: toolCallId, name: toolName, args: {} },
               toolOutput: [],
+              status: 'preparing',
               startedAt: toolCallStartTimesRef.current[toolCallId],
             })
           }
@@ -586,6 +588,9 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
             }
             tools[existingToolIndex] = {
               ...existingTool,
+              status: existingTool.status === 'failed' || existingTool.status === 'cancelled'
+                ? existingTool.status
+                : 'succeeded',
               duration: toolDuration ?? existingTool.duration,
               toolOutput: [
                 ...(existingTool.toolOutput || []),
@@ -599,6 +604,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
                 name: getToolCallName(event),
                 args: {},
               },
+              status: 'succeeded',
               duration: toolDuration,
               toolOutput: [normalizedOutput],
             })
@@ -630,7 +636,21 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
           updateAssistantMessage((message) => ({
             ...message,
             toolData: message.toolData?.map((tool) => tool.toolCall.id === toolCallId
-              ? { ...tool, startedAt }
+              ? { ...tool, startedAt, status: 'running' }
+              : tool),
+          }))
+          return null
+        }
+        const finishedTool = get_tool_execution_finished(event)
+        if (finishedTool) {
+          updateAssistantMessage((message) => ({
+            ...message,
+            toolData: message.toolData?.map((tool) => tool.toolCall.id === finishedTool.tool_call_id
+              ? {
+                  ...tool,
+                  status: finishedTool.status,
+                  ...(finishedTool.error ? { error: finishedTool.error } : {}),
+                }
               : tool),
           }))
           return null
@@ -648,7 +668,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
               message: mcpProgress.message,
             }
             if (index >= 0) {
-              tools[index] = { ...tools[index], progress }
+              tools[index] = { ...tools[index], progress, status: 'running' }
             } else {
               tools.push({
                 toolCall: {
@@ -657,6 +677,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
                   args: {},
                 },
                 toolOutput: [],
+                status: 'running',
                 progress,
               })
             }
