@@ -9,6 +9,7 @@ from typing import Any
 from ag_ui.core import EventType, RunAgentInput, RunErrorEvent
 from ag_ui.encoder import EventEncoder
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Overwrite
 from loguru import logger
 
 from deepclaw.patch.ag_ui_langgraph import DeepClawLangGraphAgent, install_reasoning_text_split
@@ -704,12 +705,59 @@ class AgentRunManager:
         ):
             yield f"id: {run_id}:{event_id}\n{encoded}"
 
+    async def _truncate_before_user_message(
+        self,
+        thread_id: str,
+        user_message_id: str,
+    ) -> None:
+        """重新生成前回退检查点，删除目标用户消息及其后的旧执行过程。
+
+        Args:
+            thread_id: 目标 Thread ID。
+            user_message_id: 需要重新生成的用户消息 ID。
+        """
+        if not thread_id or not user_message_id:
+            return
+        if self.graph is None or not hasattr(self.graph, "aget_state"):
+            return
+        config = {"configurable": {"thread_id": thread_id}}
+        try:
+            snapshot = await self.graph.aget_state(config)
+            messages = list((snapshot.values or {}).get("messages") or [])
+            index = next(
+                (
+                    position
+                    for position, message in enumerate(messages)
+                    if getattr(message, "id", None) == user_message_id
+                ),
+                -1,
+            )
+            if index < 0:
+                return
+            await self.graph.aupdate_state(
+                config,
+                {"messages": Overwrite(messages[:index])},
+            )
+            logger.info(
+                "重新生成已回退检查点 thread_id={} message_id={} kept_messages={}",
+                thread_id,
+                user_message_id,
+                index,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "重新生成回退检查点失败 thread_id={} message_id={} error_type={}",
+                thread_id,
+                user_message_id,
+                type(exc).__name__,
+            )
+
     async def _execute(self, run_id: str, payload: RunAgentInput) -> None:
         """执行 LangGraphAgent 并将 AG-UI 事件写入存储。
 
         Args:
             run_id: Run ID。
-            payload: 本次 AG-UI 输入。
+            payload: 本轮 AG-UI 输入。
         """
         encoder = EventEncoder()
         run_started = time.monotonic()
@@ -722,6 +770,19 @@ class AgentRunManager:
         await self.store.update_run_status(run_id, "running")
         owner_user_id = self._owner_user_id(payload)
         await self._prepare_langgraph_store(owner_user_id)
+        forwarded_props = dict(payload.forwarded_props or {})
+        regenerate_user_message_id = forwarded_props.pop("regenerate_user_message_id", None)
+        if forwarded_props != (payload.forwarded_props or {}):
+            payload = payload.model_copy(update={"forwarded_props": forwarded_props})
+        if (
+            not payload.resume
+            and isinstance(regenerate_user_message_id, str)
+            and regenerate_user_message_id
+        ):
+            await self._truncate_before_user_message(
+                payload.thread_id,
+                regenerate_user_message_id,
+            )
         agent = DeepClawLangGraphAgent(
             name="deepclaw-agent",
             graph=self.graph,

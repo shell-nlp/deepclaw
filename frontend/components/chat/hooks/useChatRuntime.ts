@@ -84,6 +84,7 @@ function getToolCallName(event: AgUiEvent, fallback = 'tool') {
 
 type RegenerateRequest = {
   assistantMessageId: string
+  userMessageId: string
   query: string
   images: import('../utils/chatImages').ChatImage[]
 }
@@ -1326,7 +1327,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
           : message
       )
     )
-    const userMessageId = generateMessageId()
+    const userMessageId = regenerate ? regenerate.userMessageId : generateMessageId()
     const userMessageCreatedAt = Date.now()
     if (!regenerate) {
       setMessagesAndRef((prev) => prev.filter(
@@ -1387,10 +1388,21 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
       thinkingRequest: (deepThinking || effort) ? 'pending' : undefined,
     }
     if (regenerate) {
-      setMessagesAndRef((prev) => [
-        ...prev.filter((message) => message.id !== regenerate.assistantMessageId),
-        assistantMessage,
-      ])
+      setMessagesAndRef((prev) => {
+        const userIndex = prev.findIndex(
+          (message) => message.id === regenerate.userMessageId
+        )
+        const kept = userIndex >= 0
+          ? prev.slice(0, userIndex + 1)
+          : prev.filter((message) => message.id !== regenerate.assistantMessageId)
+        const cleaned = kept.filter(
+          (message) =>
+            message.role !== 'subagent'
+            || !message.subagentNotice
+            || !['success', 'error', 'timeout', 'cancelled'].includes(message.subagentNotice.status)
+        )
+        return [...cleaned, assistantMessage]
+      })
     } else {
       addMessage(assistantMessage)
     }
@@ -1426,6 +1438,9 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
         reasoningEffort: effort,
         runtimeMode,
         state,
+        ...(regenerate
+          ? { forwardedProps: { regenerate_user_message_id: regenerate.userMessageId } }
+          : {}),
       })
       currentRunInputRef.current = runInput as unknown as Record<string, unknown>
       runtime.runInput = currentRunInputRef.current
@@ -1511,7 +1526,7 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
     await sendMessage(
       query,
       { images, files: [], modelId: selectedModelId, effort: reasoningEffort },
-      { assistantMessageId, query, images },
+      { assistantMessageId, userMessageId: sourceUser.id, query, images },
     )
   }
 
