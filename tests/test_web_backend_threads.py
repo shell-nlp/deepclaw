@@ -89,6 +89,44 @@ def test_agui_sse_disconnect_waits_for_subscription_cleanup(disconnect_during_se
     asyncio.run(run())
 
 
+def test_store_event_frames_emits_heartbeat_while_waiting():
+    """验证等待后台事件期间会持续发送 SSE 心跳。"""
+
+    async def run():
+        """模拟事件生成器长时间没有新帧的场景。"""
+        release = asyncio.Event()
+
+        async def subscribe(*args, **kwargs):
+            """先返回一帧，等待释放后再返回下一帧。
+
+            Args:
+                *args: 订阅位置参数。
+                **kwargs: 订阅关键字参数。
+            """
+            yield 1, "data: first\n\n"
+            await release.wait()
+            yield 2, "data: second\n\n"
+
+        frames = _store_event_frames(
+            SimpleNamespace(subscribe=subscribe),
+            "run",
+            after=0,
+            user_id="owner",
+            heartbeat_seconds=0.01,
+        )
+        try:
+            assert await anext(frames) == "id: run:1\ndata: first\n\n"
+            assert await asyncio.wait_for(anext(frames), 1) == ": keepalive\n\n"
+            release.set()
+            assert await asyncio.wait_for(anext(frames), 1) == "id: run:2\ndata: second\n\n"
+            with pytest.raises(StopAsyncIteration):
+                await anext(frames)
+        finally:
+            await frames.aclose()
+
+    asyncio.run(run())
+
+
 class FakeThreadStore:
     """测试用 Thread/Run 存储。"""
 

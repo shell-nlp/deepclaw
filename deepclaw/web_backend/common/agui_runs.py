@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncGenerator
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from copy import deepcopy
 from typing import Any, Iterable, cast
 
@@ -41,6 +41,8 @@ _SENSITIVE_HEADER_NAMES = {
 }
 
 _MAX_SELECTED_SKILLS = 8
+_SSE_HEARTBEAT_SECONDS = 10.0
+_SSE_HEARTBEAT_FRAME = ": keepalive\n\n"
 
 
 def get_agui_runs_path() -> str:
@@ -644,6 +646,7 @@ async def _store_event_frames(
     *,
     after: int,
     user_id: str,
+    heartbeat_seconds: float = _SSE_HEARTBEAT_SECONDS,
 ) -> AsyncGenerator[str, None]:
     """将 RunStore 事件转换为带 SSE id 的帧。
 
@@ -652,17 +655,46 @@ async def _store_event_frames(
         run_id: Run ID。
         after: 只返回大于该序号的事件。
         user_id: 当前用户 ID。
+        heartbeat_seconds: 无事件时发送 SSE 心跳的间隔秒数。
 
     Yields:
-        带 SSE id 的事件帧。
+        带 SSE id 的事件帧或 SSE 心跳注释。
     """
+    if heartbeat_seconds <= 0:
+        raise ValueError("heartbeat_seconds must be positive")
     async with aclosing(store.subscribe(
         run_id,
         after=after,
         user_id=user_id,
     )) as events:
-        async for event_id, frame in events:
-            yield f"id: {run_id}:{event_id}\n{frame}"
+        iterator = events.__aiter__()
+        pending: asyncio.Future[tuple[int, str]] | None = None
+        try:
+            while True:
+                if pending is None:
+                    pending = asyncio.ensure_future(anext(iterator))
+                done, _ = await asyncio.wait(
+                    {pending},
+                    timeout=heartbeat_seconds,
+                )
+                if not done:
+                    # 代理常把长时间无字节的 SSE 当作空闲连接断开；
+                    # 心跳注释没有 data 行，不会改变 Last-Event-ID 或 AG-UI 状态。
+                    yield _SSE_HEARTBEAT_FRAME
+                    continue
+                completed = pending
+                pending = None
+                try:
+                    event_id, frame = completed.result()
+                except StopAsyncIteration:
+                    break
+                yield f"id: {run_id}:{event_id}\n{frame}"
+        finally:
+            if pending is not None:
+                if not pending.done():
+                    pending.cancel()
+                with suppress(asyncio.CancelledError, StopAsyncIteration):
+                    await pending
 
 
 async def resume_agui_run(
