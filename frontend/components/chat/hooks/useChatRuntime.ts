@@ -1250,13 +1250,11 @@ export function useChatRuntime(deps: UseChatRuntimeDeps) {
             ...(typeof item.summary === 'string' && item.summary ? { summary: item.summary } : {}),
             ...(typeof item.run_id === 'string' && item.run_id ? { runId: item.run_id } : {}),
           }
-          const createdAt = typeof item.created_at === 'string' ? Date.parse(item.created_at) : NaN
           return [{
             id: 'async_subagent_' + item.task_id,
             role: 'subagent' as const,
             content: '',
             subagentNotice: notice,
-            ...(Number.isFinite(createdAt) ? { createdAt } : {}),
           }]
         })
         if (notices.length > 0 && !disposed) {

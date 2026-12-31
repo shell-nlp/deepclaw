@@ -30,6 +30,7 @@ export interface Message {
   subagentNotice?: AsyncSubagentNotice
   createdAt?: number
   startedAt?: number
+  finishedAt?: number
   duration?: number
   thinkingRequest?: 'pending' | 'completed'
   error?: ChatError

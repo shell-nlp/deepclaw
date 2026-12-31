@@ -1,11 +1,18 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { RequestJson } from '../management/schedules'
 import { AGUI_BACKGROUND_TASK_CANCEL_API_PATH } from '../utils/constants'
-import { isSubagentNotice, subagentStatusLabel } from '../utils/subagentTasks'
+import {
+  formatSubagentElapsed,
+  isRunningSubagentStatus,
+  isSubagentNotice,
+  subagentStatusLabel,
+  subagentStatusTone,
+  type SubagentStatusTone,
+} from '../utils/subagentTasks'
 import type { AsyncSubagentNotice } from '../utils/types'
 import { SubagentResultModal } from './SubagentResultModal'
 import styles from './AsyncSubagentDock.module.css'
@@ -13,7 +20,13 @@ import styles from './AsyncSubagentDock.module.css'
 export type AsyncSubagentItem = {
   id: string
   createdAt?: number
+  startedAt?: number
+  finishedAt?: number
   notice: AsyncSubagentNotice
+}
+
+type TaskOverride = AsyncSubagentNotice & {
+  finishedAt?: number
 }
 
 type BackgroundTaskCancelResponse = {
@@ -26,22 +39,23 @@ type BackgroundTaskCancelResponse = {
 
 const RUNNING_STATUSES = new Set(['pending', 'running', 'waiting'])
 const ADVERSE_STATUSES = new Set(['error', 'timeout', 'cancelled'])
+const CLOCK_INTERVAL_MS = 250
 
 /**
- * 把任务创建时间转换为紧凑的展示文案。
+ * 计算任务展示耗时，以浏览器时间为准。
+ *
+ * 只有前端记录到 startedAt 后才展示耗时；历史数据没有前端计时时不伪造。
  *
  * Args:
  *   item: 异步子代理展示项。
+ *   now: 当前浏览器时间戳。
  */
-function formatSubagentTime(item: AsyncSubagentItem): string {
-  if (!item.createdAt) return '此刻'
-  const delta = Date.now() - item.createdAt
-  if (delta >= 0 && delta < 60_000) return '此刻'
-  return new Date(item.createdAt).toLocaleTimeString('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  })
+function formatSubagentDuration(item: AsyncSubagentItem, now: number): string | null {
+  if (item.startedAt === undefined) return null
+  const finishedAt = item.finishedAt
+  const endTime = finishedAt ?? (isRunningSubagentStatus(item.notice.status) ? now : undefined)
+  if (endTime === undefined || endTime < item.startedAt) return null
+  return formatSubagentElapsed(endTime - item.startedAt)
 }
 
 /**
@@ -72,12 +86,8 @@ function noticePreview(notice: AsyncSubagentNotice): string {
  * Args:
  *   status: Agent Protocol 任务状态。
  */
-function statusTone(status: string): 'running' | 'success' | 'adverse' | 'waiting' | 'muted' {
-  if (status === 'success') return 'success'
-  if (status === 'waiting') return 'waiting'
-  if (status === 'error' || status === 'timeout' || status === 'cancelled') return 'adverse'
-  if (status === 'pending' || status === 'running') return 'running'
-  return 'muted'
+function statusTone(status: string): SubagentStatusTone {
+  return subagentStatusTone(status)
 }
 
 /**
@@ -102,17 +112,34 @@ export function AsyncSubagentDock({
 }) {
   const [expanded, setExpanded] = useState(initialExpanded)
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
-  const [taskOverrides, setTaskOverrides] = useState<Record<string, AsyncSubagentNotice>>({})
+  const [taskOverrides, setTaskOverrides] = useState<Record<string, TaskOverride>>({})
   const [stoppingTaskIds, setStoppingTaskIds] = useState<Set<string>>(new Set())
   const [stopError, setStopError] = useState('')
+  const hasRunning = items.some((item) => isRunningSubagentStatus(item.notice.status))
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!hasRunning) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => {
+      setNow(Date.now())
+    }, CLOCK_INTERVAL_MS)
+    return () => window.clearInterval(timer)
+  }, [hasRunning])
   if (items.length === 0) return null
   const displayItems = items.map((item) => {
     const override = taskOverrides[item.notice.taskId]
-    return override ? { ...item, notice: override } : item
+    if (!override) return item
+    return {
+      ...item,
+      notice: override,
+      ...(item.startedAt !== undefined ? { startedAt: item.startedAt } : {}),
+      finishedAt: item.finishedAt ?? override.finishedAt,
+    }
   })
-  const selectedNotice = selectedTaskId
-    ? displayItems.find((item) => item.notice.taskId === selectedTaskId)?.notice ?? null
+  const selectedItem = selectedTaskId
+    ? displayItems.find((item) => item.notice.taskId === selectedTaskId) ?? null
     : null
+  const selectedNotice = selectedItem?.notice ?? null
 
   const stopTask = async (notice: AsyncSubagentNotice) => {
     if (!threadId || !requestJson || stoppingTaskIds.has(notice.taskId)) return
@@ -136,6 +163,7 @@ export function AsyncSubagentDock({
           ...notice,
           status,
           ...(summary ? { summary } : {}),
+          ...(!isRunningSubagentStatus(status) ? { finishedAt: Date.now() } : {}),
         },
       }))
     } catch (error: unknown) {
@@ -152,7 +180,9 @@ export function AsyncSubagentDock({
   const runningCount = displayItems.filter((item) => RUNNING_STATUSES.has(item.notice.status)).length
   const adverseCount = displayItems.filter((item) => ADVERSE_STATUSES.has(item.notice.status)).length
   const completedCount = displayItems.filter((item) => item.notice.status === 'success').length
-  const orderedItems = [...displayItems].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+  const orderedItems = [...displayItems].sort((a, b) =>
+    (b.startedAt ?? b.createdAt ?? 0) - (a.startedAt ?? a.createdAt ?? 0)
+  )
 
   const basePillLabel = runningCount > 0
     ? `${runningCount} 个运行中`
@@ -211,7 +241,9 @@ export function AsyncSubagentDock({
                       {noticePreview(notice)}
                     </span>
                   </span>
-                  <span className={styles.rowTime}>{formatSubagentTime(item)}</span>
+                  <span className={styles.rowTime}>
+                    {formatSubagentDuration(item, now) ?? ''}
+                  </span>
                 </button>
                 {canStop ? (
                   <button
@@ -271,6 +303,8 @@ export function AsyncSubagentDock({
         ? createPortal(
           <SubagentResultModal
             notice={selectedNotice}
+            startedAt={selectedItem?.startedAt}
+            finishedAt={selectedItem?.finishedAt}
             threadId={threadId}
             requestJson={requestJson}
             onClose={() => setSelectedTaskId(null)}

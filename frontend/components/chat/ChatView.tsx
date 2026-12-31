@@ -363,7 +363,13 @@ export function ChatView({
       message.role === 'subagent'
       && message.subagentNotice
       && !message.subagentNotice.taskId.startsWith('sync:')
-        ? [{ id: message.id, createdAt: message.createdAt, notice: message.subagentNotice }]
+        ? [{
+          id: message.id,
+          createdAt: message.createdAt,
+          startedAt: message.startedAt,
+          finishedAt: message.finishedAt,
+          notice: message.subagentNotice,
+        }]
         : []
     )),
     [messages]

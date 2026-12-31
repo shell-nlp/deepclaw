@@ -803,7 +803,11 @@ export function extractAsyncSubagentNotices(stateMessages: unknown): Message[] {
  *   messages: 当前消息列表。
  *   notices: 新提取的通知消息。
  */
-export function mergeAsyncSubagentNotices(messages: Message[], notices: Message[]): Message[] {
+export function mergeAsyncSubagentNotices(
+  messages: Message[],
+  notices: Message[],
+  now: number = Date.now()
+): Message[] {
   if (notices.length === 0) return messages
   const merged = [...messages]
   for (const incoming of notices) {
@@ -813,14 +817,36 @@ export function mergeAsyncSubagentNotices(messages: Message[], notices: Message[
       (item) => item.role === 'subagent' && item.subagentNotice?.taskId === notice.taskId
     )
     if (index < 0) {
-      merged.push(incoming)
+      const isRunning = !TERMINAL_ASYNC_SUBAGENT_STATUSES.has(notice.status)
+      const startedAt = incoming.startedAt ?? (isRunning ? now : undefined)
+      const finishedAt = incoming.finishedAt
+      merged.push({
+        ...incoming,
+        ...(startedAt !== undefined ? { startedAt } : {}),
+        ...(finishedAt !== undefined ? { finishedAt } : {}),
+      })
       continue
     }
     const current = merged[index]
     const nextNotice = mergeAsyncSubagentNotice(current.subagentNotice, notice)
+    let next = current
     if (nextNotice !== current.subagentNotice) {
-      merged[index] = { ...current, subagentNotice: nextNotice }
+      next = { ...next, subagentNotice: nextNotice }
     }
+    if (
+      next.startedAt === undefined
+      && !TERMINAL_ASYNC_SUBAGENT_STATUSES.has(nextNotice.status)
+    ) {
+      next = { ...next, startedAt: incoming.startedAt ?? now }
+    }
+    if (
+      next.finishedAt === undefined
+      && next.startedAt !== undefined
+      && TERMINAL_ASYNC_SUBAGENT_STATUSES.has(nextNotice.status)
+    ) {
+      next = { ...next, finishedAt: now }
+    }
+    if (next !== current) merged[index] = next
   }
   return merged
 }
