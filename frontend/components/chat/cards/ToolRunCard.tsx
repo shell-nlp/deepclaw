@@ -44,6 +44,15 @@ export function ToolRunCard({ tools, durations, is_processing }: ToolRunCardProp
   }, [summary.has_attention])
 
   if (tools.length === 0) return null
+  if (tools.length === 1) {
+    const only_tool = tools[0]
+    return (
+      <ToolCard
+        toolData={only_tool}
+        duration={durations?.[only_tool.toolCall.id]}
+      />
+    )
+  }
 
   return (
     <section className={styles.toolRun} data-tone={summary.tone}>

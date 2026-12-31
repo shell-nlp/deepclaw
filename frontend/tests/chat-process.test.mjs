@@ -1600,3 +1600,31 @@ test('后台任务查询结果不会把 JSON 开头大括号显示成工具目�
   assert.equal(unknown.target, '返回 1 个字段')
   assert.notEqual(unknown.target, '{')
 })
+test('单个工具调用不再额外渲染一层同名的 ToolRun 外层', () => {
+  const message = {
+    ...placeholder(),
+    duration: 300,
+    toolData: [{
+      toolCall: { id: 'bg-check', name: 'check_background_task', args: { task_id: 'bg-1' } },
+      duration: 10,
+      toolOutput: [{
+        tool_call_id: 'bg-check',
+        content: JSON.stringify({
+          task_id: 'bg-1',
+          agent_name: 'general-purpose',
+          tool_name: 'task',
+          status: 'running',
+          title: '在当前 Windows 环境测试命令',
+        }),
+      }],
+    }],
+  }
+  const html = renderToStaticMarkup(React.createElement(ProcessSummary, {
+    msg: message,
+    reasoningBlocks: [],
+    isProcessing: false,
+  }))
+  assert.doesNotMatch(html, /toolRunHeader/)
+  assert.equal((html.match(/查询后台任务/g) ?? []).length, 1)
+  assert.match(html, /在当前 Windows 环境测试命令/)
+})
