@@ -8,6 +8,7 @@ from typing import Any
 
 from langchain_core.messages.ai import AIMessageChunk
 from langchain_core.language_models import LanguageModelInput
+from langchain_core.outputs import ChatGenerationChunk
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 
 from deepclaw.model_config import DEFAULT_STRUCTURED_OUTPUT_FORMAT, StructuredOutputFormat
@@ -28,6 +29,28 @@ RUN_CHAT_STRUCTURED_OUTPUT_FORMAT: ContextVar[StructuredOutputFormat | None] = C
 )
 
 
+def _strip_in_progress_reasoning_status(payload: dict[str, Any]) -> None:
+    """剥掉历史 reasoning block 上流式残留的 in_progress 状态。
+
+    部分兼容网关在 output_item.added 阶段给出 status=in_progress，LangChain
+    会把它原样留在回放输入里；严格校验的 Responses 接口会以 400 拒绝。
+    仅清理瞬时状态，保留 completed 等终态。
+
+    Args:
+        payload: 待发送的 Responses 请求体，原地修改。
+    """
+    items = payload.get("input")
+    if not isinstance(items, list):
+        return
+    for item in items:
+        if (
+            isinstance(item, dict)
+            and item.get("type") == "reasoning"
+            and item.get("status") == "in_progress"
+        ):
+            item.pop("status", None)
+
+
 class ReasoningChatOpenAI(ChatOpenAI):
     """在 ChatOpenAI 上补抓兼容接口的流式 reasoning_content。
 
@@ -46,13 +69,15 @@ class ReasoningChatOpenAI(ChatOpenAI):
             kwargs: 本轮绑定的模型参数。
         """
         payload = super()._get_request_payload(input_, stop=stop, **kwargs)
-        if self.use_responses_api and (extra := payload.pop("extra_body", None)):
-            responses_extra = {
-                key: value for key, value in extra.items()
-                if key not in {"chat_template_kwargs", "thinking", "response_format", "tool_choice"}
-            }
-            if responses_extra:
-                payload["extra_body"] = responses_extra
+        if self.use_responses_api:
+            _strip_in_progress_reasoning_status(payload)
+            if extra := payload.pop("extra_body", None):
+                responses_extra = {
+                    key: value for key, value in extra.items()
+                    if key not in {"chat_template_kwargs", "thinking", "response_format", "tool_choice"}
+                }
+                if responses_extra:
+                    payload["extra_body"] = responses_extra
         return payload
 
     def _convert_chunk_to_generation_chunk(
@@ -90,6 +115,75 @@ class ReasoningChatOpenAI(ChatOpenAI):
                     if text:
                         message.additional_kwargs["reasoning_content"] = text
         return generation_chunk
+
+
+def _install_responses_reasoning_text_patch() -> None:
+    """修补 LangChain Responses 流解析，保留兼容网关的 reasoning_text 增量。
+
+    LangChain 只把 ``response.reasoning_summary_text.delta`` 转成 reasoning 块，
+    对 ``response.reasoning_text.delta`` 直接忽略；部分兼容网关只发后者，
+    导致 Responses 模式下前端收不到思考内容。
+    """
+    import langchain_openai.chat_models.base as chat_models_base
+
+    original = getattr(
+        chat_models_base, "_convert_responses_chunk_to_generation_chunk", None
+    )
+    if original is None or getattr(original, "_deepclaw_reasoning_text_patch", False):
+        return
+
+    def convert_responses_chunk(
+        chunk: Any,
+        current_index: int,
+        current_output_index: int,
+        current_sub_index: int,
+        **kwargs: Any,
+    ):
+        """在原始转换前补抓 Responses 原生 reasoning 文本增量。
+
+        Args:
+            chunk: OpenAI Responses 原始流事件。
+            current_index: 当前内容块索引。
+            current_output_index: 当前输出项索引。
+            current_sub_index: 当前子内容索引。
+            kwargs: 透传给原始转换函数的其余参数。
+
+        Returns:
+            与原始转换函数相同结构的 (索引状态, 生成块) 元组。
+        """
+        if getattr(chunk, "type", None) == "response.reasoning_text.delta":
+            delta = getattr(chunk, "delta", None)
+            if delta:
+                message = AIMessageChunk(
+                    content=[
+                        {
+                            "index": current_index,
+                            "type": "reasoning",
+                            "summary": [
+                                {"index": 0, "type": "summary_text", "text": str(delta)}
+                            ],
+                        }
+                    ]
+                )
+                return (
+                    current_index,
+                    current_output_index,
+                    current_sub_index,
+                    ChatGenerationChunk(message=message),
+                )
+        return original(
+            chunk,
+            current_index,
+            current_output_index,
+            current_sub_index,
+            **kwargs,
+        )
+
+    setattr(convert_responses_chunk, "_deepclaw_reasoning_text_patch", True)
+    chat_models_base._convert_responses_chunk_to_generation_chunk = convert_responses_chunk
+
+
+_install_responses_reasoning_text_patch()
 
 
 def _delta_of(chunk: dict[str, Any]) -> dict[str, Any] | None:

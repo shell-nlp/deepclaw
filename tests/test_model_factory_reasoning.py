@@ -1,5 +1,8 @@
+from types import SimpleNamespace
+
 from langchain_core.messages.ai import AIMessageChunk
 
+import deepclaw.utils.model_factory  # noqa: F401  导入即安装 Responses 推理增量补丁
 from deepclaw.utils.model_factory import (
     DISABLE_THINKING_EXTRA_BODY,
     RUN_CHAT_STRUCTURED_OUTPUT_FORMAT,
@@ -86,6 +89,74 @@ def test_reasoning_effort_is_forwarded_only_when_configured() -> None:
     payload = responses._get_request_payload("hello")
     assert payload["reasoning"] == {"effort": "high"}
     assert "reasoning_effort" not in payload
+
+
+def test_responses_reasoning_text_delta_is_preserved() -> None:
+    """验证 Responses 模式下的原生 reasoning_text 增量会转成推理内容。"""
+    import langchain_openai.chat_models.base as chat_models_base
+    from ag_ui_langgraph.utils import resolve_reasoning_content
+
+    converter = chat_models_base._convert_responses_chunk_to_generation_chunk
+    chunk = SimpleNamespace(
+        type="response.reasoning_text.delta",
+        delta="先分析问题",
+        content_index=0,
+        output_index=0,
+    )
+    _, _, _, generation_chunk = converter(chunk, 0, 0, 0)
+    assert generation_chunk is not None
+    assert resolve_reasoning_content(generation_chunk.message) == {
+        "type": "text",
+        "text": "先分析问题",
+        "index": 0,
+    }
+
+
+def test_responses_payload_strips_in_progress_reasoning_status() -> None:
+    """验证历史 reasoning block 的瞬时 in_progress 状态不会随请求回放。"""
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    model = get_chat_model(
+        catalog_model={
+            "name": "test-model",
+            "api_base": "http://localhost:7869/v1",
+            "api_key": "test",
+            "upstream_format": "responses",
+        }
+    )
+    messages = [
+        HumanMessage(content="查询天气"),
+        AIMessage(
+            content=[
+                {
+                    "type": "reasoning",
+                    "id": "rs_in_progress",
+                    "summary": [],
+                    "content": [],
+                    "status": "in_progress",
+                    "encrypted_content": "enc-1",
+                    "index": 0,
+                },
+                {
+                    "type": "reasoning",
+                    "id": "rs_completed",
+                    "summary": [],
+                    "content": [],
+                    "status": "completed",
+                    "encrypted_content": "enc-2",
+                    "index": 1,
+                },
+                {"type": "text", "text": "好的"},
+            ]
+        ),
+        HumanMessage(content="继续"),
+    ]
+    payload = model._get_request_payload(messages)
+    reasoning_items = {
+        item["id"]: item for item in payload["input"] if item.get("type") == "reasoning"
+    }
+    assert "status" not in reasoning_items["rs_in_progress"]
+    assert reasoning_items["rs_completed"]["status"] == "completed"
 
 
 def test_chat_structured_output_format_follows_current_model_context() -> None:
