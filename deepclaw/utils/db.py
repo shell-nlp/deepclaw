@@ -1,6 +1,10 @@
 """异步数据库连接工具。"""
 
+import asyncio
+import sqlite3
+
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
+from sqlalchemy import event
 from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -8,6 +12,79 @@ from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from deepclaw.settings import settings
+
+# SQLite 同一时刻只允许一个写事务；多连接并发写入时给锁等待留足时间，避免瞬时写锁冲突。
+SQLITE_BUSY_TIMEOUT_SECONDS = 30
+_SQLITE_PRAGMAS = (
+    f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_SECONDS * 1000}",
+    "PRAGMA journal_mode=WAL",
+    "PRAGMA synchronous=NORMAL",
+)
+
+
+def configure_sqlite_connection(dbapi_connection) -> None:
+    """对 SQLAlchemy 的 SQLite 连接应用并发参数。
+
+    Args:
+        dbapi_connection: SQLAlchemy 适配后的同步/异步 DBAPI 连接。
+    """
+    cursor = dbapi_connection.cursor()
+    try:
+        for pragma in _SQLITE_PRAGMAS:
+            cursor.execute(pragma)
+    finally:
+        cursor.close()
+
+
+async def configure_async_sqlite_connection(connection) -> None:
+    """对 aiosqlite 连接应用与 SQLAlchemy 相同的 SQLite 并发参数。
+
+    Args:
+        connection: aiosqlite 连接对象。
+    """
+    for pragma in _SQLITE_PRAGMAS:
+        await connection.execute(pragma)
+    await connection.commit()
+
+
+def is_sqlite_lock_error(exc: BaseException) -> bool:
+    """判断异常是否为 SQLite 写锁冲突。
+
+    Args:
+        exc: 捕获到的异常。
+
+    Returns:
+        SQLite 锁等待失败或数据库被占用时返回 True。
+    """
+    if not isinstance(exc, sqlite3.OperationalError):
+        return False
+    message = str(exc).lower()
+    return "locked" in message or "busy" in message
+
+
+async def retry_on_sqlite_lock(action, *, attempts: int = 6, base_delay: float = 0.2):
+    """SQLite 短暂锁冲突时按指数退避重试异步操作。
+
+    Args:
+        action: 无参协程函数。
+        attempts: 最大尝试次数。
+        base_delay: 首次退避秒数，之后逐次翻倍。
+
+    Returns:
+        action 的返回值。
+    """
+    for attempt in range(attempts):
+        try:
+            return await action()
+        except sqlite3.OperationalError as exc:
+            if attempt == attempts - 1 or not is_sqlite_lock_error(exc):
+                raise
+            await asyncio.sleep(base_delay * (2**attempt))
+
+
+def _apply_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
+    """SQLAlchemy 连接池新建 SQLite 连接时应用 PRAGMA。"""
+    configure_sqlite_connection(dbapi_connection)
 
 
 def database_backend(db_url: str) -> str:
@@ -136,7 +213,13 @@ def create_async_engine_from_url(db_url: str, echo: bool = False, poolclass=None
     """
     async_db_url = make_async_url(db_url)
     backend = database_backend(db_url)
-    connect_args = {"check_same_thread": False} if backend == "sqlite" else {}
+    if backend == "sqlite":
+        connect_args = {
+            "check_same_thread": False,
+            "timeout": SQLITE_BUSY_TIMEOUT_SECONDS,
+        }
+    else:
+        connect_args = {}
     engine_kwargs = {"echo": echo, "connect_args": connect_args}
     if poolclass is not None:
         engine_kwargs["poolclass"] = poolclass
@@ -146,6 +229,8 @@ def create_async_engine_from_url(db_url: str, echo: bool = False, poolclass=None
         if server_settings:
             connect_args["server_settings"] = server_settings
     engine = create_async_engine(async_db_url, **engine_kwargs)
+    if backend == "sqlite":
+        event.listen(engine.sync_engine, "connect", _apply_sqlite_pragmas)
     return engine
 
 

@@ -87,7 +87,8 @@ class SystemAnalyticsStore:
                 await session.exec(text(
                     "INSERT INTO chat_usage_records (run_id, user_id, created_at) "
                     "SELECT run_id, owner_user_id, created_at FROM agui_runs "
-                    "ON CONFLICT (run_id) DO NOTHING"
+                    # SQLite 需要 WHERE 消除 SELECT ... FROM 与 ON CONFLICT 的语法歧义
+                    "WHERE 1=1 ON CONFLICT (run_id) DO NOTHING"
                 ))
                 await session.commit()
         except Exception as exc:

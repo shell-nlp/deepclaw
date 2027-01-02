@@ -39,7 +39,13 @@ from deepclaw.web_backend.common.agui_runs import (
     get_agui_runs_path,
 )
 from deepclaw.web_backend.knowledge_bases.service import get_knowledge_base_manager
-from deepclaw.utils.db import database_backend, postgres_conninfo
+from deepclaw.utils.db import (
+    SQLITE_BUSY_TIMEOUT_SECONDS,
+    configure_async_sqlite_connection,
+    database_backend,
+    postgres_conninfo,
+    retry_on_sqlite_lock,
+)
 from deepclaw.web_backend.pg_pool_diagnostics import register_postgres_pool, unregister_postgres_pool
 from deepclaw.web_backend.postgres_bootstrap import initialize_postgres
 from deepclaw.web_backend.postgres_migrate import check_postgres_version, repair_dev_checkpoints
@@ -142,6 +148,39 @@ def setup_observability() -> None:
         logger.warning("Phoenix 未安装，跳过可观测性初始化。")
 
 
+def _lock_retrying_sqlite_adapters():
+    """构造遇到 SQLite 锁冲突时自动重试的检查点与长期记忆适配器。
+
+    Returns:
+        (检查点类, 长期记忆类)；仅在 SQLite 模式下按需导入 LangGraph 实现。
+    """
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+    from langgraph.store.sqlite.aio import AsyncSqliteStore
+
+    class LockRetryingSqliteSaver(AsyncSqliteSaver):
+        """检查点写入遇到短暂锁冲突时重试，避免整轮运行直接失败。"""
+
+        async def aput(self, *args, **kwargs):
+            return await retry_on_sqlite_lock(
+                lambda: super(LockRetryingSqliteSaver, self).aput(*args, **kwargs)
+            )
+
+        async def aput_writes(self, *args, **kwargs):
+            return await retry_on_sqlite_lock(
+                lambda: super(LockRetryingSqliteSaver, self).aput_writes(*args, **kwargs)
+            )
+
+    class LockRetryingSqliteStore(AsyncSqliteStore):
+        """长期记忆批量写入遇到短暂锁冲突时重试。"""
+
+        async def abatch(self, ops):
+            return await retry_on_sqlite_lock(
+                lambda: super(LockRetryingSqliteStore, self).abatch(ops)
+            )
+
+    return LockRetryingSqliteSaver, LockRetryingSqliteStore
+
+
 async def init_agent_env(app: FastAPI) -> None:
     """初始化 LangGraph 检查点与长期记忆存储。
 
@@ -213,19 +252,32 @@ async def init_agent_env(app: FastAPI) -> None:
             settings.DATABASE_AGENT_POOL_TIMEOUT_SECONDS,
         )
     elif database_type == "sqlite":
-        from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
-        from langgraph.store.sqlite.aio import AsyncSqliteStore
+        import aiosqlite
+
+        sqlite_saver_cls, sqlite_store_cls = _lock_retrying_sqlite_adapters()
 
         state_db_path = require_sqlite_database_path(database_url)
         sqlite_exit_stack = AsyncExitStack()
         try:
-            checkpointer = await sqlite_exit_stack.enter_async_context(
-                AsyncSqliteSaver.from_conn_string(str(state_db_path))
+            checkpointer_conn = await sqlite_exit_stack.enter_async_context(
+                aiosqlite.connect(
+                    str(state_db_path), timeout=SQLITE_BUSY_TIMEOUT_SECONDS
+                )
             )
+            await configure_async_sqlite_connection(checkpointer_conn)
+            checkpointer = sqlite_saver_cls(checkpointer_conn)
             await checkpointer.setup()
-            store = await sqlite_exit_stack.enter_async_context(
-                AsyncSqliteStore.from_conn_string(str(state_db_path))
+            # 必须用 isolation_level=None：AsyncSqliteStore 假设连接处于自动提交模式，
+            # 否则其 setup/读写会留下未提交事务，持续占用写锁并阻塞检查点写入。
+            store_conn = await sqlite_exit_stack.enter_async_context(
+                aiosqlite.connect(
+                    str(state_db_path),
+                    timeout=SQLITE_BUSY_TIMEOUT_SECONDS,
+                    isolation_level=None,
+                )
             )
+            await configure_async_sqlite_connection(store_conn)
+            store = sqlite_store_cls(store_conn)
             await store.setup()
         except BaseException:
             await sqlite_exit_stack.aclose()
